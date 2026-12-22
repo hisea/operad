@@ -167,6 +167,8 @@ export function taskReasonLine(reason: string): ServerLine {
   switch (reason) {
     case "waiting for acceptance":
       return line("waiting-for-acceptance", reason);
+    case "waiting for you to accept the task":
+      return line("waiting-for-you-to-accept", reason);
     case "waiting for confirmation":
       return line("waiting-for-confirmation", reason);
     case "paused":
@@ -192,7 +194,9 @@ export function taskReasonLine(reason: string): ServerLine {
       return line("checks-failed", reason);
   }
   const matched = (pattern: RegExp): RegExpExecArray | undefined => pattern.exec(reason) ?? undefined;
-  let found = matched(/^waiting for tasks: ([\s\S]*)$/);
+  let found = matched(/^waiting for you to approve the (.+) link$/);
+  if (found !== undefined) return line("waiting-for-approval", reason, { kind: found[1] ?? "" });
+  found = matched(/^waiting for tasks: ([\s\S]*)$/);
   if (found !== undefined) return line("waiting-for-tasks", reason, { tasks: list(found[1] ?? "") });
   found = matched(/^project "(.*)" is not served$/);
   if (found !== undefined) return line("project-not-served", reason, { id: found[1] ?? "" });
@@ -283,20 +287,22 @@ export function taskReasonLine(reason: string): ServerLine {
 export function noteLine(text: string): ServerLine {
   const fixed = fixedTaskLine(text) ?? fixedChatLine(text);
   if (fixed !== undefined) return fixed;
-  if (text === "Review started: reading the recent chats.") return line("bot-review-started", text);
+  if (/^(?:Review|Reflect|Reflection) started: reading the recent chats\.$/.test(text)) {
+    return line("bot-review-started", text);
+  }
   if (text === "nothing to do") return line("nothing-to-do", text);
   if (text === "The work tree was kept because it has uncommitted changes.") return line("work-tree-kept", text);
   const run = (pattern: RegExp, value: string): RegExpExecArray | undefined => pattern.exec(value) ?? undefined;
-  let found = run(/^Review failed: ([\s\S]*)\.$/, text);
+  let found = run(/^(?:Review|Reflect|Reflection) failed: ([\s\S]*)\.$/, text);
   if (found !== undefined) return line("bot-review-failed", text, { detail: found[1] ?? "" });
-  found = run(/^Review ended: (\d+) proposal(?:s)?(?:; (\d+) expired lines? removed)?\.$/, text);
+  found = run(/^(?:Review|Reflect|Reflection) ended: (\d+) proposal(?:s)?(?:; (\d+) expired lines? removed)?\.$/, text);
   if (found !== undefined) {
     return line("bot-review-ended", text, {
       proposals: Number(found[1]),
       expired: Number(found[2] ?? "0"),
     });
   }
-  found = run(/^Review ended: nothing to propose(?:; (\d+) expired lines? removed)?\.$/, text);
+  found = run(/^(?:Review|Reflect|Reflection) ended: nothing to propose(?:; (\d+) expired lines? removed)?\.$/, text);
   if (found !== undefined) {
     return line("bot-review-ended", text, { proposals: 0, expired: Number(found[1] ?? "0") });
   }

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import * as ts from "typescript";
 import { noteLine, taskReasonLine } from "../../src/connection/lines.ts";
 import { cleanupTempRoots } from "../support.ts";
@@ -15,7 +15,6 @@ interface Source {
 
 const SOURCE_DIRS = ["src/tasks", "src/projects", "src/connection", "src/bots", "src/chats"] as const;
 const EXCLUDED_SOURCES = new Set(["src/connection/lines.ts"]);
-const LINE_HELPERS = new Set(["reviewEndedLine", "changedLine", "told", "toldOf"]);
 
 let cachedSources: readonly Source[] | undefined;
 
@@ -35,6 +34,32 @@ function sources(): readonly Source[] {
     file: ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS),
   }));
   return cachedSources;
+}
+
+interface ImportBinding {
+  readonly path: string;
+  readonly imported: string;
+}
+
+function sourcePath(from: string, specifier: string): string | undefined {
+  if (!specifier.startsWith(".")) return undefined;
+  return relative(process.cwd(), resolve(dirname(from), specifier)).replaceAll("\\", "/");
+}
+
+function importsOf(source: Source): ReadonlyMap<string, ImportBinding> {
+  const found = new Map<string, ImportBinding>();
+  for (const statement of source.file.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const path = sourcePath(source.path, statement.moduleSpecifier.text);
+    if (path === undefined) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      const imported = element.propertyName?.text ?? element.name.text;
+      found.set(element.name.text, { path, imported });
+    }
+  }
+  return found;
 }
 
 function walk(node: ts.Node, visit: (node: ts.Node) => void): void {
@@ -110,7 +135,9 @@ function isParameter(node: ts.Identifier): boolean {
   let current: ts.Node | undefined = node.parent;
   while (current !== undefined) {
     if (isFunctionLikeNode(current)) {
-      return current.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === node.text);
+      if (current.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === node.text)) {
+        return true;
+      }
     }
     current = current.parent;
   }
@@ -131,21 +158,24 @@ function topLevelVariable(source: ts.SourceFile, name: string): ts.Expression | 
 
 function localVariable(node: ts.Identifier): ts.Expression | undefined {
   const source = node.getSourceFile();
-  const fn = enclosingFunction(node);
-  if (fn !== undefined) {
-    let found: ts.Expression | undefined;
-    walkOwnBody(fn.body ?? fn, (item) => {
-      if (
-        found === undefined &&
-        ts.isVariableDeclaration(item) &&
-        ts.isIdentifier(item.name) &&
-        item.name.text === node.text &&
-        item.initializer !== undefined
-      ) {
-        found = item.initializer;
-      }
-    });
-    if (found !== undefined) return found;
+  let scope: ts.Node | undefined = node.parent;
+  while (scope !== undefined) {
+    if (isFunctionLikeNode(scope)) {
+      let found: ts.Expression | undefined;
+      walkOwnBody(scope.body ?? scope, (item) => {
+        if (
+          found === undefined &&
+          ts.isVariableDeclaration(item) &&
+          ts.isIdentifier(item.name) &&
+          item.name.text === node.text &&
+          item.initializer !== undefined
+        ) {
+          found = item.initializer;
+        }
+      });
+      if (found !== undefined) return found;
+    }
+    scope = scope.parent;
   }
   return topLevelVariable(source, node.text);
 }
@@ -195,7 +225,6 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "detail": "waiting for claude: 1 of 1 session in use",
   "list": "a, b",
   "failure": "boom",
-  "why": "boom",
   "reason": "boom",
   "fails": "2",
   "majorRounds": "2",
@@ -207,10 +236,10 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "review.id": "r1",
   "task.id": "t1",
   "outcome.failed": "boom",
+  "outcome.proposed": "2",
+  "outcome.expired": "1",
   "path": "/tmp/tkrs",
   "task": "t7",
-  "proposed": "2 proposals",
-  "expired": "",
   "also": "",
   "record.path": "/tmp/tkrs",
   "record.project": "tkrs",
@@ -231,49 +260,111 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "missing.join(\", \")": "API_KEY",
   "commit": "abc123",
   "line": "line",
-  "log": "log",
 };
 
 function collapse(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function sampleExpression(expression: ts.Expression): string {
+function uniqueSamples(values: readonly string[]): readonly string[] {
+  return [...new Set(values)];
+}
+
+const activeSampleHelpers = new Set<string>();
+
+function sampleExpressions(expression: ts.Expression, seen: Set<ts.Node> = new Set()): readonly string[] {
   const node = unwrap(expression);
+  if (seen.has(node)) return ["x"];
+  const nextSeen = new Set(seen);
+  nextSeen.add(node);
   const source = node.getSourceFile();
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
   if (ts.isTemplateExpression(node)) {
-    let text = node.head.text;
-    for (const span of node.templateSpans) {
-      text += sampleExpression(span.expression) + span.literal.text;
+    const literals = [node.head.text, ...node.templateSpans.map((span) => span.literal.text)];
+    const options = node.templateSpans.map((span) => {
+      const found = sampleExpressions(span.expression, nextSeen);
+      return found.length === 0 ? ["x"] : uniqueSamples(found);
+    });
+    const render = (choices: readonly string[]): string =>
+      literals[0] + choices.map((choice, index) => choice + (literals[index + 1] ?? "")).join("");
+    const count = options.reduce((total, option) => total * option.length, 1);
+    if (count <= 16) {
+      let combinations: string[][] = [[]];
+      for (const option of options) {
+        const next: string[][] = [];
+        for (const before of combinations) {
+          for (const choice of option) next.push([...before, choice]);
+        }
+        combinations = next;
+      }
+      return uniqueSamples(combinations.map(render));
     }
-    return text;
+    const base = options.map((option) => option[0] ?? "x");
+    const samples = new Set<string>([render(base)]);
+    for (const [index, option] of options.entries()) {
+      for (const alternative of option.slice(1)) {
+        const choices = [...base];
+        choices[index] = alternative;
+        samples.add(render(choices));
+      }
+    }
+    return [...samples];
+  }
+  if (ts.isConditionalExpression(node)) {
+    return uniqueSamples([
+      ...sampleExpressions(node.whenTrue, nextSeen),
+      ...sampleExpressions(node.whenFalse, nextSeen),
+    ]);
+  }
+  if (ts.isIdentifier(node)) {
+    if (node.text === "undefined") return [];
+    const text = node.getText(source).replace(/\s+/g, " ");
+    if (Object.prototype.hasOwnProperty.call(SAMPLES, text)) return [SAMPLES[text] ?? ""];
+    const initializer = localVariable(node);
+    if (initializer !== undefined && initializer !== node) return sampleExpressions(initializer, nextSeen);
+    if (isParameter(node)) return ["x"];
+    return ["x"];
+  }
+  if (
+    ts.isBinaryExpression(node) &&
+    (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      node.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+  ) {
+    return uniqueSamples([
+      ...sampleExpressions(node.left, nextSeen),
+      ...sampleExpressions(node.right, nextSeen),
+    ]);
+  }
+  if (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.name.text === "toLowerCase"
+  ) {
+    const base = sampleExpressions(node.expression.expression, nextSeen);
+    if (base.length > 0) return uniqueSamples(base.map((value) => value.toLowerCase()));
   }
   const text = node.getText(source).replace(/\s+/g, " ");
-  if (Object.prototype.hasOwnProperty.call(SAMPLES, text)) return SAMPLES[text] ?? "";
-  if (ts.isConditionalExpression(node)) return sampleExpression(node.whenTrue);
-  if (ts.isIdentifier(node)) {
-    const initializer = localVariable(node);
-    if (initializer !== undefined && initializer !== node) return sampleExpression(initializer);
-    if (isParameter(node)) return "x";
-  }
-  if (text.endsWith(".id")) return "t1";
-  if (text.endsWith(".state")) return "pending";
-  if (text.endsWith(".kind")) return "code";
-  if (text.endsWith(".queue")) return "q";
-  if (text.endsWith(".owner.id")) return "alpha";
-  if (text.includes("join(\", \")")) return "a, b";
-  if (text.includes("toLowerCase()")) return "added";
-  if (text.startsWith("startDueAt(") || text === "next" || text === "now") return "1000";
-  if (text.includes("messageOf(") || text.includes("outsideText(")) return "x";
+  if (Object.prototype.hasOwnProperty.call(SAMPLES, text)) return [SAMPLES[text] ?? ""];
+  if (text.endsWith(".id")) return ["t1"];
+  if (text.endsWith(".state")) return ["pending"];
+  if (text.endsWith(".kind")) return ["code"];
+  if (text.endsWith(".queue")) return ["q"];
+  if (text.endsWith(".owner.id")) return ["alpha"];
+  if (text.includes("join(\", \")")) return ["a, b"];
+  if (text.includes("toLowerCase()")) return ["added"];
+  if (text.startsWith("startDueAt(") || text === "next" || text === "now") return ["1000"];
+  if (text.includes("messageOf(") || text.includes("outsideText(")) return ["x"];
   if (ts.isElementAccessExpression(node)) {
     const object = unwrap(node.expression);
     if (ts.isIdentifier(object)) {
       const initializer = localVariable(object);
       if (initializer !== undefined && ts.isObjectLiteralExpression(initializer)) {
+        const found: string[] = [];
         for (const property of initializer.properties) {
-          if (ts.isPropertyAssignment(property) && ts.isStringLiteral(property.initializer)) return property.initializer.text;
+          if (ts.isPropertyAssignment(property)) found.push(...sampleExpressions(property.initializer, nextSeen));
         }
+        if (found.length > 0) return uniqueSamples(found);
       }
     }
   }
@@ -281,14 +372,35 @@ function sampleExpression(expression: ts.Expression): string {
     const name = calleeName(node);
     if (name === "oneLine") {
       const arg = node.arguments[0];
-      return arg === undefined ? "" : collapse(sampleExpression(arg));
+      return arg === undefined ? [] : sampleExpressions(arg, nextSeen).map(collapse);
     }
-    if (name !== undefined && LINE_HELPERS.has(name)) {
-      const templates = functionReturnTemplates(name, new Set());
-      if (templates[0] !== undefined) return templates[0];
+    if (name === "plural") {
+      const [countArg, oneArg, manyArg] = node.arguments;
+      const counts = countArg === undefined ? ["2"] : sampleExpressions(countArg, nextSeen);
+      const ones = oneArg === undefined ? ["x"] : sampleExpressions(oneArg, nextSeen);
+      const manies = manyArg === undefined ? ["x"] : sampleExpressions(manyArg, nextSeen);
+      const found: string[] = [];
+      for (const count of counts.length > 0 ? counts : ["2"]) {
+        for (const one of ones.length > 0 ? ones : ["x"]) {
+          for (const many of manies.length > 0 ? manies : ["x"]) {
+            found.push(`${count} ${one}`, `${count} ${many}`);
+          }
+        }
+      }
+      return uniqueSamples(found);
+    }
+    if (name !== undefined && functionsCalled(name).length > 0) {
+      if (activeSampleHelpers.has(name)) return ["x"];
+      activeSampleHelpers.add(name);
+      try {
+        const templates = functionReturnTemplates(name, new Set());
+        if (templates.length > 0) return uniqueSamples(templates);
+      } finally {
+        activeSampleHelpers.delete(name);
+      }
     }
   }
-  return "x";
+  return ["x"];
 }
 
 function objectProperty(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
@@ -413,7 +525,7 @@ function expressionTemplates(
 ): readonly string[] {
   const node = unwrap(expression);
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) {
-    return [sampleExpression(node)];
+    return sampleExpressions(node);
   }
   if (ts.isConditionalExpression(node)) {
     return [
@@ -502,7 +614,7 @@ function reasonArgument(
   if (seen.has(node)) return;
   seen.add(node);
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) {
-    add(sampleExpression(node));
+    for (const template of sampleExpressions(node)) add(template);
     return;
   }
   if (node.kind === ts.SyntaxKind.UndefinedKeyword) return;
@@ -650,10 +762,27 @@ function isServerSender(expression: ts.Expression): boolean {
 }
 
 interface Writer {
+  readonly declaration: ts.FunctionLikeDeclaration;
   readonly sourcePath: string;
   readonly name: string;
   readonly index: number;
   readonly property?: string | undefined;
+}
+
+function callMatchesWriter(source: Source, call: ts.CallExpression, writer: Writer): boolean {
+  const callee = call.expression;
+  if (ts.isIdentifier(callee)) {
+    const binding = importsOf(source).get(callee.text);
+    if (binding !== undefined) return binding.path === writer.sourcePath && binding.imported === writer.name;
+    return source.path === writer.sourcePath && callee.text === writer.name;
+  }
+  if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.name) || callee.name.text !== writer.name) {
+    return false;
+  }
+  if (source.path === writer.sourcePath) return true;
+  if (!ts.isMethodDeclaration(writer.declaration)) return false;
+  const declarations = namedFunctions().filter((entry) => entry.name === writer.name);
+  return declarations.length === 1 && declarations[0]?.fn === writer.declaration;
 }
 
 function sourceLineTemplates(): {
@@ -679,7 +808,15 @@ function sourceLineTemplates(): {
     const path = parameterReference(expression, fn);
     if (path === undefined) return;
     const key = `${fn.getSourceFile().fileName}:${name}:${path.index}:${path.property ?? ""}`;
-    if (!writers.has(key)) writers.set(key, { sourcePath: fn.getSourceFile().fileName, name, index: path.index, property: path.property });
+    if (!writers.has(key)) {
+      writers.set(key, {
+        declaration: fn,
+        sourcePath: fn.getSourceFile().fileName,
+        name,
+        index: path.index,
+        property: path.property,
+      });
+    }
   };
   const localArrayPushTemplates = (expression: ts.Expression, allowProperty: boolean): readonly string[] => {
     const fn = enclosingFunction(expression);
@@ -886,13 +1023,39 @@ function sourceLineTemplates(): {
   }
 
   // Calls to functions that pass a parameter straight into a stored server message.
+  const forwardedMessageSkips = new Map([
+    [
+      "src/projects/projects.ts:prepareConflicted:ensured.message",
+      "the worktree result already read its conflict message where it was made",
+    ],
+    [
+      "src/tasks/tasks.ts:mergeConflicted:result.conflict",
+      "the merger result already read its conflict message where it was made",
+    ],
+    [
+      "src/connection/bot-feed.ts:tellBot:notification.content",
+      "the feed event already read the server line where it was made",
+    ],
+    [
+      "src/tasks/tasks.ts:chainFailed:posted.text",
+      "queueAfterMergeFailure forwards the message it was given; its callers are read",
+    ],
+  ]);
+  const usedSkips = new Set<string>();
+  const skipForward = (source: Source, writer: Writer, value: ts.Expression): void => {
+    const text = value.getText(source.file).replace(/\s+/g, " ");
+    const key = `${source.path}:${writer.name}:${text}`;
+    if (!forwardedMessageSkips.has(key)) {
+      problems.push(`${source.path}: ${writer.name} forwards a stored message (${text}); name it in the reasoned skip list`);
+    }
+    usedSkips.add(key);
+  };
   const writerList = [...writers.values()];
   for (const writer of writerList) {
     for (const source of sources()) {
-      if (source.path !== writer.sourcePath) continue;
       walk(source.file, (node) => {
         if (!ts.isCallExpression(node)) return;
-        if (calleeName(node) !== writer.name) return;
+        if (!callMatchesWriter(source, node, writer)) return;
         const argument = node.arguments[writer.index];
         if (argument === undefined) return;
         const raw = unwrap(argument);
@@ -901,13 +1064,21 @@ function sourceLineTemplates(): {
           const target = object === undefined ? undefined : unwrap(object);
           if (target !== undefined && ts.isObjectLiteralExpression(target)) {
             const value = objectProperty(target, writer.property);
-            if (value !== undefined) chatArgument(value, source, false, false);
+            if (value !== undefined) {
+              const unwrapped = unwrap(value);
+              if (ts.isPropertyAccessExpression(unwrapped)) skipForward(source, writer, unwrapped);
+              else chatArgument(value, source, false, false);
+            }
           }
           return;
         }
-        if (!ts.isPropertyAccessExpression(raw)) chatArgument(argument, source, false, false);
+        if (ts.isPropertyAccessExpression(raw)) skipForward(source, writer, raw);
+        else chatArgument(argument, source, false, false);
       });
     }
+  }
+  for (const key of forwardedMessageSkips.keys()) {
+    if (!usedSkips.has(key)) problems.push(`reasoned skip list entry no longer exists: ${key}`);
   }
 
   // Arrays of server lines returned to chats and written with note().
@@ -949,6 +1120,20 @@ function sourceLineTemplates(): {
 describe("the codes and data of task waiting reasons", () => {
   test("every waiting reason the server makes has a code with its data and its English text", () => {
     expect(taskReasonLine("waiting for acceptance")).toEqual({ code: "waiting-for-acceptance", text: "waiting for acceptance" });
+    expect(taskReasonLine("waiting for you to accept the task")).toEqual({
+      code: "waiting-for-you-to-accept",
+      text: "waiting for you to accept the task",
+    });
+    expect(taskReasonLine("waiting for you to approve the look link")).toEqual({
+      code: "waiting-for-approval",
+      text: "waiting for you to approve the look link",
+      kind: "look",
+    });
+    expect(taskReasonLine("waiting for you to approve the Code link")).toEqual({
+      code: "waiting-for-approval",
+      text: "waiting for you to approve the Code link",
+      kind: "Code",
+    });
     expect(taskReasonLine("waiting for confirmation")).toEqual({ code: "waiting-for-confirmation", text: "waiting for confirmation" });
     expect(taskReasonLine("paused")).toEqual({ code: "paused", text: "paused" });
     expect(taskReasonLine("waiting for tasks: t1, t2")).toEqual({
@@ -1392,6 +1577,38 @@ describe("the codes and data of the server's lines in chats", () => {
     expect(noteLine("a line of the server")).toEqual({ code: "text", text: "a line of the server" });
   });
 
+  test("Review, Reflect and Reflection beginnings keep the same codes", () => {
+    for (const verb of ["Review", "Reflect", "Reflection"]) {
+      expect(noteLine(`${verb} started: reading the recent chats.`)).toEqual({
+        code: "bot-review-started",
+        text: `${verb} started: reading the recent chats.`,
+      });
+      expect(noteLine(`${verb} failed: boom.`)).toEqual({
+        code: "bot-review-failed",
+        text: `${verb} failed: boom.`,
+        detail: "boom",
+      });
+      expect(noteLine(`${verb} ended: 2 proposals.`)).toEqual({
+        code: "bot-review-ended",
+        text: `${verb} ended: 2 proposals.`,
+        proposals: 2,
+        expired: 0,
+      });
+      expect(noteLine(`${verb} ended: nothing to propose.`)).toEqual({
+        code: "bot-review-ended",
+        text: `${verb} ended: nothing to propose.`,
+        proposals: 0,
+        expired: 0,
+      });
+      expect(noteLine(`${verb} ended: 1 proposal; 1 expired line removed.`)).toEqual({
+        code: "bot-review-ended",
+        text: `${verb} ended: 1 proposal; 1 expired line removed.`,
+        proposals: 1,
+        expired: 1,
+      });
+    }
+  });
+
   test("every chat-line template the server writes in its source has a code other than text", () => {
     const { chats, problems } = sourceLineTemplates();
     expect(problems).toEqual([]);
@@ -1406,8 +1623,8 @@ describe("the HTTP interface carries the lines beside the English", () => {
     const opened = await f.api.openTask("alpha", { title: "quiet", text: "do quiet" });
     toAcceptance(f, opened.id);
     const detail = await f.api.readTask(opened.id);
-    expect(detail.reason).toBe("waiting for acceptance");
-    expect(detail.reasonLine).toEqual({ code: "waiting-for-acceptance", text: "waiting for acceptance" });
+    expect(detail.reason).toBe("waiting for you to accept the task");
+    expect(detail.reasonLine).toEqual({ code: "waiting-for-you-to-accept", text: "waiting for you to accept the task" });
 
     f.chats.note("project-alpha", "Accepted after review r1.");
     const chat = await f.api.readChat("project-alpha");

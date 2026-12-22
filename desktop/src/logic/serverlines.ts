@@ -9,6 +9,8 @@ import { wordsLanguage } from "./words";
 
 const zh = {
   waitingForAcceptance: "等你处理",
+  waitingForYouToAccept: "等你验收任务",
+  waitingForApproval: (kind: string): string => `等你批准 ${kind} 环节`,
   waitingForConfirmation: "等待确认",
   waitingToMerge: "等待合并",
   reviewClean: "审查没有问题",
@@ -248,6 +250,10 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
   switch (line.code) {
     case "waiting-for-acceptance":
       return zh.waitingForAcceptance;
+    case "waiting-for-you-to-accept":
+      return zh.waitingForYouToAccept;
+    case "waiting-for-approval":
+      return zh.waitingForApproval(line.kind ?? "");
     case "waiting-for-confirmation":
       return zh.waitingForConfirmation;
     case "paused":

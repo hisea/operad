@@ -24,6 +24,18 @@ interface LineCase {
 // Every branch of serverLineText, in both languages.
 const LINE_CASES: readonly LineCase[] = [
   { name: "waiting-for-acceptance", line: line("waiting-for-acceptance", "waiting for acceptance"), reading: ZH, expected: "等你处理" },
+  {
+    name: "waiting-for-you-to-accept",
+    line: line("waiting-for-you-to-accept", "waiting for you to accept the task"),
+    reading: ZH,
+    expected: "等你验收任务",
+  },
+  {
+    name: "waiting-for-approval",
+    line: line("waiting-for-approval", "waiting for you to approve the Look link", { kind: "Look" }),
+    reading: ZH,
+    expected: "等你批准 Look 环节",
+  },
   { name: "waiting-for-confirmation", line: line("waiting-for-confirmation", "waiting for confirmation"), reading: ZH, expected: "等待确认" },
   { name: "paused", line: line("paused", "paused"), reading: ZH, expected: "已暂停" },
   { name: "waiting-to-merge", line: line("waiting-to-merge", "waiting to merge"), reading: ZH, expected: "等待合并" },

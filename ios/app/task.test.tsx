@@ -1007,6 +1007,44 @@ test("a note in a chat comes from its server code, and an unknown code shows the
   expect(app.texts()).not.toContain("Accepted after review r1.");
 });
 
+test("a person's message sent by the server uses its line code in Chinese, falls back to English, and stays English in English", async () => {
+  for (const [locale, known] of [
+    ["zh-CN", "已按审查 r1 验收。"],
+    ["en-US", "Accepted after review r1."],
+  ] as const) {
+    const w = makeStandIn();
+    withTask(w, "t1", {
+      messages: [
+        person("m1", "Do the work"),
+        {
+          id: "m2",
+          from: "person",
+          sender: { type: "server" },
+          text: "Accepted after review r1.",
+          line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
+          attachments: [],
+          time: NOW - 4 * MINUTE,
+        },
+        {
+          id: "m3",
+          from: "person",
+          sender: { type: "server" },
+          text: "A future line.",
+          line: { code: "future-note", text: "A future line." },
+          attachments: [],
+          time: NOW - 3 * MINUTE,
+        },
+      ],
+    });
+    const app = await openTask(w, "t1", { languages: [locale] });
+    await app.waitFor("id:task-page");
+    expect(app.texts()).toContain(known);
+    expect(app.texts()).toContain("A future line.");
+    if (locale === "zh-CN") expect(app.texts()).not.toContain("Accepted after review r1.");
+    else expect(app.texts()).not.toContain("已按审查 r1 验收。");
+  }
+});
+
 for (const language of ["en-US", "zh-Hans"] as const) {
   test(`${language}: a task's reply by an agent with no mark keeps the circle with its first letter`, async () => {
     const w = makeStandIn();

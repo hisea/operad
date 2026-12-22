@@ -10453,6 +10453,51 @@ test("language: a note in a chat comes from its server code, and an unknown code
   expect(app.shows("text:Accepted after review r1.")).toBe(false);
 });
 
+test("language: a person's message sent by the server uses its line code in Chinese, falls back to English, and stays English in English", async () => {
+  for (const [language, known] of [
+    ["zh-Hans", "已按审查 r1 验收。"],
+    ["en", "Accepted after review r1."],
+  ] as const) {
+    const w = speaking(language);
+    w.chats.set("chat-p1", {
+      id: "chat-p1",
+      kind: "project",
+      owner: "p1",
+      agent: "claude",
+      messages: [
+        {
+          id: "m1",
+          from: "person",
+          sender: { type: "server" },
+          text: "Accepted after review r1.",
+          line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
+          attachments: [],
+          time: 1_000,
+        },
+        {
+          id: "m2",
+          from: "person",
+          sender: { type: "server" },
+          text: "A future line.",
+          line: { code: "future-note", text: "A future line." },
+          attachments: [],
+          time: 2_000,
+        },
+      ],
+      questions: [],
+      answered: [],
+      lastEventId: "2",
+    });
+    const app = await openApp(w);
+    await app.waitFor("id:nav:project:p1");
+    await app.press("id:nav:project:p1");
+    await app.waitFor(`text:${known}`);
+    expect(app.shows("text:A future line.")).toBe(true);
+    if (language === "zh-Hans") expect(app.shows("text:Accepted after review r1.")).toBe(false);
+    else expect(app.shows("text:已按审查 r1 验收。")).toBe(false);
+  }
+});
+
 test("language: Chinese titles fall back to the system font in the paper theme too", async () => {
   const w = themed({ light: "paper", dark: "paper-dark" });
   openedTask(w);
