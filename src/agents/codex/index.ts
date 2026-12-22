@@ -253,6 +253,12 @@ function modelFailure(info: string | undefined, message: string): Failure | unde
 /** Maps an app-server failure to the step's failure. */
 export function failureOf(end: AppServerEnd, model: string | undefined): Failure {
   if (end.kind === "error") {
+    if (end.otherSession !== undefined) {
+      return {
+        reason: "session_missing",
+        message: `codex did not continue the session ${end.sessionId}; it answered with ${end.otherSession}`,
+      };
+    }
     const info = errorInfo(end.error);
     const message = errorText(end.error);
     const mapped = modelFailure(info, message);
