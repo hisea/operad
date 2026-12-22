@@ -1,4 +1,4 @@
-import { needsHttps } from "./address";
+import { needsHttps, type PlainHttpRule } from "./address";
 import type { PairInput } from "./host";
 import { WORDS } from "./words";
 
@@ -12,7 +12,7 @@ export interface Pairing {
  * The address as the origin and path the server answers on, without a trailing slash.
  * Refused when it would send the token unencrypted beyond this network (`needsHttps`).
  */
-export function normalizeAddress(address: string): string {
+export function normalizeAddress(address: string, rule: PlainHttpRule = {}): string {
   const given = address.trim();
   let url: URL;
   try {
@@ -21,7 +21,7 @@ export function normalizeAddress(address: string): string {
     throw new Error(`"${given}" is not an address`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`"${given}" is not an http address`);
-  if (needsHttps(url.href)) throw new Error(WORDS.plainHttp);
+  if (needsHttps(url.href, rule)) throw new Error(WORDS.plainHttp);
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
@@ -29,7 +29,7 @@ export function normalizeAddress(address: string): string {
  * What a person gave to pair: the pairing link `operad pair` shows
  * (`operad://pair?url=…&token=…`), or an address and a token.
  */
-export function readPairing(input: PairInput): Pairing {
+export function readPairing(input: PairInput, rule: PlainHttpRule = {}): Pairing {
   const link = input.link?.trim() ?? "";
   if (link !== "") {
     if (!link.startsWith("operad://pair?")) throw new Error("a pairing link starts with operad://pair?");
@@ -37,11 +37,11 @@ export function readPairing(input: PairInput): Pairing {
     const url = query.get("url");
     const token = query.get("token");
     if (url === null || token === null || token.trim() === "") throw new Error("the pairing link has no address or token");
-    return { url: normalizeAddress(url), token: token.trim() };
+    return { url: normalizeAddress(url, rule), token: token.trim() };
   }
   const token = input.token?.trim() ?? "";
   if (token === "") throw new Error("pairing needs a token");
-  return { url: normalizeAddress(input.address ?? ""), token };
+  return { url: normalizeAddress(input.address ?? "", rule), token };
 }
 
 /** What the Pair page's three fields hold. */

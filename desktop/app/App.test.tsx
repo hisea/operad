@@ -652,7 +652,7 @@ test("plain HTTP to an address beyond this network is refused on Pair, typed or 
   const app = await openApp(w);
   await app.waitFor("id:pair-button");
   // The app's runtime reads the odd spellings as Bun does: each is refused with the line, not with "does not answer".
-  for (const address of ["mac.tail1.ts.net", "100.64.0.2:8766", "0x08080808", "http://[::ffff:8.8.8.8]", "http://8.8.8.8.."]) {
+  for (const address of ["example.com", "203.0.113.7:8766", "0x08080808", "http://[::ffff:8.8.8.8]", "http://8.8.8.8.."]) {
     await app.type("id:address", address);
     await app.type("id:token", "good");
     await app.press("id:pair-button");
@@ -669,7 +669,7 @@ test("plain HTTP to an address beyond this network is refused on Pair, typed or 
 });
 
 test("a saved address beyond this network in plain HTTP gets no request: Pair says why and the token stays", async () => {
-  const stored = "http://mac.tail1.ts.net";
+  const stored = "http://example.com";
   const w = world();
   w.files.set(SETTINGS, JSON.stringify({ askedService: true, address: stored }));
   w.items.set(stored, "good");
@@ -687,6 +687,29 @@ test("a saved address beyond this network in plain HTTP gets no request: Pair sa
   expect(sent).toEqual([]);
   expect(w.items.get(stored)).toBe("good");
 });
+
+for (const [given, address] of [
+  ["mac.tail1.ts.net", "http://mac.tail1.ts.net"],
+  ["100.64.0.2:8766", "http://100.64.0.2:8766"],
+] as const) {
+  test(`the desktop pairs with ${given} in plain HTTP, a tailnet address, and opens on it again`, async () => {
+    const w = world();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+    w.takes.set(address, "good");
+    const network = routes(w, address);
+    const app = await openApp(w, { network });
+    await app.waitFor("id:pair-button");
+    await app.type("id:address", given);
+    await app.type("id:token", "good");
+    await app.press("id:pair-button");
+    await app.waitFor("id:nav:inbox");
+    expect(w.items.get(address)).toBe("good");
+    expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, address });
+    app.dispose();
+    const again = await openApp(w, { network });
+    await again.waitFor("id:nav:inbox");
+  });
+}
 
 test("each task offers the actions its state allows", async () => {
   const w = world();

@@ -3,7 +3,18 @@
  * unencrypted. The rule and its cases are the Swift app's
  * (`PairingAddress.needsHTTPS`, `ios/Operad/Pairing/PairingCode.swift`).
  */
-import { parseIpv4, parseIpv6Bytes } from "./tailnet";
+import { isTailnetUrl, parseIpv4, parseIpv6Bytes } from "./tailnet";
+
+/** What an app takes in plain HTTP beyond the rule both share. */
+export interface PlainHttpRule {
+  /**
+   * Take a tailnet address (`*.ts.net`, a Tailscale IP address) too. The desktop
+   * does: a server whose tailnet has no HTTPS certificates gives out an
+   * `http://` address, and the computer's own Tailscale encrypts the way there.
+   * The phone does not, as the Swift app did not.
+   */
+  readonly tailnet?: boolean;
+}
 
 /** An IPv4 address on this network: loopback, private or link-local. */
 function onThisNetwork(address: number): boolean {
@@ -46,7 +57,7 @@ function hostOf(address: string): string | undefined {
  * address on this network: loopback, a private or link-local IP address (10/8,
  * 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10), a `.local` name or
  * a name without a dot. Everything else needs https, a public IP address and a
- * tailnet address (`*.ts.net`, 100.64/10) included.
+ * tailnet address (`*.ts.net`, 100.64/10) included, unless `rule` takes it.
  *
  * `new URL` has already made one spelling of the odd ones: every way to write
  * an IPv4 address is dotted decimal, IPv6 is compressed hex in brackets (an
@@ -54,7 +65,7 @@ function hostOf(address: string): string | undefined {
  * dots on a name, so they are taken off here and the rest is read again.
  * What `new URL` cannot read is not refused here: nothing can be sent to it.
  */
-export function needsHttps(address: string): boolean {
+export function needsHttps(address: string, rule: PlainHttpRule = {}): boolean {
   let url: URL;
   try {
     url = new URL(address);
@@ -62,6 +73,7 @@ export function needsHttps(address: string): boolean {
     return false;
   }
   if (url.protocol !== "http:") return false;
+  if (rule.tailnet === true && isTailnetUrl(url)) return false;
   let name = url.hostname;
   if (name.startsWith("[")) return ipv6NeedsHttps(name.slice(1, -1));
   if (name.endsWith(".")) {

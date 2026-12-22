@@ -98,6 +98,51 @@ describe("plain HTTP is for this network only", () => {
     expect(needsHttps("ftp://example.com")).toBe(false);
   });
 
+  test("with the desktop's rule a tailnet address is taken too, and nothing else is", () => {
+    const rule = { tailnet: true };
+    const tailnet = ["http://mac.tail1.ts.net", "http://MAC.TAIL1.TS.NET.", "http://100.64.0.1", "http://100.127.255.255:8766", "http://100.101.102.103.."];
+    expect(tailnet.filter((address) => needsHttps(address, rule))).toEqual([]);
+    expect(PLAIN.filter((address) => needsHttps(address, rule))).toEqual([]);
+    const others = REFUSED.filter((address) => !/ts\.net|\/\/100\./i.test(address));
+    expect([...others, "http://100.128.0.1", "http://ts.net", "http://mac.ts.net.example.com"].filter((address) => !needsHttps(address, rule))).toEqual([]);
+  });
+
+  test("a session with the desktop's rule pairs, starts and asks at a tailnet address; without it nothing is sent", async () => {
+    const address = "http://mac.tail1.ts.net";
+    for (const plainHttp of [{ tailnet: true }, undefined]) {
+      const sent: string[] = [];
+      const items = new Map<string, string>();
+      let choice: Choice = { kind: "local" };
+      const ports: SessionPorts = {
+        readChoice: () => Promise.resolve(choice),
+        writeChoice: (next) => Promise.resolve(void (choice = next)),
+        keychain: {
+          get: (server) => Promise.resolve(items.get(server) ?? null),
+          set: (server, token) => Promise.resolve(void items.set(server, token)),
+          delete: (server) => Promise.resolve(void items.delete(server)),
+        },
+        local: () => Promise.resolve({ state: "declined" }),
+        fetch: (url) => {
+          sent.push(url);
+          return Promise.resolve(Response.json({ projects: [], bots: [] }));
+        },
+        ...(plainHttp === undefined ? {} : { plainHttp }),
+      };
+      const session = new Session(ports);
+      const paired = await session.pair({ address: "mac.tail1.ts.net", token: "made-up-token" });
+      if (plainHttp === undefined) {
+        expect(paired).toEqual({ state: "failed", message: WORDS.plainHttp });
+        expect(sent).toEqual([]);
+        continue;
+      }
+      expect(paired).toEqual({ state: "running", kind: "remote", url: address });
+      expect(await session.saved()).toBe(address);
+      expect(await session.start(true)).toEqual({ state: "running", kind: "remote", url: address });
+      await session.client()?.listBots();
+      expect(sent).toEqual([`${address}/v1/projects`, `${address}/v1/projects`, `${address}/v1/bots`]);
+    }
+  });
+
   test("a typed or linked address beyond this network is refused with the line, without a scheme too", () => {
     for (const address of ["8.8.8.8:8766", "mac.tail1.ts.net", "http://100.64.0.2:8766"]) {
       expect(() => normalizeAddress(address)).toThrow(WORDS.plainHttp);
