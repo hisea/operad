@@ -26,8 +26,8 @@ host.on("ask-selection", () => {
   void selectedTexts().then((texts) => host.post("selected", texts));
 });
 
-/** What the test answers a request with. */
-type Answer = { readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string; readonly field?: string } };
+/** What the test answers a request with; with a `delay`, the page has it that many milliseconds of its clock later. */
+type Answer = ({ readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string; readonly field?: string } }) & { readonly delay?: number };
 
 /** A piece of a chat stream the test sends: its text, or its end. */
 interface Piece {
@@ -71,6 +71,7 @@ async function told(arg: unknown): Promise<unknown> {
 async function request(name: string, args: readonly unknown[]): Promise<unknown> {
   const sent = await Promise.all(args.filter((arg) => !(arg instanceof AbortSignal)).map(told));
   const answer = (await host.call("call", { name, args: sent })) as Answer;
+  if (answer.delay !== undefined) await new Promise((resolve) => setTimeout(resolve, answer.delay));
   if ("refusal" in answer) throw new OperadApiError(answer.refusal.status, answer.refusal.message, answer.refusal.field);
   return answer.value;
 }

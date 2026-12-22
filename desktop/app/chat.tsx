@@ -962,8 +962,6 @@ export function ChatPage(props: ChatPageProps) {
     ...(props.initialRisk === undefined ? {} : { initialRisk: props.initialRisk }),
   });
 
-  // A bot's message field keeps its text and files by chat, so they are there when the page is opened again.
-  const held = heldOf(chat);
   /** Where a sent message went when it left this chat: a reply to a done task opens a new one, which keeps this task's origin. */
   const follow = (sent: Sent): void => {
     if (sent.kind === "moved") props.go({ page: "chat", chat: sent.receipt.chat, ...(props.origin === undefined ? {} : { from: props.origin }) });

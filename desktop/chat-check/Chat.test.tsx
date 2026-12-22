@@ -305,27 +305,35 @@ const orderOf = (app: { layout(selector: string): { readonly y: number } | null 
 
 const SIX = ["message:m1", "ended:q1", "message:m2", "message:m3", "message:m4", "message:m5"];
 
-test("an open question's card stays in the dock while the chat goes on above it; answered, it stays where it was asked, live and read again", async () => {
-  const w = world(chat({ questions: [{ id: "q1", text: "Which port?", askedAt: 2, after: "m1", choices: [{ label: "8766" }, { label: "9000" }] }] }));
-  w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
-  const { app, push } = await openChat(w);
-  await app.waitFor("id:question-card:q1");
-  // A message that comes while it is open is drawn in the chat above the dock, which keeps the card and no message field.
-  await push(1, { type: "message", message: message("m2", "Fixed it.", { from: "person" }) }, "6");
-  await app.waitFor("id:message:m2");
-  expect(app.shows("id:question-card:q1")).toBe(true);
-  expect(app.shows("id:message-field")).toBe(false);
-  expect(app.shows("id:ended:q1")).toBe(false);
-  await app.press("text:9000");
-  await app.waitFor("id:ended:q1");
-  await push(1, { type: "question-end", question: "q1", reason: "answered" }, "7");
-  await push(1, { type: "message", message: message("m3", "Next?") }, "8");
-  await push(1, { type: "message", message: message("m4", "More", { from: "person" }) }, "9");
-  await push(1, { type: "message", message: message("m5", "Done.") }, "10");
-  await app.waitFor("id:message:m5");
-  expect(orderOf(app, SIX)).toEqual(SIX);
-  expect(app.count("id:ended:q1")).toBe(1);
-});
+for (const [name, here] of [
+  ["an open question's card stays in the dock while the chat goes on above it; answered, it stays where it was asked, live and read again", true],
+  ["a question answered elsewhere, as the stream says, leaves the dock and stays where it was asked", false],
+] as const) {
+  test(name, async () => {
+    const w = world(chat({ questions: [{ id: "q1", text: "Which port?", askedAt: 2, after: "m1", choices: [{ label: "8766" }, { label: "9000" }] }] }));
+    w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
+    const { app, push } = await openChat(w);
+    await app.waitFor("id:question-card:q1");
+    // A message that comes while it is open is drawn in the chat above the dock, which keeps the card and no message field.
+    await push(1, { type: "message", message: message("m2", "Fixed it.", { from: "person" }) }, "6");
+    await app.waitFor("id:message:m2");
+    expect(app.shows("id:question-card:q1")).toBe(true);
+    expect(app.shows("id:message-field")).toBe(false);
+    expect(app.shows("id:ended:q1")).toBe(false);
+    if (here) {
+      await app.press("text:9000");
+      await app.waitFor("id:ended:q1");
+    }
+    await push(1, { type: "question-end", question: "q1", reason: "answered" }, "7");
+    await app.waitFor("id:question-card:q1", { state: "gone" });
+    await push(1, { type: "message", message: message("m3", "Next?") }, "8");
+    await push(1, { type: "message", message: message("m4", "More", { from: "person" }) }, "9");
+    await push(1, { type: "message", message: message("m5", "Done.") }, "10");
+    await app.waitFor("id:message:m5");
+    expect(orderOf(app, SIX)).toEqual(SIX);
+    expect(app.count("id:ended:q1")).toBe(1);
+  });
+}
 
 test("a chat read again puts an answered question after the message before it", async () => {
   const w = world(
@@ -918,6 +926,29 @@ test("sending a reply to a pending task shows 'Sent to <agent>. The task is work
   await app.press("id:send");
   await app.waitFor("id:status-notice");
   expect(app.shows("id:status-notice >> text:Sent to pi. The task is working again.")).toBe(true);
+});
+
+test("a task whose detail could not be read is read again when its page is left and opened again", async () => {
+  let attempts = 0;
+  const pendingTask = task("pending", { reason: "Waiting for acceptance" });
+  const w = world(chat({ kind: "task", owner: "t9", task: pendingTask, messages: [message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", { from: "person" })] }));
+  w.answers["readTask"] = () => {
+    attempts += 1;
+    if (attempts === 1) return { refusal: { status: 503, message: "task store unavailable" } };
+    return { value: { ...pendingTask, after: [], doneBy: "accept", openerMayAccept: false, instructions: ["Fix the bug"], brief: ".operad/brief/work.md", reports: [], check: { passed: true, current: true } } };
+  };
+  const { app } = await openChat(w);
+  await app.waitFor("id:detail-error");
+  await app.host.send("leave", null);
+  await app.waitFor("id:detail-error", { state: "gone" });
+  await app.host.send("return", null);
+  await app.waitFor("id:message:m1");
+  await app.waitUntil(() => attempts === 2);
+  await app.waitFor("id:meta-checks >> text:passed");
+  expect(app.shows("id:detail-error")).toBe(false);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
 });
 
 test("a failed readTask shows Try again beside the error while keeping the brief folded, and Try again reloads it", async () => {
@@ -3632,6 +3663,75 @@ test("sending takes a task's field back, by the button too, and the text stays w
   await app.waitFor("text:not now");
   expect(fieldHeight(app) < 100).toBe(true);
   expect(app.value("id:draft")).toBe("once more");
+});
+
+/** Each send is answered a second of the app's clock after it is made: taken, or refused. */
+function lateSends(w: World) {
+  const sends = { taken: false };
+  w.answers["sendMessage"] = () => ({
+    delay: 1_000,
+    ...(sends.taken ? { value: { chat: "chat-task-aaaa", delivered: true } } : { refusal: { status: 503, message: "the server is busy" } }),
+  });
+  return sends;
+}
+
+test("what is written while a task's message is sent stays; a refused message comes back in front of it", async () => {
+  const w = world(chat({ kind: "task", owner: "t9", task: task("working"), messages: answered }));
+  const sends = lateSends(w);
+  const { app, named } = await openChat(w);
+  const posted = () => named("sendMessage").map((call) => call.args[1]);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "first");
+  await app.press("id:send");
+  expect(app.value("id:draft")).toBe("");
+  await app.type("id:draft", "second");
+  await app.press("id:send");
+  await app.wait(1_000);
+  await app.waitFor("text:the server is busy");
+  expect(app.value("id:draft")).toBe("first\n\nsecond");
+  expect(posted()).toEqual([{ text: "first" }]);
+  sends.taken = true;
+  await app.press("id:send");
+  await app.type("id:draft", "third");
+  await app.wait(1_000);
+  await app.waitUntil(() => posted().length === 2);
+  expect(app.value("id:draft")).toBe("third");
+});
+
+test("what is written and picked while a bot's message is sent stays; a refused one comes back with its files, also to a page left meanwhile", async () => {
+  const w = botWorld();
+  const sends = lateSends(w);
+  const { app } = await openChat(w);
+  await app.waitFor("id:add-file");
+  app.onPick(() => [{ name: "1.txt", data: bytes(4) }, { name: "2.txt", data: bytes(4) }]);
+  await app.press("id:add-file");
+  await app.waitFor("text:4 B");
+  await app.type("id:draft", "with a file");
+  await app.press("id:send");
+  expect(app.value("id:draft")).toBe("");
+  expect(app.shows("id:chip:file-1")).toBe(false);
+  await app.press("id:add-file");
+  await app.waitFor("id:chip:file-3");
+  await app.type("id:draft", "more");
+  await app.wait(1_000);
+  await app.waitFor("text:the server is busy");
+  expect(app.value("id:draft")).toBe("with a file\n\nmore");
+  expect(app.shows("id:chip:file-1")).toBe(true);
+  expect(app.shows("id:chip:file-3")).toBe(true);
+
+  // The page is left during the send: a refused message is there when it is opened again, a taken one is not.
+  for (const taken of [false, true]) {
+    sends.taken = taken;
+    await app.type("id:draft", "kept");
+    await app.press("id:send");
+    await app.host.send("leave", null);
+    await app.waitFor("id:draft", { state: "gone" });
+    await app.wait(1_000);
+    await app.host.send("return", null);
+    await app.waitFor("id:draft");
+    expect(app.value("id:draft")).toBe(taken ? "" : "with a file\n\nmorekept");
+    expect(app.shows("id:chip:file-1")).toBe(!taken);
+  }
 });
 
 test("the choice holds for the window: a page left and opened again has the expanded field", async () => {

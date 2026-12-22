@@ -9,7 +9,7 @@ import { WORDS } from "../../desktop/src/logic/words";
 import { noteTasks } from "../../desktop/app/taskbook";
 import { heldOf } from "./files";
 
-export { nextFrame, type DetailLoad, type Sent } from "../../desktop/src/logic/chatsession";
+export { type DetailLoad } from "../../desktop/src/logic/chatsession";
 
 export class ChatSession extends Session {
   constructor(client: OperadClient, chat: string, options: Pick<ChatSessionOptions, "schedule" | "onQuestionEnd"> = {}) {
