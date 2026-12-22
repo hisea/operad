@@ -8,7 +8,7 @@
 <p align="center"><b>你的 Bot 和编码 Agent，在电脑和手机上用。</b><br>
 你自己电脑上的一个服务器：养着有记忆的 Bot，让项目里的任务写完代码、通过测试、合并进去。</p>
 
-<p align="center"><a href="package.json"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a></p>
+<p align="center"><a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a></p>
 
 <p align="center"><img alt="operad 桌面应用：收件箱和一个等你处理的任务" src="docs/assets/desktop.png" width="820"></p>
 
@@ -72,7 +72,8 @@ bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)
 
 文档目前是英文。
 
-- [用户手册](docs/user/index.md)
+- [用户手册](https://operad.io/zh/docs/)
+- [给 Agent 查的参考](docs/user/index.md)：每个设置和规则，供 Bot 和带任务的会话查阅。
 - [Architecture decision records](docs/adr/)：在用的决定。
 - [docs/backlog/](docs/backlog/)：计划和还没定的问题。
 - [docs/dogfood.md](docs/dogfood.md)：本仓库自己的开发怎样跑在 operad 上。
@@ -80,8 +81,8 @@ bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)
 
 ## 状态
 
-operad 还在开发中。它是 [operad-io/operad](https://github.com/operad-io/operad) 的重写，在替换它之前，日常工作仍由旧版承担（[计划](docs/backlog/rewrite.md)）。目前还没有发布的包或应用下载。会有毛边，也会有变动。
+operad 还在开发中。它是 [operad-io/operad](https://github.com/operad-io/operad) 的重写，自己的日常开发已经改用这一版（[计划](docs/backlog/rewrite.md)）。目前还没有发布的包或应用下载。会有毛边，也会有变动。
 
 ## 许可
 
-MIT，见 [package.json](package.json) 中的声明。
+MIT，见 [LICENSE](LICENSE)。

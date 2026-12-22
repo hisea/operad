@@ -8,7 +8,7 @@
 <p align="center"><b>Your bots and your coding agents, from your desktop and your phone.</b><br>
 A server on your own computer keeps bots that remember, and gets tasks in your projects coded, checked and merged.</p>
 
-<p align="center"><a href="package.json"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a></p>
+<p align="center"><a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a></p>
 
 <p align="center"><img alt="The operad desktop app: the inbox and a task that waits for you" src="docs/assets/desktop.png" width="820"></p>
 
@@ -70,7 +70,8 @@ Each task is in a queue. A queue names the agents that work on it and how many o
 
 ## Documentation
 
-- [User manual](docs/user/index.md)
+- [User manual](https://operad.io/docs/)
+- [Reference for agents](docs/user/index.md): every setting and rule, which bots and leads look up.
 - [Architecture decision records](docs/adr/): the decisions in force.
 - [docs/backlog/](docs/backlog/): intended work and open questions.
 - [docs/dogfood.md](docs/dogfood.md): running this repository's own development on operad.
@@ -78,8 +79,8 @@ Each task is in a queue. A queue names the agents that work on it and how many o
 
 ## Status
 
-operad is in development. It is a rewrite of [operad-io/operad](https://github.com/operad-io/operad), which keeps doing the daily work until this one replaces it ([plan](docs/backlog/rewrite.md)). There is no published package or app download yet. Expect rough edges and changes.
+operad is in development. It is a rewrite of [operad-io/operad](https://github.com/operad-io/operad) and has replaced it for its own daily work ([plan](docs/backlog/rewrite.md)). There is no published package or app download yet. Expect rough edges and changes.
 
 ## License
 
-MIT, as declared in [package.json](package.json).
+MIT, see [LICENSE](LICENSE).
