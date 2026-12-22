@@ -17,6 +17,8 @@ export interface ServerLine {
   readonly holders?: readonly string[];
   readonly times?: number;
   readonly at?: number;
+  /** The schedule's IANA time zone when it is not this computer's. */
+  readonly zone?: string;
   readonly used?: number;
   readonly limit?: number;
   readonly detail?: string;
@@ -182,13 +184,13 @@ const REASONS_WITH_BLANK_LINES: readonly (readonly [string, string])[] = [
  * has a blank line, its first part is read as the reason's detail and the rest
  * as the body. No text is lost, so it is not parsed further.
  */
-function knownReasonAndRest(payload: string): { readonly reason: ServerLine; readonly rest: string } | undefined {
+function knownReasonAndRest(payload: string, zone?: string): { readonly reason: ServerLine; readonly rest: string } | undefined {
   for (const [start, end] of REASONS_WITH_BLANK_LINES) {
     if (!payload.startsWith(start)) continue;
     const at = payload.indexOf(end);
     const after = at + end.length;
     if (at < 0 || (after !== payload.length && !payload.startsWith("\n\n", after))) continue;
-    const reason = taskReasonLine(payload.slice(0, after));
+    const reason = taskReasonLine(payload.slice(0, after), zone);
     if (reason.code !== "text") return { reason, rest: payload.slice(after + 2) };
   }
   const cuts: number[] = [];
@@ -197,7 +199,7 @@ function knownReasonAndRest(payload: string): { readonly reason: ServerLine; rea
   for (const cut of cuts) {
     const candidate = payload.slice(0, cut);
     if (candidate.length === 0) continue;
-    const reason = taskReasonLine(candidate);
+    const reason = taskReasonLine(candidate, zone);
     if (reason.code === "text") continue;
     return { reason, rest: cut === payload.length ? "" : payload.slice(cut + 2) };
   }
@@ -205,7 +207,7 @@ function knownReasonAndRest(payload: string): { readonly reason: ServerLine; rea
 }
 
 /** The server-written head of a line a bot is told about a task, with the task's own words after it. */
-function feedTaskLine(text: string): ServerLine | undefined {
+function feedTaskLine(text: string, zone?: string): ServerLine | undefined {
   const report = /^(\S+(?: "[^\n]*?")?) reports:(?:$|\n\n([\s\S]*))$/.exec(text);
   if (report !== null) {
     const name = namedTask(report[1] ?? "");
@@ -231,7 +233,7 @@ function feedTaskLine(text: string): ServerLine | undefined {
     if (tail === "") return line("task-status", text, base);
     if (tail.startsWith("\n\n")) return line("task-status", text, { ...base, detail: tail.slice(2) });
     if (!tail.startsWith(": ")) return undefined;
-    const split = knownReasonAndRest(tail.slice(2));
+    const split = knownReasonAndRest(tail.slice(2), zone);
     if (split === undefined) return undefined;
     return line("task-status", text, {
       ...base,
@@ -244,8 +246,9 @@ function feedTaskLine(text: string): ServerLine | undefined {
   return line("task-status", text, { ...base, detail: tail.slice(2) });
 }
 
-/** The waiting reason of a task as a line a person reads. */
-export function taskReasonLine(reason: string): ServerLine {
+/** The waiting reason of a task as a line a person reads, with the schedule's zone when it is not this computer's. */
+export function taskReasonLine(reason: string, zone?: string): ServerLine {
+  const zoned = zone === undefined ? {} : { zone };
   const fixed = fixedTaskLine(reason);
   if (fixed !== undefined) return fixed;
   switch (reason) {
@@ -286,12 +289,12 @@ export function taskReasonLine(reason: string): ServerLine {
   if (found !== undefined) return line("project-not-served", reason, { id: found[1] ?? "" });
   found = matched(/^skipped (\d+) times, next at (\d+)$/);
   if (found !== undefined) {
-    return line("skipped-times-next-at", reason, { times: Number(found[1]), at: Number(found[2]) });
+    return line("skipped-times-next-at", reason, { times: Number(found[1]), at: Number(found[2]), ...zoned });
   }
   found = matched(/^next at (\d+)$/);
-  if (found !== undefined) return line("next-at", reason, { at: Number(found[1]) });
+  if (found !== undefined) return line("next-at", reason, { at: Number(found[1]), ...zoned });
   found = matched(/^starts at (\d+)$/);
-  if (found !== undefined) return line("starts-at", reason, { at: Number(found[1]) });
+  if (found !== undefined) return line("starts-at", reason, { at: Number(found[1]), ...zoned });
   found = matched(/^waiting for a place in queue "(.*)"$/);
   if (found !== undefined) return line("waiting-for-place", reason, { queue: found[1] ?? "" });
   found = matched(/^queue "(.*)" is full$/);
@@ -350,8 +353,14 @@ export function taskReasonLine(reason: string): ServerLine {
   if (found !== undefined) return line("worker-node-does-not-answer", reason, { node: found[1] ?? "" });
   found = matched(/^worker node "(.*)" could not take the content$/);
   if (found !== undefined) return line("worker-node-could-not-take", reason, { node: found[1] ?? "" });
-  found = matched(/^could not open repeat: ([\s\S]*)$/);
-  if (found !== undefined) return line("repeat-could-not-open", reason, { detail: found[1] ?? "" });
+  found = matched(/^could not open repeat(?: at (\d+))?: ([\s\S]*)$/);
+  if (found !== undefined) {
+    return line("repeat-could-not-open", reason, {
+      detail: found[2] ?? "",
+      ...(found[1] === undefined ? {} : { at: Number(found[1]) }),
+      ...zoned,
+    });
+  }
   found = matched(/^the agent stopped \(([^)]*)\)([\s\S]*)$/);
   if (found !== undefined) return line("agent-stopped", reason, { detail: `${found[1] ?? ""}${found[2] ?? ""}` });
   found = matched(/^(.*) could not be opened$/);
@@ -369,9 +378,9 @@ export function taskReasonLine(reason: string): ServerLine {
   return line("text", reason);
 }
 
-/** A chat note or server line as a line a person reads. /*/
-export function noteLine(text: string): ServerLine {
-  const fixed = fixedTaskLine(text) ?? feedTaskLine(text) ?? fixedChatLine(text);
+/** A chat note or server line as a line a person reads, with the schedule's zone when it is not this computer's. */
+export function noteLine(text: string, zone?: string): ServerLine {
+  const fixed = fixedTaskLine(text) ?? feedTaskLine(text, zone) ?? fixedChatLine(text);
   if (fixed !== undefined) return fixed;
   if (/^(?:Review|Reflect|Reflection) started: reading the recent chats\.$/.test(text)) {
     return line("bot-review-started", text);
@@ -478,5 +487,5 @@ export function noteLine(text: string): ServerLine {
       return line("settings-declined", text, { detail: found[1] ?? "", restarted });
     }
   }
-  return taskReasonLine(text);
+  return taskReasonLine(text, zone);
 }
