@@ -9,7 +9,6 @@ import {
   accessGrantsPath,
   guardOutward,
   readTargetGrants,
-  revokeTargetGrants,
   withDefaultAccess,
   type AskRequest,
   type FlowDefinition,
@@ -132,14 +131,16 @@ test("an edited flow asks, and reverting the edit asks again", async () => {
   expect(read.file.grants).toHaveLength(1);
 });
 
-test("revoking the target makes the next run ask", async () => {
+test("a grant taken out of the file makes the next run ask", async () => {
   const home = await tempHome();
   const seen: AskRequest[] = [];
   await guardOutward(
     { access: PROFILE, ask: asker(seen), personStarted: false, home, flow: FLOW, now: () => 1 },
     MESSAGE,
   );
-  expect(await revokeTargetGrants(home, "telegram:999")).toBe(1);
+  const { file } = await readTargetGrants(home);
+  expect(file.grants).toHaveLength(1);
+  await writeFile(accessGrantsPath(home), JSON.stringify({ ...file, grants: [] }));
   const again: AskRequest[] = [];
   await guardOutward(
     { access: PROFILE, ask: asker(again, OUTWARD_SEND_ONCE), personStarted: false, home, flow: FLOW, now: () => 2 },

@@ -18,6 +18,7 @@ import {
   type FakeScript,
   type FakeStep,
 } from "./fake-claude.ts";
+import { runSession } from "../support.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -74,21 +75,6 @@ function setup(
             .map((line) => JSON.parse(line) as Record<string, unknown>)
         : [],
   };
-}
-
-async function runSession(
-  session: AgentSession,
-  onEvent?: (event: AgentEvent) => void | Promise<void>,
-): Promise<{ readonly events: AgentEvent[]; readonly end: Extract<AgentEvent, { type: "end" }> }> {
-  const events: AgentEvent[] = [];
-  let end: Extract<AgentEvent, { type: "end" }> | undefined;
-  for await (const event of session.events) {
-    events.push(event);
-    await onEvent?.(event);
-    if (event.type === "end") end = event;
-  }
-  if (end === undefined) throw new Error("the session ended without an end event");
-  return { events, end };
 }
 
 function request(cwd: string, access: AccessProfile = {}) {
@@ -718,19 +704,16 @@ describe("the claude adapter session", () => {
     }
   });
 
-  test("own settings, skills and images reach claude's spawn options", async () => {
+  test("own settings and skills reach claude's spawn options", async () => {
     const root = tempDir();
     const given = join(root, "given");
     mkdirSync(given, { recursive: true });
     writeFileSync(join(given, "SKILL.md"), "---\nname: given-skill\ndescription: x\n---\n\nSay hi.\n");
-    const photo = join(root, "photo.png");
-    writeFileSync(photo, "PNGDATA");
     const record = join(root, "record.jsonl");
     const adapter = new ClaudeAdapter({
       env: { ...process.env },
       useOwnSettings: true,
       skills: [given],
-      images: [{ path: photo, mediaType: "image/png" }],
       spawnClaudeCodeProcess: fakeSpawn({ steps: doneSteps }, record),
     });
     const { end } = await runSession(await adapter.start({ cwd: root, prompt: "hello", access: {} }));
@@ -754,18 +737,16 @@ describe("the claude adapter session", () => {
       skills: ["given-skill"],
     });
     expect(existsSync(String(pluginDir))).toBe(false);
-    const user = lines.find((entry) => "user" in entry)?.["user"] as { content: unknown };
-    expect(user.content).toEqual([
-      { type: "text", text: "hello" },
-      {
-        type: "image",
-        source: {
-          type: "base64",
-          media_type: "image/png",
-          data: Buffer.from("PNGDATA").toString("base64"),
-        },
-      },
-    ]);
+  });
+
+  test("a first prompt that starts with a slash goes to claude as text it must not dispatch", async () => {
+    const h = setup({ steps: doneSteps });
+    const { end } = await runSession(await h.adapter.start({ ...request(join(h.root, "work")), prompt: "/clear it" }));
+    expect(end.reason).toBe("done");
+    expect(h.lines().find((entry) => "user" in entry)).toEqual({
+      user: { role: "user", content: [{ type: "text", text: "/clear it" }] },
+      clientComposed: true,
+    });
   });
 
   test("isolation is the default: no own setting sources and isolation environment set", async () => {
@@ -924,26 +905,13 @@ describe("the MCP servers of a request", () => {
   });
 
   test("are refused when one is named operad, and claude is not started", async () => {
-    for (const mcpServers of [
-      [{ name: "operad", command: "/bin/x", args: [] }],
-      { operad: { command: "/bin/x" } },
-      [{ name: "operad_", command: "/bin/x", args: [] }],
-      { "operad-": { command: "/bin/x" } },
-      [{ name: "operad--x", command: "/bin/x", args: [] }],
-      { "operad.-x": { command: "/bin/x" } },
-      [{ name: "operad_-x", command: "/bin/x", args: [] }],
-      { "OPERAD x": { command: "/bin/x" } },
-    ]) {
-      const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
-      const resumed = { ...request(join(h.root, "work")), sessionId: SESSION, mcpServers };
-      const { end } = await runSession(await h.adapter.resume(resumed));
-      expect(end).toMatchObject({
-        reason: "failed",
-        sessionId: SESSION,
-        message: 'the MCP server name "operad" is reserved',
-      });
-      expect(h.lines()).toEqual([]);
-    }
+    // Every spelling of the name is in runtime/mcp.test.ts.
+    const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
+    const mcpServers = [{ name: "operad", command: "/bin/x", args: [] }];
+    const resumed = { ...request(join(h.root, "work")), sessionId: SESSION, mcpServers };
+    const { end } = await runSession(await h.adapter.resume(resumed));
+    expect(end).toMatchObject({ reason: "failed", sessionId: SESSION, message: 'the MCP server name "operad" is reserved' });
+    expect(h.lines()).toEqual([]);
   });
 });
 

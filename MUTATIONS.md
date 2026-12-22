@@ -5082,3 +5082,19 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-p97n-M23 | src/tasks/task-restart.ts | did not put a task and its review right after a restart | test/tasks/review-step.test.ts › the review step > a task stored pending with an open review moves to review when the server starts |
 | 261222-p97n-M24 | src/projects/node-check.ts | treated every exit code from the worker node as a pass | test/projects/worker-node.test.ts › a check on a worker node > a failing exit code comes back and nothing runs on this machine |
 | 261222-p97n-M25 | src/projects/node-check.ts | failed the check at once when the worker node did not answer | test/projects/worker-node.test.ts › a check on a worker node > an unreachable node waits, then starts when it answers, and never runs here |
+| 261222-j7pt-M1 | src/agents/access/index.ts | the live level file was never applied | `a chat's live access level > is read again from its file, so a lowered level asks the next call` |
+| 261222-j7pt-M2 | src/agents/access/outward.ts | a target grant no longer let the write through | `always for this flow and target records who and when, and the next run to the same target does not ask` |
+| 261222-j7pt-M3 | src/agents/access/target-grants.ts | an edited flow kept its earlier identity, so its grants held | `an edited flow asks, and reverting the edit asks again` |
+| 261222-j7pt-M4 | src/agents/claude/worker.ts | a first prompt that starts with a slash went to claude as a plain string | `the claude adapter session > a first prompt that starts with a slash goes to claude as text it must not dispatch` |
+| 261222-j7pt-M5 | src/agents/runtime/mcp.ts | a server named operad was accepted | `the MCP servers of a request > are refused when one is named operad, and claude is not started` |
+| 261222-j7pt-M6 | src/agents/codex/app-server.ts | a resume answered with another thread was accepted | `the codex adapter > a resume answered with another thread fails before any turn is asked for` |
+| 261222-j7pt-M7 | src/agents/acp/acp.ts | a loaded session with another id was accepted | `the grok adapter > resume loads the session and rejects a different session id` |
+| 261222-j7pt-M8 | src/agents/claude/index.ts | the session to resume was not passed to claude | `claude > resumes: the agent is told the session to go on in, and the run ends in it` |
+| 261222-j7pt-M9 | src/agents/pi/index.ts | the session to resume was not passed to pi | `pi > resumes: the agent is told the session to go on in, and the run ends in it` |
+| 261222-j7pt-M10 | src/agents/radian/index.ts | the adapter's configured model was not given to radian | `the radian adapter > the adapter's model is radian's when the task names none` |
+| 261222-j7pt-M11 | src/agents/claude/worker.ts | a message claude cancelled was reported taken | `a message claude is given mid-run > is not taken when claude cancels it, also when it was sent early` |
+| 261222-j7pt-M12 | src/agents/claude/worker.ts | messages unread at the end of a turn were reported taken | `a message claude is given mid-run > is not taken when claude exits before it answers` |
+| 261222-j7pt-M13 | src/agents/runtime/session.ts | a message after the end or a stop was reported taken | `codex > stop twice: the run ends cancelled once, and a later message is not taken` |
+| 261222-j7pt-M14 | src/agents/codex/app-server.ts | a steer answered with an error was reported taken | `a message codex refuses > is not taken when the app-server answers the steer with an error` |
+| 261222-j7pt-M15 | src/agents/codex/end.ts | a codex that ended without a result ended done | `the codex adapter > a process that exits early ends failed with a message` |
+| 261222-j7pt-M16 | src/agents/acp/end.ts | an ACP agent that ended without a result ended done | `grok > the process killed: the run ends failed, once, and says so` |

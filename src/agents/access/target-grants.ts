@@ -237,22 +237,3 @@ export async function appendTargetGrant(
     return entry;
   }, { label: "access target grants" });
 }
-
-/** Removes every grant for one target, or for one flow's target; returns how many went. */
-export async function revokeTargetGrants(
-  home: string,
-  target: string,
-  flow?: string,
-): Promise<number> {
-  const path = accessGrantsPath(home);
-  return withLockFile(`${path}.lock`, async () => {
-    const read = await readTargetGrants(home);
-    const wanted = target.trim();
-    const kept = read.file.grants.filter(
-      (grant) => !(grant.target === wanted && (flow === undefined || grant.flow === flow)),
-    );
-    const removed = read.file.grants.length - kept.length;
-    if (removed > 0) await writeTargetGrants(home, { flows: read.file.flows, grants: kept });
-    return removed;
-  }, { label: "access target grants" });
-}
