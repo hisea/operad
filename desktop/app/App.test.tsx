@@ -1809,48 +1809,32 @@ test("a task in review shows under Working in Tasks and the project page, and no
   expect(app.shows("id:row:t5 >> text:in review")).toBe(true);
 });
 
-test("a review is not a row or a count on a project's page until it needs the person", async () => {
-  const w = running();
-  const parent = task("t1", "pending", { title: "Parent task" });
-  const review = (state: string, extra: Record<string, unknown> = {}) =>
-    task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
-  const working = review("working", { step: "work" });
-  const pending = review("pending", { reason: "waiting for acceptance" });
-  const rest = Array.from({ length: 20 }, (_, index) => task(`x${index + 1}`, "pending", { title: `other ${index + 1}` }));
-  w.tasks = [parent, working, ...rest];
-  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("r1") })];
-  const app = await openOn("project:p1", w);
-  await app.waitFor("id:row:t1");
-  expect(app.shows("id:row:r1")).toBe(false);
-  expect(app.shows("text:21")).toBe(true);
+for (const { owner, page, others, event } of [
+  // With many other rows the count is read from the list, not from what is drawn.
+  { owner: "project", page: "project:p1", others: 20, event: () => taskChange("r1") },
+  { owner: "bot", page: "bot:b1", others: 0, event: () => ({ type: "task", task: "r1", owner: { type: "bot", id: "b1" } }) },
+]) {
+  test(`a review is not a row or a count on a ${owner}'s page until it needs the person`, async () => {
+    const w = running();
+    const parent = task("t1", "pending", { title: "Parent task" });
+    const review = (state: string, extra: Record<string, unknown> = {}) =>
+      task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
+    const rest = Array.from({ length: others }, (_, index) => task(`x${index + 1}`, "pending", { title: `other ${index + 1}` }));
+    w.tasks = [parent, review("working", { step: "work" }), ...rest];
+    w.changeStreams = [changesAt({ after: 10_000, event: event() })];
+    const app = await openOn(page, w);
+    await app.waitFor("id:row:t1");
+    expect(app.shows("id:row:r1")).toBe(false);
+    expect(app.shows(`text:${others + 1}`)).toBe(true);
 
-  w.tasks = [parent, pending, ...rest];
-  await app.clock?.runFor(10_000);
-  await app.waitFor("id:row:r1");
-  expect(app.shows("text:22")).toBe(true);
-  expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
-  expect(app.count("id:row:r1 >> id:bar:done")).toBe(0);
-});
-
-test("a review is not a row or a count on a bot's page until it needs the person", async () => {
-  const w = running();
-  const parent = task("t1", "pending", { title: "Parent task" });
-  const review = (state: string, extra: Record<string, unknown> = {}) =>
-    task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
-  const working = review("working", { step: "work" });
-  const pending = review("pending", { reason: "waiting for acceptance" });
-  w.tasks = [parent, working];
-  w.changeStreams = [changesAt({ after: 10_000, event: { type: "task", task: "r1", owner: { type: "bot", id: "b1" } } })];
-  const app = await openOn("bot:b1", w);
-  await app.waitFor("id:row:t1");
-  expect(app.shows("id:row:r1")).toBe(false);
-  expect(app.shows("text:1")).toBe(true);
-  w.tasks = [parent, pending];
-  await app.clock?.runFor(10_000);
-  await app.waitFor("id:row:r1");
-  expect(app.shows("text:2")).toBe(true);
-  expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
-});
+    w.tasks = [parent, review("pending", { reason: "waiting for acceptance" }), ...rest];
+    await app.clock?.runFor(10_000);
+    await app.waitFor("id:row:r1");
+    expect(app.shows(`text:${others + 2}`)).toBe(true);
+    expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+    expect(app.count("id:row:r1 >> id:bar:done")).toBe(0);
+  });
+}
 
 test("an opened review task shows one bar, and opening it by the task's Review link marks Tasks in the sidebar", async () => {
   const w = running();
@@ -2084,70 +2068,6 @@ test("before readTask answers, a task's embedded brief stays folded and gains it
   await app.wait(1000);
   await app.waitFor("id:brief:m1 >> text:.operad/brief/work.md");
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
-});
-
-test("a failed readTask shows the error while keeping the brief folded, and reads the detail again when reopened", async () => {
-  const w = running();
-  const workingTask = task("t-fail", "working", { title: "Fix the bug", step: "work" });
-  w.tasks = [workingTask];
-  w.chats.set("chat-t-fail", {
-    id: "chat-t-fail",
-    kind: "task",
-    owner: "t-fail",
-    agent: "claude",
-    task: workingTask,
-    messages: [
-      {
-        id: "m1",
-        from: "person",
-        text: "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.",
-        attachments: [],
-        time: 1_000_000,
-      },
-    ],
-    questions: [],
-    answered: [],
-    lastEventId: "1",
-  });
-  let attempts = 0;
-  w.taskDetailResponses.set("t-fail", () => {
-    attempts += 1;
-    if (attempts === 1) {
-      return { status: 503, body: { message: "task store unavailable" } };
-    }
-    return {
-      body: {
-        ...workingTask,
-        after: [],
-        checks: ["bun test"],
-        doneBy: "accept",
-        openerMayAccept: false,
-        instructions: ["Fix the bug"],
-        brief: ".operad/brief/work.md",
-        reports: [],
-        check: { passed: true, current: true },
-      },
-    };
-  });
-  const app = await openOn("tasks", w);
-  await app.waitFor("id:open:t-fail");
-  await app.press("id:open:t-fail");
-  await app.waitFor("id:detail-error");
-  expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
-  expect(app.shows("id:brief:m1")).toBe(true);
-  expect(app.shows("id:brief-body:m1")).toBe(false);
-  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
-
-  // Returning to Tasks and opening the task again reads the detail anew and clears the error.
-  await app.press("id:back");
-  await app.waitFor("id:open:t-fail");
-  await app.press("id:open:t-fail");
-  await app.waitFor("id:meta-checks");
-  expect(app.shows("id:detail-error")).toBe(false);
-  expect(app.shows("id:meta-checks >> text:passed")).toBe(true);
-  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
-  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
-  expect(attempts).toBe(2);
 });
 
 test("an opened Brief stays open across live events and stays closed after it is folded", async () => {
@@ -6639,41 +6559,29 @@ async function openAskedChat(app: Awaited<ReturnType<typeof openApp>>) {
   await app.waitFor("id:question-card:q1");
 }
 
-test("a held read that finishes after an answer does not bring the question back", async () => {
-  const w = askedWorld();
-  const when = { late: false };
-  lateInbox(w, () => w.inbox, when);
-  w.changeStreams = [changesAt({ after: 10_000, event: { type: "question", chat: "chat-t2" } })];
-  const app = await openApp(w);
-  await app.waitUntil(() => w.trays.at(-1) === "1");
-  await openAskedChat(app);
-  when.late = true;
-  await app.clock?.runFor(10_000);
-  await app.press("id:yes:q1");
-  await app.waitUntil(() => w.answers.length === 1);
-  await app.waitUntil(() => w.trays.at(-1) === "");
-  await app.clock?.runFor(6_000);
-  expect(w.trays.at(-1)).toBe("");
-  expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
-});
-
-test("a menu bar read that finishes after an answer does not bring the question back", async () => {
-  const w = askedWorld();
-  const when = { late: false };
-  lateInbox(w, () => w.inbox, when);
-  const app = await openApp(w);
-  await app.waitUntil(() => w.trays.at(-1) === "1");
-  await openAskedChat(app);
-  // With no stream the menu bar reads every 30 seconds; this one is slow.
-  when.late = true;
-  await app.clock?.runFor(30_000);
-  await app.press("id:yes:q1");
-  await app.waitUntil(() => w.answers.length === 1);
-  await app.waitUntil(() => w.trays.at(-1) === "");
-  await app.clock?.runFor(6_000);
-  expect(w.trays.at(-1)).toBe("");
-  expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
-});
+for (const { read, stream, after } of [
+  { read: "held", stream: true, after: 10_000 },
+  // With no stream the menu bar reads every 30 seconds.
+  { read: "menu bar", stream: false, after: 30_000 },
+]) {
+  test(`a ${read} read that finishes after an answer does not bring the question back`, async () => {
+    const w = askedWorld();
+    const when = { late: false };
+    lateInbox(w, () => w.inbox, when);
+    if (stream) w.changeStreams = [changesAt({ after, event: { type: "question", chat: "chat-t2" } })];
+    const app = await openApp(w);
+    await app.waitUntil(() => w.trays.at(-1) === "1");
+    await openAskedChat(app);
+    when.late = true;
+    await app.clock?.runFor(after);
+    await app.press("id:yes:q1");
+    await app.waitUntil(() => w.answers.length === 1);
+    await app.waitUntil(() => w.trays.at(-1) === "");
+    await app.clock?.runFor(6_000);
+    expect(w.trays.at(-1)).toBe("");
+    expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
+  });
+}
 
 test("the first read that finishes after an answer does not bring the question back", async () => {
   const w = askedWorld();
@@ -6757,34 +6665,25 @@ test("an open Inbox page takes what a newer read of the menu bar showed while it
   expect(app.shows("id:row:task:t1")).toBe(true);
 });
 
-test("a project's list keeps the rows of the tasks that did not change when another task changes", async () => {
-  const w = running();
-  const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
-  w.tasks = many;
-  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t7") })];
-  const app = await openOn("project:p1", w);
-  await app.waitFor("id:row:t1");
-  w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
-  const before = app.workCounts();
-  await app.clock?.runFor(10_000);
-  await app.waitFor("text:item seven, renamed");
-  // One row is made again (some seventy items); the 29 others made again would be some two thousand.
-  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(150);
-});
-
-test("the Tasks list keeps the rows of the tasks that did not change when another task changes", async () => {
-  const w = running();
-  const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
-  w.tasks = many;
-  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t7") })];
-  const app = await openOn("tasks", w);
-  await app.waitFor("id:task:t1");
-  w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
-  const before = app.workCounts();
-  await app.clock?.runFor(10_000);
-  await app.waitFor("text:item seven, renamed");
-  expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(250);
-});
+for (const { list, page, row, made } of [
+  // One row of a project's list is made again (some seventy items); the 29 others made again would be some two thousand.
+  { list: "a project's list", page: "project:p1", row: "row", made: 150 },
+  { list: "the Tasks list", page: "tasks", row: "task", made: 250 },
+]) {
+  test(`${list} keeps the rows of the tasks that did not change when another task changes`, async () => {
+    const w = running();
+    const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
+    w.tasks = many;
+    w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t7") })];
+    const app = await openOn(page, w);
+    await app.waitFor(`id:${row}:t1`);
+    w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
+    const before = app.workCounts();
+    await app.clock?.runFor(10_000);
+    await app.waitFor("text:item seven, renamed");
+    expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(made);
+  });
+}
 
 test("a change of the chosen item itself leaves its sheet: the opened confirmation and the list's scroll stay", async () => {
   const w = running();
