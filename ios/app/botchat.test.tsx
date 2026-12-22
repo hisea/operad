@@ -497,7 +497,8 @@ for (const [language, field, other] of [
     expect(app.shows(`text:${other}`)).toBe(false);
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
     expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
-    expect(app.accessibility("id:mark:m2")?.label).toBe("pi");
+    // Beside the bot's name the circle is decoration: a screen reader hears no agent.
+    expect(app.accessibility("id:mark:m2")?.label ?? "").not.toBe("pi");
     expect(app.shows("id:who:m2 >> text:T")).toBe(false);
     expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
   });
@@ -557,6 +558,18 @@ for (const [language, thinking, reading, five] of [
     expect(app.shows(`id:working-line >> text:${five}`)).toBe(true);
   });
 }
+
+test("leaving a bot's chat while its turn runs and coming back keeps the turn's time", async () => {
+  const app = await openBot(botWorld());
+  await app.waitFor("id:working-line");
+  await clockOf(app).runFor(5_000);
+  await app.waitFor("id:working-line >> text:5s");
+  await app.press("id:back");
+  await app.waitFor("id:owner:bot:b1");
+  await clockOf(app).runFor(3_000);
+  await app.press("id:owner:bot:b1");
+  await app.waitFor("id:working-line >> text:8s");
+});
 
 test("the working line of a turn goes when reply text arrives, and when the turn ends", async () => {
   const w = botWorld();
