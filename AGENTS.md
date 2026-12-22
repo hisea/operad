@@ -33,7 +33,7 @@ answer instead of adding it.
 
 ## Rules
 
-- Configuration files are JSON, each with a JSON Schema in the package that reads it. Code is TypeScript; nothing else is, except the Swift iPhone app in `ios/` until the Native Shell phone app replaces it (ADR 0001 D4), and the apps' own Native Shell modules (Rust, `desktop/native/` and `ios/native/`), which hold only what nsh lacks.
+- Configuration files are JSON, each with a JSON Schema in the package that reads it. Code is TypeScript; nothing else is, except the apps' own Native Shell modules (Rust, `desktop/native/` and `ios/native/`), which hold only what nsh lacks.
 
 - Runtime is Bun. Run TypeScript directly; there is no build step. Use `bun:test`
   for tests and `bun:sqlite` rather than an npm SQLite package.
@@ -120,7 +120,7 @@ or processes left behind, a step that died without naming a test),
 the rerun of that name finds no test and fails. No test prints such a line
 unless it failed. A desktop
 change runs `bash scripts/verify-desktop.sh`; a phone change runs
-`bash scripts/verify-ios.sh` and the nsh phone check script when it exists;
+`bash scripts/verify-ios-nsh.sh`;
 a documents-only change runs no suite. When the base or difference cannot be
 found, or `OPERAD_CHECK_ALL=1` is set, it runs everything. `bash scripts/verify.sh server` runs the install, the type check, the lint of what needs no nsh
 (`bun scripts/lint.ts server`) and the server suite without the tests that need a Mac (`MAC_TEST_FILES` in

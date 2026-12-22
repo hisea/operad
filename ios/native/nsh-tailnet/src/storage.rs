@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Folder name inside the app's data directory (matches Swift's `TailnetStateDirectory.name`).
+/// Folder name inside the app's data directory.
 pub const STATE_DIR_NAME: &str = "tailscale";
 
 /// Resolves `<base>/tailscale` from the engine's `data_dir` or a temp fallback.

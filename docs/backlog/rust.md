@@ -83,7 +83,7 @@ bots 6,315，chats 3,916，cli 3,636，store 1,528。
 | 进程、锁、监视 | `Bun.spawn`/`spawnSync` 14 处，`bun:ffi` 4 个文件（文件锁、Windows job object、进程监视、tailnet） | Rust 本来就擅长；`src/platform/` 6,565 行重写 |
 | tailnet | `libtailscale` 经 `bun:ffi` | Rust 一样走 C 接口，或用 iOS 那边已有的 `ios/native/nsh-tailnet` |
 | HTTP、MCP | `Bun.serve`，自写的 MCP | 重写（axum 之类），MCP 有 Rust SDK |
-| 接口类型 | `src/connection/api.json` 由 `scripts/generate-api.ts`（导入 `src/connection/api.ts`）生成 `desktop/src/api/operad-api.ts` 和 Swift | 描述文件不变；生成脚本可以留在 Bun 里（它是开发工具），服务器这边要再生成 Rust 类型 |
+| 接口类型 | `src/connection/api.json` 由 `scripts/generate-api.ts`（导入 `src/connection/api.ts`）生成 `desktop/src/api/operad-api.ts` | 描述文件不变；生成脚本可以留在 Bun 里（它是开发工具），服务器这边要再生成 Rust 类型 |
 | 和应用共用的代码 | `desktop/src` 不导入服务器的 `src/`；桌面和 iPhone 共用的是 `desktop/src/logic`（TypeScript，在 nsh 里跑） | 不受影响 |
 | nsh 能给的 | nsh 自己的 Rust 模块：`desktop/native`（钥匙串、mermaid，856 行）、`ios/native`（tailnet、二维码，2,981 行） | 能共用的只有 tailnet 和钥匙串这类原生小件；服务器的逻辑不在 nsh 里 |
 | 测试 | 9.3 万行 `bun:test`，许多测试起真进程、杀真子进程 | 全部重写；规则（注入时钟、杀真子进程）照搬 |

@@ -12,7 +12,7 @@ import type { AppIconLook } from "../src/logic/appicon";
 import type { Choice } from "../src/logic/host";
 import type { FontChoice, Scale } from "../src/logic/fonts";
 import type { LanguageChoice } from "../src/logic/language";
-import { ensureService, serverHome, type CommandResult, type Keychain, type LocalResult } from "../src/logic/service";
+import { ensureService, serverHome, type CommandResult, type Keychain, type KeepToken, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
 import { listWidthOf, withListWidth } from "../src/logic/listwidth";
 import type { GroupKey, GroupsOpen } from "../src/logic/sidegroups";
@@ -117,7 +117,7 @@ const keychain: Keychain = {
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** This computer's server; asks the person only when `ask` is true and they were never asked. */
-async function local(ask: boolean): Promise<LocalResult> {
+async function local(ask: boolean, keep: KeepToken): Promise<LocalResult> {
   const serveFile = async (): Promise<string | undefined> =>
     readText(`${serverHome(process.env["OPERAD_HOME"], await home(), process.platform)}${separator()}serve.json`);
   return ensureService(
@@ -132,7 +132,7 @@ async function local(ask: boolean): Promise<LocalResult> {
       fetch: (url, init) => fetch(url, init),
       wait,
     },
-    { ask },
+    { ask, keep },
   );
 }
 

@@ -521,6 +521,30 @@ test("the message field has the text and the send button, sends the person's wor
   expect(app.value("id:draft")).toBe("One more");
 });
 
+test("what is written while a message is sent stays in the field, and a refused message comes back in front of it", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { messages: [person("m1", "Do the work")] });
+  let refuse = true;
+  w.answers["/v1/chats/chat-t1/messages"] = () => (refuse ? { delay: 1_000, status: 409, body: { message: "The task is closed." } } : { delay: 1_000, body: { chat: "chat-t1", delivered: true } });
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "first");
+  await app.press("id:send");
+  expect(app.value("id:draft")).toBe("");
+  await app.type("id:draft", "second");
+  await app.press("id:send");
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("id:send-refusal");
+  expect(app.value("id:draft")).toBe("first\n\nsecond");
+  expect(w.posts.length).toBe(1);
+  refuse = false;
+  await app.press("id:send");
+  await app.type("id:draft", "third");
+  await clockOf(app).runFor(1_000);
+  expect(w.posts.length).toBe(2);
+  expect(app.value("id:draft")).toBe("third");
+});
+
 /** A chat of `count` messages, the person's and an agent's by turns. */
 function longChat(count: number): unknown[] {
   return Array.from({ length: count }, (_, index) =>

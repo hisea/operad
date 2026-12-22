@@ -130,6 +130,18 @@ describe("ensureService", () => {
     });
     expect(bad.items.size).toBe(0);
   });
+
+  test("gives a token it made to `keep`, and does not store it itself", async () => {
+    const w = world({ up: true });
+    const given: [string, string][] = [];
+    const keep = (server: string, token: string): Promise<void> => {
+      given.push([server, token]);
+      return Promise.resolve();
+    };
+    expect(await ensureService(w.ports, { ask: true, keep })).toEqual({ state: "running", url: URL_, token: "t-made" });
+    expect(given).toEqual([[URL_, "t-made"]]);
+    expect(w.items.size).toBe(0);
+  });
 });
 
 describe("serverHome", () => {

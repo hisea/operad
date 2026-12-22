@@ -4,7 +4,7 @@ Answers: how the iPhone app is installed and connected, what it can do, what onl
 
 ## Install and connect it
 
-There is no App Store version. It is built from the repository's `ios` folder on a Mac with Xcode; the steps are in that folder's README. The folder holds two versions. This page is about the newer one, built with Native Shell; the older one has the same tabs, and only the Tailnet node and **Unpair** in its settings.
+There is no App Store version. It is built from the repository's `ios` folder on a Mac with Xcode; the steps are in that folder's README.
 
 To connect it, run `operad pair` on the computer with the server and scan the code, or type the address and the token below the camera. The phone needs an address it can reach: see [Pair a phone or another computer](pairing.md).
 

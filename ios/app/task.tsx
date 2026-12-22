@@ -399,10 +399,8 @@ function TaskBody(props: {
   };
 
   const send = async (): Promise<void> => {
-    const result = await session.send(draft(), composing());
-    if (result.kind === "sent") draft.set("");
+    const result = await session.send(draft, composing());
     if (result.kind === "moved") {
-      draft.set("");
       const task = result.receipt.task;
       props.onOpen({ chat: result.receipt.chat, title: task?.title ?? opened.title, ...(task === undefined ? {} : { task: task.id }) });
     }

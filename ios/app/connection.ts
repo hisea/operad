@@ -164,7 +164,7 @@ export class Connection {
     if (this.waiting() || this.opening()) this.retryNow();
   }
 
-  private async connect(start: (signal: AbortSignal | undefined) => Promise<ServerState>, saved: boolean): Promise<void> {
+  private async connect(start: (signal: AbortSignal | undefined) => Promise<ServerState | undefined>, saved: boolean): Promise<void> {
     this.generation += 1;
     const generation = this.generation;
     this.cancelRetry();
@@ -181,7 +181,7 @@ export class Connection {
       }
     }
     const state = await start(signal);
-    if (generation !== this.generation) return;
+    if (generation !== this.generation || state === undefined) return;
     this.attempt?.release();
     this.attempt = undefined;
     this.stopFollowing?.();

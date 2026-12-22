@@ -40,7 +40,7 @@ Move `operad.app` to `/Applications`. The app is signed with your own Developer 
 
 If the server does not start or answer, `operad doctor` says why. A `~/.operad` left by the earlier operad is refused; move it aside first.
 
-**Phone.** Build the iPhone app from [`ios/`](ios/README.md) with Xcode, then run `operad pair --url <address the phone reaches>` and scan the code. By default the server answers only on its own computer: for the home network, [give it an address](CONTRIBUTING.md#addresses); away from home, build its library once with `bash scripts/build-libtailscale.sh` (Go needed), turn on the server's Tailnet node ([Tailscale](https://tailscale.com)) and pair with its `https://…ts.net` address.
+**Phone.** Build the iPhone app on a Mac with Xcode and Native Shell (`nsh`), by the steps in [`ios/`](ios/README.md), then run `operad pair --url <address the phone reaches>` and scan the code. By default the server answers only on its own computer: for the home network, [give it an address](CONTRIBUTING.md#addresses); away from home, build its library once with `bash scripts/build-libtailscale.sh` (Go needed), turn on the server's Tailnet node ([Tailscale](https://tailscale.com)) and pair with its `https://…ts.net` address.
 
 ## Quickstart
 

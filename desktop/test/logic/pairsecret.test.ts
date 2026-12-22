@@ -47,14 +47,14 @@ for (const { name, input } of inputs) {
   test(`pairing by ${name}: a server that refuses and echoes the token, one that is not there, and one that fails: no line has the token, nothing is kept`, async () => {
     const echoing = sessionWith(() => Promise.resolve(Response.json({ message: `the token ${SECRET} is not known` }, { status: 401 })));
     const refused = await echoing.session.pair(input);
-    expect(refused.state).toBe("unpaired");
+    expect(refused?.state).toBe("unpaired");
     expect(JSON.stringify(refused)).not.toContain(SECRET);
-    expect(refused.state === "unpaired" ? refused.message : "").toBe("the token … is not known");
+    expect(refused?.state === "unpaired" ? refused.message : "").toBe("the token … is not known");
     expect(echoing.kept.size).toBe(0);
 
     const down = sessionWith(() => Promise.reject(new Error(`connect to ${REMOTE} failed with ${SECRET}`)));
     const failed = await down.session.pair(input);
-    expect(failed.state).toBe("failed");
+    expect(failed?.state).toBe("failed");
     expect(JSON.stringify(failed)).not.toContain(SECRET);
     expect(down.kept.size).toBe(0);
 
@@ -67,7 +67,7 @@ for (const { name, input } of inputs) {
 test("a link or an address that cannot be read gives a line without the token", async () => {
   const { session } = sessionWith(() => Promise.resolve(Response.json({})));
   const badLink = await session.pair({ link: `operad://pair?token=${SECRET}` });
-  expect(badLink.state).toBe("failed");
+  expect(badLink?.state).toBe("failed");
   expect(JSON.stringify(badLink)).not.toContain(SECRET);
   const badAddress = await session.pair({ address: "ftp://x", token: SECRET });
   expect(badAddress).toEqual({ state: "failed", message: '"ftp://x" is not an http address' });

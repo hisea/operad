@@ -143,7 +143,7 @@ export function BotMessageField(props: {
   const send = (): void => {
     const command = untracked(commands)[0];
     if (command !== undefined && !props.composing()) run(command);
-    else void session.sendBot(held.text(), props.composing(), held.chips());
+    else void session.sendBot(props.composing());
   };
   const pickFiles = async (): Promise<void> => {
     let picked: Awaited<ReturnType<typeof Picker.pickFiles>> = [];
