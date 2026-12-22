@@ -240,6 +240,9 @@ export interface Chat {
   readonly updatedAt: number;
 }
 
+/** A chat without its history: what a list shows of it. */
+export type ChatHead = Pick<Chat, "id" | "title" | "origin" | "closedAt" | "createdAt">;
+
 /** The agent, model, effort and access a person chose for one chat, over the defaults of its owner. */
 export interface ChatChoice {
   /** The agent of the chat's later rounds; the model, effort and access beside it are chosen for this agent. */
@@ -527,6 +530,10 @@ export interface Chats {
   /** Drops what is held of a chat that was purged from the store (ADR 0002 D7). */
   forget(id: string): void;
   get(id: string): Promise<Chat | undefined>;
+  /** What a list needs of a chat without its history. */
+  head(id: string): ChatHead | undefined;
+  /** The last thing a person or an agent said in a chat (not a note of the server's), without reading the history before it. */
+  latestMessage(id: string): Promise<ChatMessage | undefined>;
   /** Every chat, each with all its messages: it reads every chat's whole history. */
   list(): Promise<readonly Chat[]>;
   /** The id of every chat, in id order, without reading any chat's messages. */

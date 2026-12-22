@@ -84,6 +84,7 @@ import {
   type ChatChoiceChange,
   type ChatEvent,
   type ChatEventStream,
+  type ChatHead,
   type ChatLiveItem,
   type ChatMessage,
   type ChatOutput,
@@ -225,6 +226,9 @@ class EventStream implements ChatEventStream {
 /** Where the files waiting for a message live, in the attachments folder; a chat id cannot make a name that starts with a dot. */
 const UPLOADS_FOLDER = ".uploads";
 
+/** How many of a chat's latest messages one look for the last spoken one reads. */
+const LATEST_PAGE = 8;
+
 class ChatService implements Chats {
   private readonly store: Store;
   private adapters: ReadonlyMap<string, AgentAdapter>;
@@ -329,6 +333,33 @@ class ChatService implements Chats {
     };
     const stored = this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(meta), "chats:open");
     return chatFromFacts(stored, []);
+  }
+
+  /**
+   * The last thing a person or an agent said in a chat (not a note of the server's), read from the end of its
+   * history: the older messages are not read.
+   */
+  async latestMessage(id: string): Promise<ChatMessage | undefined> {
+    await this.ready;
+    const object = { type: CHAT_OBJECT_TYPE, id: requireText(id, "chat id") };
+    let before: number | undefined;
+    for (;;) {
+      const facts: Fact[] = [];
+      const page = { object, kinds: [MESSAGE_FACT], newest: LATEST_PAGE, ...(before === undefined ? {} : { before }) };
+      for await (const fact of this.store.read(page)) facts.push(fact);
+      // Newest first as read; the reader of facts takes them in their order.
+      const found = readChatFacts(facts.reverse()).messages.findLast((message) => message.role !== "note");
+      if (found !== undefined || facts.length < LATEST_PAGE) return found;
+      before = facts[0]?.seq;
+    }
+  }
+
+  /** What a list needs of a chat without its history: its title, where it was opened from, and when. */
+  head(id: string): ChatHead | undefined {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id"));
+    if (stored === undefined) return undefined;
+    const { title, origin, closedAt, createdAt } = decodeChatMeta(stored);
+    return { id: stored.id, title, origin, closedAt, createdAt };
   }
 
   async get(id: string): Promise<Chat | undefined> {
