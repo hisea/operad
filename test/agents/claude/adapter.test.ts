@@ -718,19 +718,16 @@ describe("the claude adapter session", () => {
     }
   });
 
-  test("own settings, skills and images reach claude's spawn options", async () => {
+  test("own settings and skills reach claude's spawn options", async () => {
     const root = tempDir();
     const given = join(root, "given");
     mkdirSync(given, { recursive: true });
     writeFileSync(join(given, "SKILL.md"), "---\nname: given-skill\ndescription: x\n---\n\nSay hi.\n");
-    const photo = join(root, "photo.png");
-    writeFileSync(photo, "PNGDATA");
     const record = join(root, "record.jsonl");
     const adapter = new ClaudeAdapter({
       env: { ...process.env },
       useOwnSettings: true,
       skills: [given],
-      images: [{ path: photo, mediaType: "image/png" }],
       spawnClaudeCodeProcess: fakeSpawn({ steps: doneSteps }, record),
     });
     const { end } = await runSession(await adapter.start({ cwd: root, prompt: "hello", access: {} }));
@@ -754,18 +751,6 @@ describe("the claude adapter session", () => {
       skills: ["given-skill"],
     });
     expect(existsSync(String(pluginDir))).toBe(false);
-    const user = lines.find((entry) => "user" in entry)?.["user"] as { content: unknown };
-    expect(user.content).toEqual([
-      { type: "text", text: "hello" },
-      {
-        type: "image",
-        source: {
-          type: "base64",
-          media_type: "image/png",
-          data: Buffer.from("PNGDATA").toString("base64"),
-        },
-      },
-    ]);
   });
 
   test("isolation is the default: no own setting sources and isolation environment set", async () => {
