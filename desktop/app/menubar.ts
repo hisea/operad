@@ -9,6 +9,7 @@ import { Application, Menu, Tray, windows } from "nsh/desktop";
 import type { Bounds } from "nsh/types";
 import type { Inbox, OperadClient } from "../src/api/operad-api";
 import type { OpenTarget } from "../src/logic/host";
+import { hideWindow } from "../src/logic/mainwindow";
 import { shownLanguage } from "./language";
 import {
   EMPTY_PANEL,
@@ -22,6 +23,12 @@ import {
   type TrayEntry,
 } from "../src/logic/tray";
 import { PanelWindows } from "./panel";
+
+/** The person closed the app's window on macOS: it is hidden, and `showWindow` brings it back. */
+export function closeWindow(): void {
+  const main = windows().find((window) => window.main);
+  if (main !== undefined) hideWindow(main);
+}
 
 /** Shows the app's window in front. */
 export function showWindow(): void {

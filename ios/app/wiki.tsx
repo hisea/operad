@@ -5,7 +5,7 @@
 // a note nobody wrote. The field finds a note by its name and searches the text.
 // Reading only. The logic is the desktop's (desktop/src/logic/wiki.ts) and
 // ./phonewiki.ts; every request is the generated client's.
-import { cleanup, computed, effect, List, network, openUrl, safeAreaInsets, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, computed, effect, List, network, openUrl, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
 import type { JSX } from "nsh/types";
@@ -19,7 +19,7 @@ import { codeStyle, headingStyle, readStyle } from "../../desktop/app/typeface";
 import { clock, type Connection } from "./connection";
 import { Feed } from "./feed";
 import type { Opened } from "./inbox";
-import { ActionButton, BackButton, Glyph, ReconnectingLine, RoundButton } from "./ui";
+import { ActionButton, Glyph, NavBar, ReconnectingLine, RoundButton } from "./ui";
 
 interface PageProps {
   readonly connection: Connection;
@@ -49,23 +49,22 @@ function readNotes(props: PageProps): void {
 
 /** The way back, the name of what is shown in the middle, and what stands at the right; "Reconnecting…" under them. */
 function Bar(props: PageProps & { readonly name?: string; readonly right?: JSX.Element }) {
-  const insets = safeAreaInsets();
-  const back = props.opened.from ?? WORDS.wiki;
   return (
     <View class="shrink-0">
-      <View class="flex-row items-center px-[6px] pb-1" style={{ paddingTop: insets().top }}>
-        <View class="max-w-[40%] shrink-0 flex-row">
-          <BackButton clamp label={back} accessibilityLabel={WORDS.backTo(back)} onPress={props.onBack} />
-        </View>
-        <View class="min-w-0 flex-1 items-center px-1">
-          {props.name === undefined ? null : (
-            <Text testID="wiki-name" class="text-base font-semibold text-ink line-clamp-1">
-              {props.name}
-            </Text>
-          )}
-        </View>
-        {props.right ?? <View class="size-11" />}
-      </View>
+      <NavBar
+        back={props.opened.from ?? WORDS.wiki}
+        onBack={props.onBack}
+        title={
+          props.name === undefined
+            ? undefined
+            : () => (
+                <Text testID="wiki-name" role="header" class="min-w-0 shrink text-base font-semibold text-ink line-clamp-1">
+                  {props.name}
+                </Text>
+              )
+        }
+        right={props.right}
+      />
       {() => (props.connection.waiting() || !props.connection.live() || !network().online ? <ReconnectingLine text={WORDS.reconnecting} /> : null)}
     </View>
   );

@@ -38,7 +38,7 @@ import { StepImages, StepPanel, StepTabs, Approval } from "./steps";
 import { hasCard, TaskCard } from "./taskcard";
 import { botOfTopic, Problem, TelegramMark, topicMaker, topicsFeed, TopicSheet, type TopicChoice, type TopicSheetMode } from "./topics";
 import { EndedRow, MessageRow, OutputRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
-import { ActionButton, BackButton, ReconnectingLine, RoundButton, TextTabs } from "./ui";
+import { ActionButton, NavBar, ReconnectingLine, RoundButton, TextTabs } from "./ui";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -518,32 +518,31 @@ function TaskBody(props: {
 
   return (
     <View testID="task-page" class="flex-1 bg-sheet">
-      <View class="shrink-0 flex-row items-center px-[6px] pb-1" style={{ paddingTop: insets().top }}>
-        <BackButton label={opened.from ?? WORDS.inbox} accessibilityLabel={WORDS.backTo(opened.from ?? WORDS.inbox)} onPress={props.onBack} />
-        {named ? (
-          <View class="min-w-0 flex-1 flex-row items-center justify-center gap-[6px] px-1">
-            <Text testID="topic-title" role="header" class="min-w-0 shrink text-base font-semibold text-ink line-clamp-1">
-              {topicChat ? topicName() : opened.title}
+      <NavBar
+        back={opened.from ?? WORDS.inbox}
+        onBack={props.onBack}
+        title={() =>
+          named ? (
+            <>
+              <Text testID="topic-title" role="header" class="min-w-0 shrink text-base font-semibold text-ink line-clamp-1">
+                {topicChat ? topicName() : opened.title}
+              </Text>
+              {() => (topic()?.fromTelegram === true ? <TelegramMark testID="topic-telegram" /> : null)}
+            </>
+          ) : own ? (
+            <Text testID="owner-name" class="min-w-0 shrink font-mono text-xs text-weak line-clamp-1">
+              {opened.title}
             </Text>
-            {() => (topic()?.fromTelegram === true ? <TelegramMark testID="topic-telegram" /> : null)}
-          </View>
-        ) : (
-          <>
-            <View class="flex-1" />
-            {own ? (
-              <Text testID="owner-name" class="font-mono text-xs text-weak line-clamp-1">
-                {opened.title}
-              </Text>
-            ) : opened.task === undefined ? null : (
-              <Text testID="task-id" class="font-mono text-xs text-weak">
-                {opened.task}
-              </Text>
-            )}
-            <View class="flex-1" />
-          </>
-        )}
-        {() => (bot() === undefined ? <MoreMenu controls={controls} /> : <RoundButton icon="more" label="…" testID="more" color={token("mid")} onPress={() => sheet.set("menu")} />)}
-      </View>
+          ) : opened.task === undefined ? null : (
+            <Text testID="task-id" class="font-mono text-xs text-weak">
+              {opened.task}
+            </Text>
+          )
+        }
+        right={
+          <>{() => (bot() === undefined ? <MoreMenu controls={controls} /> : <RoundButton icon="more" label="…" testID="more" color={token("mid")} onPress={() => sheet.set("menu")} />)}</>
+        }
+      />
       <Problem line={() => (sheet() === "rename" ? undefined : problem())} />
       {() => (bot() === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} />)}
       {props.tabs === undefined ? null : (

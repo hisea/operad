@@ -118,6 +118,15 @@ interface World {
   readonly topicCalls: string[];
   // What `bots/options` answers; unset, there are none.
   botOptions?: unknown;
+  /** The system's notifications: what it allows, what the person answers its question, and what the app told it. */
+  readonly notices: {
+    permission: string;
+    answer: string;
+    asked: number;
+    readonly shown: { id: string; title: string; body?: string | null }[];
+    readonly closed: string[];
+    readonly badges: number[];
+  };
 }
 
 function world(): World {
@@ -168,6 +177,7 @@ function world(): World {
     removedNodes: [],
     topics: [],
     topicCalls: [],
+    notices: { permission: "granted", answer: "granted", asked: 0, shown: [], closed: [], badges: [] },
   };
 }
 
@@ -431,6 +441,22 @@ async function openApp(
     network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
     modules: {
       os: { homedir: () => HOME },
+      // The system's notifications: a headless run has none.
+      nsh: {
+        "Notifications.permission": () => w.notices.permission,
+        "Notifications.requestPermission": () => {
+          w.notices.asked += 1;
+          w.notices.permission = w.notices.answer;
+          return w.notices.answer;
+        },
+        "Notifications.show": (notice: { id: string; title: string; body?: string | null }) => {
+          w.notices.shown.push(notice);
+          return w.notices.permission === "granted";
+        },
+        "Notifications.close": (id: string) => void w.notices.closed.push(id),
+        "Notifications.closeAll": () => undefined,
+        "Notifications.setBadge": (count: number) => void w.notices.badges.push(count),
+      },
       "fs/promises": {
         readFile: (path: string) => {
           const text = w.files.get(path);
@@ -3083,8 +3109,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 12 sidebar buttons and the three list items to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 18; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons and the four list items to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -3272,8 +3298,8 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 12 sidebar buttons, the three list items, the eight swatches and the Transparency slider to Import a theme…
-  for (let i = 0; i < 25; i += 1) await first.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the four list items, the eight swatches and the Transparency slider to Import a theme…
+  for (let i = 0; i < 26; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
@@ -3284,7 +3310,7 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 27; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 28; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -3400,8 +3426,8 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 12 sidebar buttons and the three list items to the first row (the 16th stop), then two on to Chinese.
-  for (let i = 0; i < 18; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons and the four list items to the first row (the 17th stop), then two on to Chinese.
+  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
@@ -4689,8 +4715,8 @@ test("fonts: the scale leaves the window's frame and the columns as they are", a
 test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
-  // Tab past the 12 sidebar buttons and the three list items: Interface's family, Smaller, Larger, then Reading's family.
-  for (let i = 0; i < 16; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons and the four list items: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 17; i += 1) await app.keyboard.press("tab");
   expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
@@ -9377,7 +9403,7 @@ function withTransparency(choice: unknown, transparency: number): World {
 const SLIDER = "id:transparency";
 
 // Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the swatches.
-const TABS_TO_TRANSPARENCY = 24;
+const TABS_TO_TRANSPARENCY = 25;
 
 async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
   await app.press("id:nav:settings");
@@ -10341,3 +10367,189 @@ for (const language of ["en-US", "zh-CN"] as const) {
     expect((app.layout("id:col-model:t2 >> text:opus")?.x ?? 0) - (app.layout("id:col-model:t2")?.x ?? 0)).toBe(14 + 8);
   });
 }
+
+// --- The Mac's notifications (261221-fmgg) -----------------------------------
+
+const waits = (id: string, extra: Record<string, unknown> = {}) => ({ kind: "task", task: task(id, "pending", { reason: `why ${id}`, ...extra }) });
+
+/** An app with the switch on whose server says at 10 seconds, and again at 20, that the inbox changed. */
+function noticing(): World {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, notifications: true }));
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, { after: 10_000, event: taskChange("t1") })];
+  return w;
+}
+
+test("a new item in the inbox is a notification while another page is shown, one that was there is not, and one handled elsewhere goes", async () => {
+  const w = noticing();
+  w.inbox = [waits("t1")];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitUntil(() => w.notices.badges.at(-1) === 1);
+  expect(w.notices.shown).toEqual([]);
+  w.inbox = [waits("t1"), waits("t2")];
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => w.notices.badges.at(-1) === 2);
+  expect(w.notices.shown).toEqual([{ id: "chat:chat-t2|task:t2", title: "task t2", body: "why t2" }]);
+  w.inbox = [waits("t1")];
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => w.notices.badges.at(-1) === 1);
+  expect(w.notices.closed).toEqual(["chat:chat-t2|task:t2"]);
+  expect(w.notices.shown.length).toBe(1);
+});
+
+test("a question of a bot's topic is a notification under the bot's name", async () => {
+  const w = noticing();
+  const app = await openApp(w);
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:tasks");
+  await app.waitUntil(() => inboxReads(app) > 0);
+  w.inbox = [{ kind: "question", chat: "chat-b1.topic-2", question: { id: "q1", text: "Which city?\nParis or Rome.", askedAt: 1 } }];
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => w.notices.shown.length === 1);
+  expect(w.notices.shown[0]).toMatchObject({ title: "Scout", body: "Which city?" });
+});
+
+test("the inbox or the item's chat in front keeps its notification away; the app behind another does not", async () => {
+  const w = noticing();
+  const app = await openApp(w);
+  await app.waitFor("text:Nothing waits for you");
+  w.inbox = [waits("t1")];
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => w.notices.badges.at(-1) === 1);
+  expect(w.notices.shown).toEqual([]);
+  await app.setLifecycle("inactive");
+  w.inbox = [waits("t1"), waits("t2")];
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => w.notices.badges.at(-1) === 2);
+  expect(w.notices.shown.map((notice) => notice.title)).toEqual(["task t2"]);
+
+  const chat = noticing();
+  const other = await openApp(chat);
+  await other.waitFor("id:nav:tasks");
+  await other.host.send("tray-choose", { action: "open-chat", data: { chat: "chat-t1" } });
+  await other.waitFor("id:state-line:t1");
+  chat.inbox = [waits("t1"), waits("t2")];
+  await other.clock?.runFor(10_000);
+  await other.waitUntil(() => chat.notices.badges.at(-1) === 2);
+  expect(chat.notices.shown.map((notice) => notice.title)).toEqual(["task t2"]);
+});
+
+test("many at once are three notifications and one line for the rest", async () => {
+  const w = noticing();
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitUntil(() => inboxReads(app) > 0);
+  w.inbox = ["t1", "t2", "t3", "t4", "t5"].map((id) => waits(id));
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => w.notices.badges.at(-1) === 5);
+  expect(w.notices.shown.map((notice) => notice.title)).toEqual(["task t1", "task t2", "task t3", "2 more are waiting for you"]);
+});
+
+test("a closed window is hidden on a Mac: the inbox is still followed, and a pressed notification brings it back at the item's chat", async () => {
+  const w = noticing();
+  const app = await openApp(w);
+  await app.waitFor("text:Nothing waits for you");
+  await app.window("main").pressClose();
+  expect(app.window("main").state()?.visible).toBe(false);
+  w.inbox = [waits("t1")];
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => w.notices.shown.length === 1);
+  await app.host.send("notification-press", { id: w.notices.shown[0]?.id });
+  await app.waitFor("id:state-line:t1");
+  expect(app.window("main").state()).toMatchObject({ visible: true, focused: true });
+  await app.press("id:back");
+  await app.waitFor("id:row:task:t1");
+});
+
+test("the Dock brings a closed window back", async () => {
+  const app = await openApp(running());
+  await app.waitFor("id:nav:inbox");
+  await app.window("main").pressClose();
+  await app.reopen();
+  expect(app.window("main").state()).toMatchObject({ visible: true, focused: true });
+});
+
+test("a closed window closes on another system", async () => {
+  const app = await openApp(running(), { platform: "linux" });
+  await app.waitFor("id:nav:inbox");
+  await app.window("main").pressClose();
+  expect(app.window("main").state()).toBe(null);
+});
+
+test("the press that starts the app opens its chat once the server answered", async () => {
+  const w = noticing();
+  w.inbox = [waits("t1")];
+  const app = await openApp(w);
+  await app.host.send("notification-press", { id: "chat:chat-t1|task:t1" });
+  await app.waitFor("id:state-line:t1");
+  expect(w.notices.shown).toEqual([]);
+});
+
+/** The settings page on its Notifications section. */
+async function noticesPage(w: World, options: Parameters<typeof openApp>[1] = {}) {
+  const app = await openApp(w, options);
+  await app.waitFor("id:nav:settings");
+  await app.press("id:nav:settings");
+  await app.waitFor("id:section:notifications:item");
+  await app.press("id:section:notifications:item");
+  await app.waitFor("id:notifications-switch");
+  return app;
+}
+
+test("the Notifications switch is off at first; turned on, the system asks once, the count shows and desktop.json keeps it; turned off, the count goes", async () => {
+  const w = themed(undefined);
+  w.inbox = [waits("t1")];
+  w.notices.permission = "default";
+  const app = await noticesPage(w);
+  expect(app.shows("text:Show a notification when something waits for you.")).toBe(true);
+  expect(app.accessibility("id:notifications-switch")).toMatchObject({ role: "switch", label: "Notifications", checked: "false", disabled: false });
+  expect(w.notices).toMatchObject({ asked: 0, badges: [] });
+  await app.press("id:notifications-switch");
+  await app.waitUntil(() => w.notices.asked === 1);
+  expect(app.accessibility("id:notifications-switch")?.checked).toBe("true");
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, notifications: true });
+  expect(w.notices.badges).toEqual([1]);
+  expect(w.notices.shown).toEqual([]);
+  expect(app.shows("id:notifications-refused")).toBe(false);
+  await app.press("id:notifications-switch");
+  await app.waitUntil(() => w.notices.badges.at(-1) === 0);
+  await app.press("id:notifications-switch");
+  await app.waitUntil(() => w.notices.badges.at(-1) === 1);
+  expect(w.notices.asked).toBe(1);
+});
+
+test("refused by the system, a line under the switch says so, until System Settings allows them and the app is in front again", async () => {
+  const w = themed(undefined);
+  w.notices.permission = "default";
+  w.notices.answer = "denied";
+  const app = await noticesPage(w);
+  await app.press("id:notifications-switch");
+  await app.waitFor("id:notifications-refused");
+  expect(app.shows("text:Notifications are off in System Settings.")).toBe(true);
+  await app.setLifecycle("inactive");
+  w.notices.permission = "granted";
+  await app.setLifecycle("active");
+  await app.waitUntil(() => !app.shows("id:notifications-refused"));
+  expect(app.accessibility("id:notifications-switch")?.checked).toBe("true");
+});
+
+test("where the system never shows notifications the switch cannot be turned on, and another system has no such section", async () => {
+  const w = themed(undefined);
+  w.notices.permission = "unavailable";
+  const app = await noticesPage(w);
+  await app.waitUntil(() => app.accessibility("id:notifications-switch")?.disabled === true);
+  const linux = await openApp(running(), { platform: "linux" });
+  await linux.waitFor("id:nav:settings");
+  await linux.press("id:nav:settings");
+  await linux.waitFor("id:section:fonts:item");
+  expect(linux.shows("id:section:notifications:item")).toBe(false);
+});
+
+test("the Notifications section in Chinese", async () => {
+  const app = await noticesPage(themed(undefined), { languages: ["zh-Hans-CN"] });
+  expect(app.shows("text:有事情等你处理时弹出通知。")).toBe(true);
+  expect(app.accessibility("id:notifications-switch")?.label).toBe("通知");
+});

@@ -104,6 +104,10 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     noNoteNamed: [["X", words.noNoteNamed("X")]],
     linksToIt: [["X", words.linksToIt("X")]],
     backToNote: [["X", words.backToNote("X")]],
+    moreWaiting: [
+      ["1", words.moreWaiting(1)],
+      ["4", words.moreWaiting(4)],
+    ],
     fileSize: [
       ["12 bytes", words.fileSize("12", "B")],
       ["482 kilobytes", words.fileSize("482", "KB")],
