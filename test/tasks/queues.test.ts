@@ -403,17 +403,19 @@ describe("queue places, order and agents", () => {
   });
 
   test.each([
-    { name: "a home with agents.json", agents: { agents: {} }, project: defaultProjectSettings(), agent: "claude" },
+    { name: "a home with agents.json", agents: { agents: {} }, project: defaultProjectSettings(), first: "claude", agent: "pi" },
     {
       name: "a queue the project's file names",
       agents: { agents: {}, noFile: true } as const,
-      project: projectSettings({ queues: { default: { agents: ["codex"], places: 1 } } }),
-      agent: "codex",
+      project: projectSettings({ queues: { default: { agents: ["codex", "pi"], places: 1 } } }),
+      first: "codex",
+      agent: "pi",
     },
-  ])("no agent is passed over for its login in $name", async ({ agents, project, agent }) => {
-    const { tasks, store } = await setup({ projectSettings: { p1: project }, agents, agentState: () => "needs-login" });
+  ])("no agent is passed over for its login in $name", async ({ agents, project, first, agent }) => {
+    // The first in line has no program here: a waiting task still names it, and the one that is here takes it.
+    const { tasks, store } = await setup({ projectSettings: { p1: project }, agents, agentState: () => "needs-login", installed: (name) => name !== first });
     try {
-      openTask(tasks, "a");
+      expect(tasks.agentOf(openTask(tasks, "a"))).toBe(first);
       expect(tasks.tick().started.map((started) => started.agent)).toEqual([agent]);
     } finally {
       store.close();

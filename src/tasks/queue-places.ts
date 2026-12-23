@@ -213,6 +213,16 @@ export class QueuePlaces {
   }
 
   /**
+   * The reader of the agents' states where the task's queue passes over those that cannot be used: a project's queue
+   * of the home's default agents, on this computer. Agents a file names are the person's choice.
+   */
+  private passingStates(task: Task): ((agent: string) => AgentState) | undefined {
+    if (task.owner.type !== "project" || this.homeAgents.noFile !== true || this.queueConfigFor(task)?.workerNode !== undefined) return undefined;
+    const own = this.settingsFor(task)?.queues[task.rules.queue]?.agents;
+    return own === undefined || own === DEFAULT_AGENT_NAMES ? this.agentState : undefined;
+  }
+
+  /**
    * The entry that would take the task now: the first whose program is here, else the first. In a project's queue of
    * the home's default agents, one not installed or not logged in is passed over, and `held` says that none can
    * take work now.
@@ -221,12 +231,8 @@ export class QueuePlaces {
     // What a worker node's queue can run is the node's to say, so this computer's programs pass over nothing there.
     if (this.queueConfigFor(task)?.workerNode !== undefined) return { entry: entries[0], held: false };
     const here = entries.find((item) => this.installed(item.agent)) ?? entries[0];
-    const read = this.agentState;
-    // Agents a project's file names are the person's choice: nothing is passed over in them.
-    const own = this.settingsFor(task)?.queues[task.rules.queue]?.agents;
-    if (read === undefined || task.owner.type !== "project" || this.homeAgents.noFile !== true || (own !== undefined && own !== DEFAULT_AGENT_NAMES)) {
-      return { entry: here, held: false };
-    }
+    const read = this.passingStates(task);
+    if (read === undefined) return { entry: here, held: false };
     for (const entry of entries) {
       const use = defaultAgentUse(this.homeAgents, entry.agent, read);
       // The one before in line is waited for, so a later one does not take its task while it is being asked.
@@ -239,7 +245,9 @@ export class QueuePlaces {
     const had = task.agent ?? task.lastAgent;
     if (had !== undefined) return had;
     const entries = this.agentEntriesFor(task);
-    return entries === undefined ? undefined : this.nextEntry(task, entries).entry?.agent;
+    if (entries === undefined) return undefined;
+    // Where nothing is passed over, a waiting task names the first listed, whatever is installed.
+    return (this.passingStates(task) === undefined ? entries[0] : this.nextEntry(task, entries).entry)?.agent;
   }
 
   modelOf(task: Task): string | undefined {
