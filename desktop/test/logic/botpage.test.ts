@@ -1,7 +1,7 @@
 // What a bot's page lists on the desktop and the phone: the order, the limit of three and what a row says, in one table.
 import { expect, test } from "bun:test";
-import type { BotPage, Inbox, Scheduled, ScheduledRun, TaskSummary, Topic } from "../../src/api/operad-api";
-import { botList, saidAt, waitingBots, type BotList } from "../../src/logic/botpage";
+import { OperadApiError, type BotPage, type Inbox, type Scheduled, type ScheduledRun, type TaskSummary, type Topic } from "../../src/api/operad-api";
+import { botList, cannotGiveBotPage, saidAt, waitingBots, type BotList } from "../../src/logic/botpage";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
 const READING = { language: "en" as const, zone: "UTC", now: NOW };
@@ -127,6 +127,19 @@ for (const row of SCHEDULED) {
     expect(got?.result === undefined ? undefined : [got.result.text, got.result.waits, got.result.icon.color]).toEqual(row.result === undefined ? undefined : [...row.result]);
   });
 }
+
+test("only an address the server does not have means it cannot give a bot's page", () => {
+  const cases = [
+    { name: "an address the server does not have", error: new OperadApiError(404, "there is nothing at this address"), gives: true },
+    { name: "a missing bot", error: new OperadApiError(404, 'there is no bot "b1"'), gives: false },
+    { name: "a refused login", error: new OperadApiError(401, "this request has no valid token"), gives: false },
+    { name: "a failed server", error: new OperadApiError(500, "the request failed"), gives: false },
+    { name: "no network", error: new Error("network down"), gives: false },
+  ];
+  for (const row of cases) {
+    expect([row.name, cannotGiveBotPage(row.error)]).toEqual([row.name, row.gives]);
+  }
+});
 
 test("a bot waits for the person when a chat or a task of its does", () => {
   const question = { id: "q", text: "?", askedAt: NOW };

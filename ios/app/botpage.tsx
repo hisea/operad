@@ -8,7 +8,7 @@ import type { JSX } from "nsh/types";
 import type { BotPage as BotPageData, Topic } from "../../desktop/src/api/operad-api";
 import { pulseOpacity } from "../../desktop/app/pulse";
 import { Icon } from "../../desktop/app/ui";
-import { botList, type BotList, type ChatLine, type ChatRow, type ScheduledRow, type TaskRow } from "../../desktop/src/logic/botpage";
+import { botList, cannotGiveBotPage, type BotList, type ChatLine, type ChatRow, type ScheduledRow, type TaskRow } from "../../desktop/src/logic/botpage";
 import { touchesTasks } from "../../desktop/src/logic/changes";
 import { tabTitle } from "../../desktop/src/logic/phonetabs";
 import { STATE_WORDS, WORDS } from "../../desktop/src/logic/words";
@@ -133,9 +133,10 @@ function Heading(props: { readonly testID: string; readonly title: string; reado
 }
 
 /**
- * A bot's page. It is the list, unless the first read of it failed: then it is the bot's chat, so that a server that
- * cannot say what a bot holds still gives the bot. What it is does not change afterwards; a later read that fails keeps
- * the list and says why.
+ * A bot's page. It is the list, unless the server does not have its read: then it is the bot's chat, so that a server
+ * that cannot say what a bot holds still gives the bot. Any other first read that fails shows why and lets the person
+ * try again. Once the list is shown a later failure keeps it and says why; a server that later gives the page brings
+ * the list.
  */
 export function BotPage(props: {
   readonly connection: Connection;
@@ -153,7 +154,8 @@ export function BotPage(props: {
   const { connection, bot } = props;
   const mode = signal<"chat" | "list" | undefined>(undefined);
   const decide = (next: "chat" | "list"): void => {
-    if (untracked(mode) !== undefined) return;
+    const now = untracked(mode);
+    if (now === next || (next === "chat" && now === "list")) return;
     mode.set(next);
     props.showTabs(next === "list");
   };
@@ -169,7 +171,7 @@ export function BotPage(props: {
             return read;
           },
           (error: unknown) => {
-            if (!gone) decide("chat");
+            if (!gone) decide(cannotGiveBotPage(error) ? "chat" : "list");
             throw error;
           },
         ),
