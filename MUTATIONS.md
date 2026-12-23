@@ -6342,3 +6342,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-nuqs-M4 | src/bots/manage.ts | listed the shipped skill without the mark for new bots | test/connection/bot-admin.test.ts: GET /v1/bots/options answers the agents, the default folder and the skills |
 | 261223-nuqs-M5 | desktop/src/logic/botform.ts | started the New bot form with no skill ticked | desktop/test/logic/botform.test.ts: the skills the server marks for a new bot are ticked, go with Create |
 | 261223-nuqs-M6 | skills/start-project/SKILL.md | gave the skill a name that is not a skill name | test/bots/manage.test.ts: it reads as a skill whose description a list shows whole |
+| 261223-7kjg-M15 | desktop/app/firstbot.ts | named the first bot in English whatever the app's language | desktop/app/setup.test.tsx: in Chinese the first bot's card holds 助手, and Create sends that name |

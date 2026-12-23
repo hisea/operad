@@ -346,6 +346,29 @@ test("one press of Create makes the first bot on the agent that is logged in and
   await app.waitUntil(() => settings(w)["setupDone"] !== undefined);
 });
 
+test("in Chinese the first bot's card holds 助手, and Create sends that name", async () => {
+  const w = world([agent("claude", "logged-in")]);
+  const made = { id: "bot-1a2b3c", name: "助手", agent: "claude", chat: "bot-bot-1a2b3c" };
+  const sent: string[] = [];
+  const app = await shown(w, {
+    languages: ["zh-Hans-CN"],
+    network: {
+      [`GET ${LOCAL}/v1/bots/options`]: () => ({ body: { agents: [{ name: "claude", access: ["edits"], efforts: [], skills: true, models: [], typed: true }], folder: `${HOME}/.operad/bots`, skills: [] } }),
+      [`POST ${LOCAL}/v1/bots`]: (request) => {
+        sent.push(request.body ?? "");
+        w.bots = [made];
+        return { status: 201, body: made };
+      },
+    },
+  });
+  await app.waitUntil(() => app.enabled("id:setup-create"));
+  for (const word of ["新建 Bot", "名称", "Agent", "新建"]) expect(app.shows(`id:setup-bot >> text:${word}`)).toBe(true);
+  expect(app.value("id:setup-name")).toBe("助手");
+  await app.press("id:setup-create");
+  await app.waitFor("id:bot-chat:bot-1a2b3c");
+  expect(sent.map((body) => (JSON.parse(body) as { name: string }).name)).toEqual(["助手"]);
+});
+
 test("New bot opens the New bot page, and a first bot ends the page for good", async () => {
   const w = world([agent("claude", "unknown")]);
   const app = await shown(w);

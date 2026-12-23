@@ -228,6 +228,9 @@ describe("making a bot", () => {
     expect(zh).toMatchObject({ id: "bot-r1", name: "写作助手" });
     const zh2 = await createBotInHome(w.ctx, { name: "读书", agent: "claude" });
     expect(zh2.id).toBe("bot-r2");
+    // The first run's bot in Chinese: its own folder is named after the random id.
+    const assistant = await createBotInHome(w.ctx, { name: "助手", agent: "claude" });
+    expect(assistant).toMatchObject({ id: "bot-r3", name: "助手", folder: join(w.home, "bots"), ownFolder: join(w.home, "bots", "bot-r3") });
     // `options` is the path of the options, so no bot has it as its id.
     const options = await createBotInHome(w.ctx, { name: "Options", agent: "claude" });
     expect(options.id).toBe("options-2");
