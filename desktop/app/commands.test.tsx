@@ -193,6 +193,22 @@ test("without a wiki neither command of the notes is listed, also after there wa
   expect(selected(app, "page:inbox")).toBe(true);
 });
 
+test("the first row is told when the list opens, and +N is told by its accessible name", async () => {
+  const w = world();
+  w.noWiki = true;
+  const announced: string[] = [];
+  const app = await launch(w, { announced });
+  await opened(app);
+  await app.waitFor("id:command:page:inbox");
+  await app.waitUntil(() => announced.length > 0);
+  expect(announced.at(-1)).toBe("Inbox");
+  await app.type("id:commands-input", "pairing");
+  await app.waitFor("id:command:more:tasks");
+  for (let at = 0; at < 3; at += 1) await app.keyboard.press("down");
+  expect(announced.at(-1)).toBe(app.accessibility("id:command:more:tasks")?.label);
+  expect(announced.at(-1)).toBe("Tasks +1");
+});
+
 test("typing filters and finds chats and tasks; tasks and topics are read once, at the first letter; +N shows the rest", async () => {
   const w = world();
   const app = await launch(w);

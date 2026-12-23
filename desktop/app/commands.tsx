@@ -18,6 +18,10 @@ type Shown = { readonly key: string; readonly command: CommandRow; readonly hit?
 
 const kindWord = (of: CommandKind): string => ({ projects: WORDS.projects, bots: WORDS.bots, topics: WORDS.topics, tasks: WORDS.tasks })[of];
 
+/** What a screen reader is told of a command row, and says as its accessible name: a "+N" row names its kind and count. */
+const rowLabel = (command: CommandRow): string =>
+  command.target.kind === "more" ? `${kindWord(command.target.of)} ${command.title}` : rowName(command);
+
 export function CommandsPanel(props: {
   readonly client: OperadClient | undefined;
   readonly presence: { readonly style: () => Record<string, unknown> };
@@ -147,26 +151,23 @@ export function CommandsPanel(props: {
       ? (hits()?.notes ?? []).map((hit) => ({ key: `note:${hit.path}`, hit }))
       : groups().flatMap((group) => group.map((command) => ({ key: command.key, command }))),
   );
-  const selected = computed((): string | undefined => {
-    const now = rows();
-    return (now.find((row) => row.key === chosen()) ?? now[0])?.key;
-  });
+  const selected = computed((): string | undefined => selectedRow(rows(), chosen())?.key);
 
   const refs = new Map<string, ViewRef>();
-  // The selected row is told and kept in view; the first one, as the panel opens, is told by the dialog itself.
+  // The selected row is told and kept in view, also the first one when the panel opens.
   let last: string | undefined;
-  let opening = true;
+  let first = true;
   effect(() => {
     const key = selected();
     if (key === last) return;
     last = key;
-    const first = opening;
-    opening = false;
-    if (key === undefined || first) return;
+    if (key === undefined) return;
+    const initial = first;
+    first = false;
     untracked(() => {
       const row = rows().find((one) => one.key === key);
-      if (row !== undefined) announce(row.command === undefined ? row.hit.name : rowName(row.command));
-      refs.get(key)?.reveal({ vertical: "nearest", animated: false });
+      if (row !== undefined) announce(row.command === undefined ? row.hit.name : rowLabel(row.command));
+      if (!initial) refs.get(key)?.reveal({ vertical: "nearest", animated: false });
     });
   });
 
@@ -234,13 +235,12 @@ export function CommandsPanel(props: {
   const commandRow = (row: Shown & { readonly command: CommandRow }): JSX.Element => {
     const command = row.command;
     if (command.more !== undefined) {
-      const target = command.target;
       return (
         <BaseButton
           testID={`command:${row.key}`}
           {...select(row)}
           style={FILL}
-          accessibilityLabel={target.kind === "more" ? `${kindWord(target.of)} ${command.title}` : command.title}
+          accessibilityLabel={rowLabel(command)}
           class={`h-[calc(var(--u)*30)] flex-row items-center gap-2.5 rounded-(--radius-10) px-3 ${selected() === row.key ? "bg-fill" : "hover:bg-fill"}`}
         >
           <View class="w-4 items-center">
@@ -255,7 +255,7 @@ export function CommandsPanel(props: {
         testID={`command:${row.key}`}
         {...select(row)}
         style={FILL}
-        accessibilityLabel={rowName(command)}
+        accessibilityLabel={rowLabel(command)}
         class={`h-9 flex-row items-center gap-2.5 rounded-(--radius-10) px-3 ${selected() === row.key ? "bg-fill" : "hover:bg-fill"}`}
       >
         <View class="w-4 items-center">

@@ -1595,7 +1595,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     return sessionTokenJson(grant);
   },
   readVersion: (_input, options) => (options.version === undefined ? {} : { version: options.version }),
-  listWorkerNodes: (_input, options) =>({ nodes: workerNodesOf(options.store, options.workerNodes).map(workerNodeJson) }),
+  listWorkerNodes: (_input, options) => ({ nodes: workerNodesOf(options.store, options.workerNodes).map(workerNodeJson) }),
   removeWorkerNode: (input, options) => {
     const node = param(input, "node");
     const found = workerNodesOf(options.store, options.workerNodes).find((item) => item.node === node);

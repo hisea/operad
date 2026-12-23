@@ -590,6 +590,23 @@ async function settingsPage(w: World, options: Launch = {}, bot: Record<string, 
   return app;
 }
 
+test("a bot's settings read their choices again when an agent's list arrives", async () => {
+  const w = world();
+  const withModels = (models: readonly string[]) => ({
+    ...OPTIONS,
+    agents: OPTIONS.agents.map((agent) => (agent.name === "claude" ? { ...agent, models } : agent)),
+  });
+  w.options = withModels(["opus"]);
+  w.changeStreams = [{ body: "", open: true, parts: [{ delay: 5_000, body: `id: 1\ndata: ${JSON.stringify({ type: "agents" })}\n\n` }] }];
+  const app = await settingsPage(w);
+  expect(w.optionsReads).toBe(1);
+  w.options = withModels(["opus", "sonnet-2"]);
+  await app.clock?.runFor(6_000);
+  await app.waitUntil(() => w.optionsReads === 2);
+  await app.press("id:model");
+  expect(app.texts()).toContain("sonnet-2");
+});
+
 test("a refusal stands under its own field, with the server's name for it in the owner's words; the draft stays and a change of the field clears it", async () => {
   const w = world();
   w.make = () => refused('there is already a bot named "Scout"', "name");
