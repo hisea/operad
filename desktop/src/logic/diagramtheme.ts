@@ -170,7 +170,7 @@ export function diagramStyle(theme: ResolvedTheme, ground: DiagramGround = "shee
   const sheet = over(colorOf(theme.color.sheet), WHITE);
   const solid = (text: string): Rgba => over(colorOf(text), sheet);
   const colors: DiagramColors = {
-    bg: hex(solid(theme.color[ground])),
+    bg: hex(ground === "sheet" ? sheet : solid(theme.color[ground])),
     fg: hex(solid(theme.color.ink)),
     line: hex(solid(theme.color.weak)),
     accent: hex(solid(theme.color.now)),

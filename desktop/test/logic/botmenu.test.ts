@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { OperadApiError, type ChatSettings } from "../../src/api/operad-api";
-import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, markedRuns, modelGroups, modelRowLine, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, modelGroups, modelRowLine, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { markedRuns } from "../../src/logic/fuzzy";
 import { applyEvent, chatView, followChat, withFresh, withMessage, withSettings, withWaiting } from "../../src/logic/chatstate";
 import { chatRows } from "../../src/logic/chatpage";
 import { chat, fakeClient, fakeStream, message } from "../fake";

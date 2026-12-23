@@ -6322,6 +6322,10 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-kfxk-M28 | ios/app/botnew.tsx | lost the typed folder | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
 | 261223-kfxk-M29 | ios/app/botnew.tsx | did not tick a skill | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
 | 261223-kfxk-M30 | ios/app/botnew.tsx | drew no refusal under the name | ios/app/pages.test.tsx: New bot: a refusal stands under its row, and the page stays |
+| 261223-8rb2-M1 | src/connection/bot-files.ts | did not watch where a linked skill folder leads | test/connection/bot-files.test.ts: a round that changed the bot's memory or skills > a change through a linked skill folder is told where it leads |
+| 261223-8rb2-M2 | desktop/src/logic/service.ts | a registration that ended after the limit stored its token | desktop/test/logic/service.test.ts: while the server is started > a token command that ends after the limit is not kept |
+| 261223-8rb2-M3 | desktop/src/logic/diagramtheme.ts | mixed the translucent sheet over itself on the `sheet` ground | desktop/test/logic/diagramtheme.test.ts: the colors of a picture > on the ground `sheet`, `bg` is the opaque sheet itself |
+| 261223-8rb2-M4 | desktop/src/logic/commands.ts | showed the asking icon on a queued task with a question open | desktop/test/logic/commands.test.ts: tasks > a task with no title says its id; a bot's task says the bot; only one that works and asks shows it |
 | 261223-nuqs-M1 | src/bots/manage.ts | gave a new bot no skill when the request names none | test/bots/manage.test.ts: a new bot that names no skills has it |
 | 261223-nuqs-M2 | src/bots/manage.ts | gave the shipped skill also when the request names an empty list | test/bots/manage.test.ts: a new bot that names no skills has it, one that names none of them has none |
 | 261223-nuqs-M3 | src/platform/home-paths.ts | stored the shipped skill by the folder of the running version | test/bots/manage.test.ts: what one version stored is found in the folder of another |

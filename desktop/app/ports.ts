@@ -48,7 +48,7 @@ import {
   withTransparency,
 } from "../src/logic/settings";
 import { keepRunning } from "./keeprunning";
-import { findResourcesWith,prepareServer, runOperad } from "./operad";
+import { findResourcesWith, prepareServer, runOperad } from "./operad";
 
 findResourcesWith(() => AppBundle.resources());
 
