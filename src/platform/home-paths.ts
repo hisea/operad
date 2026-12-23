@@ -3,12 +3,21 @@
  * resolved against the current home when read, so a moved home keeps working.
  * A row written before this holds an absolute path, which is read by taking the
  * part after a folder named like the home.
+ *
+ * A skill that ships with the server is stored as `operad:skills/…`: the
+ * server's folder is named by its version, so it is resolved against the folder
+ * the server runs from now. A server from before reads the text as a folder that
+ * is not there.
  */
 
 import { existsSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { OWN_ROOT } from "./packaged.ts";
 
 const MARK = "$OPERAD_HOME";
+
+/** Under the server's own folder. No `$`: an older server must not take it for a variable. */
+const SHIPPED_MARK = "operad:skills";
 
 /** The default home's name, and the name it had before 2026-12-21. */
 const DEFAULT_NAMES = [".operad", ".operad-next"];
@@ -63,12 +72,13 @@ function mapFields(value: unknown, map: (path: string) => string, holdsPath: boo
   );
 }
 
-export function homePaths(homeFolder: string): HomePaths {
+export function homePaths(homeFolder: string, serverFolder: string = OWN_ROOT): HomePaths {
   const home = resolve(homeFolder);
+  const shipped = join(serverFolder, "skills");
   const name = basename(home);
   const names = new Set(DEFAULT_NAMES.includes(name) ? DEFAULT_NAMES : [name]);
   // One look through a text for the mark and every name: rows are long, and most hold none of them.
-  const mayHoldPath = new RegExp([MARK, ...names].map((part) => part.replace(/[^A-Za-z0-9]/g, "\\$&")).join("|"));
+  const mayHoldPath = new RegExp([MARK, SHIPPED_MARK, ...names].map((part) => part.replace(/[^A-Za-z0-9]/g, "\\$&")).join("|"));
   let real: string | undefined;
 
   /** The part of `path` below `root`, or undefined when it is not there. */
@@ -90,12 +100,18 @@ export function homePaths(homeFolder: string): HomePaths {
 
   const stored = (path: string): string => {
     if (!isAbsolute(path)) return path;
+    const own = below(shipped, path);
+    if (own !== undefined && own !== "") return `${SHIPPED_MARK}/${own.split(sep).join("/")}`;
     const rest = belowHome(path);
     if (rest === undefined) return path;
     return rest === "" ? MARK : `${MARK}/${rest.split(sep).join("/")}`;
   };
 
   const read = (path: string): string => {
+    if (path.startsWith(`${SHIPPED_MARK}/`)) {
+      const inside = join(shipped, path.slice(SHIPPED_MARK.length + 1));
+      return below(shipped, inside) === undefined ? path : inside;
+    }
     if (path === MARK) return home;
     if (path.startsWith(`${MARK}/`)) return join(home, path.slice(MARK.length + 1));
     if (!isAbsolute(path) || belowHome(path) !== undefined) return path;

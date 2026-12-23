@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { OperadApiError, readEvents, type ChangeEvent } from "../../desktop/src/api/operad-api.ts";
 import { API, schemaProblem } from "../../src/connection/api.ts";
 import { botsSettingsPath, type BotEffects, getBot } from "../../src/index.ts";
+import { START_PROJECT_SKILL } from "../../src/bots/manage.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
 
@@ -80,12 +81,12 @@ describe("making, changing and removing a bot over HTTP", () => {
       model: "small",
       folder: join(a.home, "bots"),
       access: "plan",
-      skillPaths: [],
+      skillPaths: [START_PROJECT_SKILL],
       chat: expect.stringMatching(/^bot-bot-[0-9a-f]{6}$/) as unknown as string,
     });
     expect(await f.api.readBot(made.id)).toEqual(made);
     expect((await f.api.listBots()).bots.map((bot) => bot.id)).toContain(made.id);
-    expect(fileOf(a)).toEqual({ bots: { [made.id]: { name: "写作助手", agent: "fake", model: "small", access: "plan" } } });
+    expect(fileOf(a)).toEqual({ bots: { [made.id]: { name: "写作助手", agent: "fake", model: "small", access: "plan", skillPaths: ["operad:skills/start-project"] } } });
     await f.stop();
   });
 
@@ -118,7 +119,7 @@ describe("making, changing and removing a bot over HTTP", () => {
     const cleared = await f.api.changeBot(made.id, { model: null });
     expect(cleared.model).toBeUndefined();
     expect((await f.api.readBot(made.id)).model).toBeUndefined();
-    expect(fileOf(a)).toEqual({ bots: { writer: { name: "Poet", agent: "fake", access: "plan" } } });
+    expect(fileOf(a)).toEqual({ bots: { writer: { name: "Poet", agent: "fake", access: "plan", skillPaths: ["operad:skills/start-project"] } } });
     const missing = await refusedWith(f.api.changeBot("nobody", { name: "x" }));
     expect([missing.status, missing.message]).toEqual([404, 'there is no bot "nobody"']);
     await f.stop();
@@ -283,7 +284,10 @@ describe("what a form needs", () => {
         { name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [], modelOptions: [], typed: true },
       ],
       folder: join(a.home, "bots"),
-      skills: [{ name: "reader", description: "Reads things.", path: skills }],
+      skills: [
+        { name: "start-project", description: expect.stringContaining("make something") as unknown as string, path: START_PROJECT_SKILL, newBots: true },
+        { name: "reader", description: "Reads things.", path: skills },
+      ],
     });
     // The id `options` is not a bot's: its path answers the options, and a bot of that name is made as options-2.
     const made = await f.api.makeBot({ name: "Options", agent: "fake" });

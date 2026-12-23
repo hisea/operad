@@ -63,11 +63,11 @@ export function startingAccess(agent: AgentOption | undefined): BotAccess {
   return agent?.access[0] ?? DEFAULT_ACCESS;
 }
 
-/** The form of a new bot: the first agent the server lists on its default model and effort, the default access, no skills. */
+/** The form of a new bot: the first agent the server lists on its default model and effort, the default access, the skills the server marks for a new bot. */
 export function startingDraft(options: BotOptions): BotDraft | undefined {
   const agent = options.agents[0];
   if (agent === undefined) return undefined;
-  return { name: "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: [], autoReview: false, dreaming: false };
+  return { name: "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: options.skills.filter((skill) => skill.newBots === true).map((skill) => skill.path), autoReview: false, dreaming: false };
 }
 
 /** The form of a bot that is made already. */
