@@ -10,6 +10,7 @@ import {
   agentCapabilities,
   agentSettingsFor,
   catalogModelName,
+  readOnce,
   defaultAccess,
   providersOfAgent,
   type AccessLevel,
@@ -1190,16 +1191,17 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
   // The key orders items of the same time: the task or chat, then the question.
   const items: { time: number; key: string; item: Json }[] = [];
   const open = await options.chats.openQuestions();
+  const models = readOnce(options.models);
   // The inbox shows nothing of a task that is queued or ended.
   for (const { task, tasks } of allTasks(options, ["pending", "working"])) {
     if (task.state === "pending") {
-      items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task, options.bots, options.models) } });
+      items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task, options.bots, models) } });
     } else if (task.state === "working") {
       for (const question of open.get(task.id) ?? []) {
         items.push({
           time: question.askedAt,
           key: `${task.id}\u0000${question.id}`,
-          item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task, options.bots, options.models) },
+          item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task, options.bots, models) },
         });
       }
     }
@@ -1334,11 +1336,12 @@ function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
   const states = input.query.getAll("state");
   if (project !== null) projectNamed(options, project);
   if (bot !== null) botNamed(options, bot);
+  const models = readOnce(options.models);
   return {
     tasks: allTasks(options, states)
       .filter(({ task }) => project === null || (task.owner.type === "project" && task.owner.id === project))
       .filter(({ task }) => bot === null || (task.owner.type === "bot" && task.owner.id === bot))
-      .map(({ task, tasks }) => taskSummary(tasks, task, options.bots, options.models)),
+      .map(({ task, tasks }) => taskSummary(tasks, task, options.bots, models)),
   };
 }
 
@@ -1529,8 +1532,9 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     const modelOf = (task: Task): string | undefined => owners.get(task.id)?.modelOf(task);
     const agentOf = (task: Task): string | undefined =>
       owners.get(task.id)?.agentOf(task) ?? (task.owner.type === "bot" ? options.bots?.find(task.owner.id)?.agent : undefined);
+    const models = readOnce(options.models);
     const modelDisplayNameOf = (task: Task, model: string | undefined): string | undefined =>
-      catalogModelName(options.models, agentOf(task), model);
+      catalogModelName(models, agentOf(task), model);
     const runsOf = (series: string): readonly Task[] => owners.get(series)?.view().runsOf(series) ?? [];
     return { scheduled: listScheduled(found.map(({ task }) => task), modelOf, modelDisplayNameOf, runsOf).map(scheduledJson) };
   },
