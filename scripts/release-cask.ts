@@ -54,9 +54,18 @@ export function uninstallScript(label: string = DEFAULT_SERVICE_LABEL): string {
   ].join("\n");
 }
 
+/**
+ * The folder of the app's settings and themes (`desktop/src/logic/settings.ts`).
+ * The old operad-desktop app kept its files there too, so only what this app
+ * writes is removed, and the folder itself only when that leaves it empty.
+ */
+const SETTINGS_FOLDER = "~/Library/Application Support/operad-desktop";
+
 /** What `--zap` removes besides: the app's own files, the server copies among them. Never `~/.operad`. */
 export const ZAP_PATHS: readonly string[] = [
   `~/Library/Application Support/${APP_ID}`,
+  `${SETTINGS_FOLDER}/desktop.json`,
+  `${SETTINGS_FOLDER}/themes`,
   `~/Library/Caches/${APP_ID}`,
   "~/Library/Caches/nsh-app-operad-desktop-native-macos-host",
   `~/Library/HTTPStorages/${APP_ID}`,
@@ -107,8 +116,9 @@ ${script}
             }
 
   zap trash: [
-${ZAP_PATHS.map((path) => `    "${path}",`).join("\n")}
-  ]
+${ZAP_PATHS.map((path) => `        "${path}",`).join("\n")}
+      ],
+      rmdir: "${SETTINGS_FOLDER}"
 
   caveats <<~EOS
     operad keeps your bots, tasks and settings in ~/.operad. Uninstalling,

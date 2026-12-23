@@ -40,6 +40,16 @@ test("zap removes the app's caches, preferences and server copies, and never the
   expect(ZAP_PATHS.filter((path) => path.includes(".operad") && !path.includes("io.operad"))).toEqual([]);
 });
 
+test("zap removes the settings and themes where the app keeps them, and their folder only when empty", () => {
+  // The folder of desktop/src/logic/settings.ts (`settingsFolderOf`), which this project cannot import.
+  const folder = "~/Library/Application Support/operad-desktop";
+  expect(ZAP_PATHS).toContain(`${folder}/desktop.json`);
+  expect(ZAP_PATHS).toContain(`${folder}/themes`);
+  // The old operad-desktop app's files are in that folder too.
+  expect(ZAP_PATHS).not.toContain(folder);
+  expect(cask).toContain(`      rmdir: "${folder}"\n`);
+});
+
 test.each([
   ["14.0", "sonoma"],
   ["15.0", "sequoia"],
