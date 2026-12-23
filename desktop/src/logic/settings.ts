@@ -49,6 +49,22 @@ export function withAsked(text: string | undefined): string {
   return `${JSON.stringify({ ...parsedSettings(text), askedService: true }, null, 2)}\n`;
 }
 
+function setupServersOf(value: unknown): readonly string[] {
+  return Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : [];
+}
+
+/** Whether the first run's page has ended for `server`: skipped, or the server had a bot or a project. */
+export function setupDoneOf(text: string | undefined, server: string): boolean {
+  return setupServersOf(parsedSettings(text).setupDone).includes(server);
+}
+
+/** The file's text with the first run's page ended for `server`, the other servers and every other key kept. */
+export function withSetupDone(text: string | undefined, server: string): string {
+  const file = parsedSettings(text);
+  const done = setupServersOf(file.setupDone);
+  return `${JSON.stringify({ ...file, setupDone: done.includes(server) ? done : [...done, server] }, null, 2)}\n`;
+}
+
 /** Whether the sidebar is saved as closed to the 72px rail; defaults to open (false). */
 export function sidebarClosedOf(text: string | undefined): boolean {
   return parsedSettings(text).sidebarClosed === true;

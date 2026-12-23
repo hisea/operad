@@ -58,10 +58,14 @@ The result in `dist/desktop/` carries the server and Bun. The published download
 
 ## To a first task
 
-1. Open the desktop app. When no server runs on this computer, it asks once whether to keep operad running here. The app's first page lists the agents and whether git is there; it checks each agent's own login and keeps no password or key. A program installed or logged in after the server started is found without restarting it.
-2. Press the plus beside **Bots** in the sidebar, give a name, choose an agent and press **Create**.
-3. Ask the bot to add a repository. It proposes the folder, the test command and the agent. Nothing changes until the person chooses **Add**.
-4. Tell the bot which project and what should change. It opens the tasks.
-5. A task that waits for the person is in the **Inbox**. **Done** accepts it; a message sends it back to work.
+1. Open the desktop app. When no server runs on this computer, it asks once whether to keep operad running here.
+2. With no bot and no project yet, the app shows **Get started**. Its list **Agents** says of each agent the server uses whether it is **Logged in**, **Needs login** or **Not installed**. operad uses each agent's own login and keeps no password and no key.
+   - **Log in** opens the **Terminal** page and runs the agent's own login command there. The row changes by itself once the login is done. When the server is on another computer there is no **Log in**: the row gives the command to copy and run there.
+   - An agent that is not installed has its install command with **Copy**. Run it in Terminal, then come back. pi comes with operad.
+   - When git is missing, the page says so, on a Mac with the command that installs it.
+3. Press **New bot**, give a name, choose an agent and press **Create**. The button works once one agent is logged in. **Skip** leaves the page instead; it does not come back once skipped, or once there is a bot or a project. The same list is in **Settings**, under **Agents**.
+4. Ask the bot to add a project: give it the folder. It proposes the folder, the test command and the agent. Nothing changes until the person chooses **Add**.
+5. Tell the bot which project and what should change. It opens the tasks.
+6. A task that waits for the person is in the **Inbox**. **Done** accepts it; a message sends it back to work.
 
 When the server does not start or answer, `operad doctor` says why: see [When something does not work](troubleshooting.md). A phone needs [an address and pairing](pairing.md).

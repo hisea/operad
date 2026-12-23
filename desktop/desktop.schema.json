@@ -8,6 +8,7 @@
     "$schema": { "type": "string" },
     "address": { "type": "string", "description": "The paired server's address; without it, this computer's server." },
     "askedService": { "type": "boolean", "description": "The app asked once whether to keep the server running on this computer." },
+    "setupDone": { "type": "array", "items": { "type": "string" }, "description": "The servers whose Get started page has ended: it was skipped, or the server had a bot or a project. This computer's server is local, another one its address." },
     "sidebarClosed": { "type": "boolean", "default": false, "description": "Whether the sidebar is closed to the 72px icon rail." },
     "sidebarGroups": {
       "type": "object",

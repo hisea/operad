@@ -707,7 +707,7 @@ test("pairs by a pasted link, keeping the token only after the server takes it",
   await app.press("id:pair-button");
   await app.waitFor("id:nav:inbox");
   expect(w.items.get(REMOTE)).toBe("good");
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, address: REMOTE });
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: [REMOTE], askedService: true, address: REMOTE });
 });
 
 test("a pairing that another one overtakes keeps nothing and leaves the page to the newer one", async () => {
@@ -801,7 +801,7 @@ for (const [given, address] of [
     await app.press("id:pair-button");
     await app.waitFor("id:nav:inbox");
     expect(w.items.get(address)).toBe("good");
-    expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, address });
+    expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: [address], askedService: true, address });
     app.dispose();
     const again = await openApp(w, { network });
     await again.waitFor("id:nav:inbox");
@@ -2379,7 +2379,7 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
 
   // Persisted to desktop.json beside other settings; stays closed after restart.
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").sidebarClosed === true);
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"],
     askedService: true,
     theme: { light: "paper", dark: "paper-dark" },
     sidebarClosed: true,
@@ -2889,7 +2889,7 @@ test("picking a theme for the system's appearance changes the window at once and
   // The light row is: the window changes.
   await app.press("id:swatch:light:dark");
   await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[1].sheet);
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], theme: { light: "dark", dark: "dark" } });
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"], askedService: true, unknown: [1], theme: { light: "dark", dark: "dark" } });
   // The dark appearance now shows the chosen dark row's theme.
   await app.press("id:swatch:dark:paper-dark");
   await app.setColorScheme("dark");
@@ -3089,7 +3089,7 @@ test("Remove deletes that file alone; the appearance that had it chosen goes bac
   expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[0].sheet);
   expect(app.shows("id:not-used:light")).toBe(false);
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.dark === "dark");
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], theme: { light: "light", dark: "dark" } });
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"], askedService: true, unknown: [1], theme: { light: "light", dark: "dark" } });
 });
 
 test("Import a theme and Remove are reached and used from the keyboard, each with its own accessible name", async () => {
@@ -3205,7 +3205,7 @@ test("language: the Language section lists three choices, each named in its own 
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   expect(app.accessibility("id:language:system")?.checked).toBe("false");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], language: "zh-Hans" });
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"], askedService: true, unknown: [1], language: "zh-Hans" });
   await app.press("id:language:en");
   await app.waitFor("text:Follow the system");
   expect(app.shows("text:Inbox")).toBe(true);
@@ -4070,7 +4070,7 @@ test("the edge is dragged: the list follows it, keeps its place and the sheet wh
   expect(settingsOf(w).listWidth).toBeUndefined();
   await app.drop();
   expect(app.count("id:list-edge-line")).toBe(0);
-  expect(settingsOf(w)).toEqual({ askedService: true, theme: { light: "paper" }, listWidth: 376 });
+  expect(settingsOf(w)).toEqual({ setupDone: ["local"], askedService: true, theme: { light: "paper" }, listWidth: 376 });
   expect(app.layout("id:row:task:t4")?.y).toBe(before);
   expect(app.requests().length).toBe(asked);
   // Past the limits it stops at them, even when the pointer goes on.
@@ -4269,7 +4269,7 @@ test("fonts: a family chosen from the list applies at once, is kept in desktop.j
   expect(app.spanStyle(SAMPLE).fontFamily?.startsWith("'Geist', Newsreader")).toBe(true);
   expect(app.accessibility("id:family:reading")?.value).toBe("Geist");
   await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "Geist" } }));
-  expect(saved(w)).toEqual({ askedService: true, unknown: [1], theme: { light: "paper", dark: "paper-dark" }, fonts: { reading: { family: "Geist" } } });
+  expect(saved(w)).toEqual({ setupDone: ["local"], askedService: true, unknown: [1], theme: { light: "paper", dark: "paper-dark" }, fonts: { reading: { family: "Geist" } } });
   // The other parts follow the theme; the chosen one stays when the theme changes.
   expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontFamily?.startsWith("Geist")).toBe(true);
   await app.press("id:section:theme:item");
@@ -4404,7 +4404,7 @@ test("fonts: Use the theme's fonts removes the person's choices of fonts and kee
   expect(app.accessibility("id:weight:reading")?.value).toBe("Regular");
   expect(app.accessibility("id:scale:110")?.checked).toBe("true");
   await app.waitUntil(() => saved(w).fonts === undefined || JSON.stringify(saved(w).fonts) === JSON.stringify({ interface: { other: true }, extra: 1 }));
-  expect(saved(w)).toEqual({
+  expect(saved(w)).toEqual({ setupDone: ["local"],
     askedService: true,
     unknown: [1],
     theme: { light: "paper", dark: "paper-dark" },
@@ -4473,7 +4473,7 @@ test("fonts: the interface scale takes 90, 100, 110 and 125 percent, applies at 
   // 37.5, which layout rounds to 37 or 38 by where the control stands.
   expect(Math.abs((app.layout("id:use-theme-fonts")?.height ?? 0) - 37.5)).toBeLessThanOrEqual(0.5);
   await app.waitUntil(() => saved(w).scale === 125);
-  expect(saved(w)).toEqual({ askedService: true, unknown: [1], scale: 125 });
+  expect(saved(w)).toEqual({ setupDone: ["local"], askedService: true, unknown: [1], scale: 125 });
   await app.press("id:scale:90");
   expect(Math.round(app.spanStyle("id:nav:inbox >> text:Inbox").fontSize * 10)).toBe(117);
   expect(app.layout("id:use-theme-fonts")?.height).toBe(27);
@@ -7896,7 +7896,7 @@ test("a click on a heading closes and opens its group; the arrow turns, the item
   expect(itemsShown(app, "projects")).toBe(true);
   expect(frame(app, "id:group-heading:projects").y).toBe(frame(app, "id:group-heading:bots").y + 30 + 16 + 1);
   await app.waitUntil(() => settingsOf(w).sidebarGroups !== undefined);
-  expect(settingsOf(w)).toEqual({ askedService: true, theme: { light: "paper" }, listWidth: 300, sidebarGroups: { bots: false } });
+  expect(settingsOf(w)).toEqual({ setupDone: ["local"], askedService: true, theme: { light: "paper" }, listWidth: 300, sidebarGroups: { bots: false } });
   await app.press("id:group-heading:projects");
   await app.waitUntil(() => JSON.stringify(settingsOf(w).sidebarGroups) === JSON.stringify({ bots: false, projects: false }));
   expect(settingsOf(w).listWidth).toBe(300);
@@ -9107,7 +9107,7 @@ test("choosing a look changes the running app's icon at once and desktop.json ke
     expect(await lookOf(w.icons.at(-1))).toBe(look);
     await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").appIcon === look);
   }
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], appIcon: "dark" });
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"], askedService: true, unknown: [1], appIcon: "dark" });
 });
 
 test("the saved look is the running app's icon from every start, and an unknown one is dark", async () => {
@@ -10363,7 +10363,7 @@ test("the Notifications switch is off at first; turned on, the system asks once,
   await app.press("id:notifications-switch");
   await app.waitUntil(() => w.notices.asked === 1);
   expect(app.accessibility("id:notifications-switch")?.checked).toBe("true");
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, notifications: true });
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"], askedService: true, notifications: true });
   expect(w.notices.badges).toEqual([1]);
   expect(w.notices.shown).toEqual([]);
   expect(app.shows("id:notifications-refused")).toBe(false);

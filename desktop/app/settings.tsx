@@ -27,9 +27,11 @@ import type { LanguageChoice } from "../src/logic/language";
 import type { OperadClient } from "../src/api/operad-api";
 import { listedSections, notUsedLine, SECTION_WORDS, type FileRow, type Section, type Swatch } from "../src/logic/settingspage";
 import { rowsOf, TailnetNode, type Shown, type TailnetView } from "../src/logic/tailnetpage";
+import { AgentList, agentRows, type AgentRow, type ServerPlace } from "../src/logic/setup";
 import { WorkerNodes, type NodesView } from "../src/logic/workernodes";
 import { hexOf } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
+import { AgentCard } from "./agentcard";
 import { APP_ICON_PICTURES, appIcon, appIconListed, chooseAppIcon } from "./appicon";
 import { changes, readClock } from "./changes";
 import { chooseLanguage, languageChoice } from "./language";
@@ -731,7 +733,25 @@ function NodesSection(props: { readonly nodes: WorkerNodes; readonly view: Signa
   );
 }
 
-function SectionBody(props: { readonly section: Section; readonly tailnet: () => JSX.Element; readonly nodes: () => JSX.Element }) {
+/**
+ * The Agents section (board SettingsAgents): the first run's card of the agents. The server asks the agents again while
+ * the section is open.
+ */
+function AgentsSection(props: { readonly list: AgentList; readonly rows: () => readonly AgentRow[]; readonly onLogIn: (command: string) => void }) {
+  effect(() => {
+    if (lifecycle() === "background") return undefined;
+    return untracked(() => props.list.follow());
+  });
+  return (
+    <View testID="section:agents" class="w-full max-w-[640px]">
+      <Heading text={WORDS.agents} />
+      <Text class="mx-[calc(var(--u)*4)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.ownLogin}</Text>
+      <AgentCard rows={props.rows} onLogIn={props.onLogIn} />
+    </View>
+  );
+}
+
+function SectionBody(props: { readonly section: Section; readonly tailnet: () => JSX.Element; readonly agents: () => JSX.Element; readonly nodes: () => JSX.Element }) {
   return (
     <SectionColumn>
       {props.section === "theme" ? (
@@ -744,6 +764,8 @@ function SectionBody(props: { readonly section: Section; readonly tailnet: () =>
         <NotificationsSection />
       ) : props.section === "tailnet" ? (
         props.tailnet()
+      ) : props.section === "agents" ? (
+        props.agents()
       ) : props.section === "nodes" ? (
         props.nodes()
       ) : (
@@ -783,7 +805,15 @@ function SectionList(props: { readonly sections: () => readonly Section[]; reado
   );
 }
 
-export function SettingsPage(props: { readonly client: OperadClient; readonly computer: () => string; readonly reset?: () => number }) {
+export function SettingsPage(props: {
+  readonly client: OperadClient;
+  readonly computer: () => string;
+  /** Where the server's commands run: only this computer's can be logged in to from here. */
+  readonly place: () => ServerPlace;
+  /** Runs an agent's login command on the Terminal page. */
+  readonly onLogIn: (command: string) => void;
+  readonly reset?: () => number;
+}) {
   const chosenSection = signal<Section>("theme");
   const view = signal<TailnetView>({ available: false, setting: undefined, busy: false, refusal: undefined });
   // Whether the section is listed is a signal of its own, so that the page is made again only when that changes, not at each answer of the server.
@@ -807,16 +837,30 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
   cleanup(changes.subscribe((change) => {
     if (change.reconnected) void nodes.read();
   }));
-  const sections = (): readonly Section[] => listedSections(available(), nodesListed(), notificationsListed, appIconListed);
+  // The agents: one read when the page opens, again after a reconnect. The section is listed while the server tells their states.
+  const agents = signal<readonly AgentRow[]>([]);
+  const agentsListed = signal(false);
+  const agentList = new AgentList(props.client, (list) => {
+    const rows = agentRows(list, props.place());
+    agents.set(rows);
+    agentsListed.set(rows.length > 0);
+  });
+  void agentList.read();
+  cleanup(changes.subscribe((change) => {
+    if (change.reconnected) void agentList.read();
+  }));
+  const sections = (): readonly Section[] => listedSections(available(), nodesListed(), notificationsListed, appIconListed, agentsListed());
   // The section shown: Tailnet is not shown once the server cannot give it, nor Worker nodes once none is left.
   const chosen = (): Section => {
     const wanted = chosenSection();
     if (wanted === "tailnet" && !available()) return "theme";
     if (wanted === "nodes" && !nodesListed()) return "theme";
+    if (wanted === "agents" && !agentsListed()) return "theme";
     return wanted;
   };
   const tailnet = (): JSX.Element => <TailnetSection node={node} view={view} computer={props.computer} />;
   const workerNodes = (): JSX.Element => <NodesSection nodes={nodes} view={nodesView} />;
+  const agentsSection = (): JSX.Element => <AgentsSection list={agentList} rows={agents} onLogIn={props.onLogIn} />;
   const opened = signal(false);
   closeOnReset(props.reset, () => opened.set(false));
   return (
@@ -830,7 +874,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
               </Toolbar>
               <View class="min-h-0 flex-1 flex-row">
                 <SectionList sections={sections} chosen={chosen} onChoose={(section) => chosenSection.set(section)} />
-                <SectionBody section={chosen()} tailnet={tailnet} nodes={workerNodes} />
+                <SectionBody section={chosen()} tailnet={tailnet} agents={agentsSection} nodes={workerNodes} />
               </View>
             </View>
           );
@@ -859,7 +903,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
               <View class="w-2.5" />
               <Text role="header" class="text-sm font-semibold text-ink">{SECTION_WORDS[chosen()]}</Text>
             </Toolbar>
-            <SectionBody section={chosen()} tailnet={tailnet} nodes={workerNodes} />
+            <SectionBody section={chosen()} tailnet={tailnet} agents={agentsSection} nodes={workerNodes} />
           </View>
         );
       }}
