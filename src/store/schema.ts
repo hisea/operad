@@ -178,8 +178,8 @@ export const SCHEMA = `
     time    INTEGER NOT NULL,
     PRIMARY KEY (type, id)
   );
-  CREATE INDEX IF NOT EXISTS objects_task_state
-    ON objects (type, json_extract(data, '$.state'));
+  CREATE INDEX IF NOT EXISTS objects_task_state_id
+    ON objects (type, json_extract(data, '$.state'), id);
   CREATE INDEX IF NOT EXISTS objects_task_created
     ON objects (type, json_extract(data, '$.createdAt'));
   CREATE INDEX IF NOT EXISTS objects_task_updated
@@ -197,7 +197,7 @@ export function schemaNeedsWork(database: Database): boolean {
     !hasIndex(database, "facts_by_object") ||
     !hasIndex(database, "facts_by_kind") ||
     !hasIndex(database, "facts_by_time") ||
-    !hasIndex(database, "objects_task_state") ||
+    !hasIndex(database, "objects_task_state_id") ||
     !hasIndex(database, "objects_task_created") ||
     !hasIndex(database, "objects_task_updated") ||
     !hasIndex(database, "objects_return_at")

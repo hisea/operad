@@ -16,6 +16,7 @@ import {
   type AgentsSettings,
   type Chats,
   type ServedProject,
+  type StoreInternals,
   type Task,
   type Tasks,
 } from "../../src/index.ts";
@@ -257,19 +258,58 @@ describe("the lists and counts of a day", () => {
         opener: OPENER,
         message: "review parent",
         review: { of: "parent", commit: "c0" },
-        rules: { queue: "q", checks: [], doneBy: "checks" },
+        rules: { queue: "q", checks: [], doneBy: "accept" },
       });
       w.tasks.start("review");
-      w.tasks.finishWork("review", { changed: false });
-      w.tasks.checkPassed("review");
-      const review = w.tasks.get("review");
-      expect(review?.state).toBe("done");
+      expect(w.tasks.get("review")).toMatchObject({ state: "working", step: "work" });
+      w.tasks.open({
+        id: "tree-work",
+        title: "Link working in parent",
+        owner: { type: "project", id: "p1" },
+        opener: OPENER,
+        message: "work in parent",
+        treeOf: "parent",
+        rules: { queue: "q", checks: [], doneBy: "accept" },
+      });
+      w.tasks.start("tree-work");
+      w.tasks.open({
+        id: "tree-pending",
+        title: "Link waiting in parent",
+        owner: { type: "project", id: "p1" },
+        opener: OPENER,
+        message: "wait in parent",
+        treeOf: "parent",
+        rules: { queue: "q", checks: [], doneBy: "accept" },
+      });
+      w.tasks.start("tree-pending");
+      w.tasks.finishWork("tree-pending", { changed: true });
+      w.tasks.checkPassed("tree-pending");
+      expect(w.tasks.get("tree-pending")?.state).toBe("pending");
+      w.tasks.open({
+        id: "tree-back",
+        title: "Link sent back in parent",
+        owner: { type: "project", id: "p1" },
+        opener: OPENER,
+        message: "go back in parent",
+        treeOf: "parent",
+        rules: { queue: "q", checks: ["true"], doneBy: "accept" },
+      });
+      w.tasks.start("tree-back");
+      w.tasks.finishWork("tree-back", { changed: true });
+      w.now.value = base + 1_500;
+      w.tasks.checkFailed("tree-back", "red");
       const read = await answer(w, base + 2_000, "UTC");
       const project = read.projects.find((item) => item.project === "p1");
       expect(project?.merged.map((item) => item.id)).toEqual(["parent"]);
       expect(project?.mergedCount).toBe(1);
       expect(project?.opened).toBe(1);
       expect(project?.working).toBe(0);
+      expect(project?.waiting).toEqual([]);
+      expect(project?.waitingCount).toBe(0);
+      expect(project?.sentBack).toEqual([
+        { id: "parent", title: "parent", times: 1, by: { check: 1, review: 0 } },
+      ]);
+      expect(project?.sentBackCount).toBe(1);
     } finally {
       w.store.close();
     }
@@ -346,12 +386,31 @@ describe("the lists and counts of a day", () => {
       for (let index = 0; index < 60; index += 1) {
         doneAt(w.tasks, w.now, `d${index}`, base + index);
       }
-      w.now.value = base + 100_000;
-      const read = await answer(w, base + 200_000, "UTC");
+      for (let index = 0; index < 60; index += 1) {
+        w.now.value = base + 10_000 + index;
+        openTask(w.tasks, `p${index}`, "p1", {}, `Waiting ${index}`);
+        w.tasks.start(`p${index}`);
+        w.tasks.finishWork(`p${index}`, { changed: true });
+        w.tasks.checkPassed(`p${index}`);
+      }
+      w.store.putMany(
+        Array.from({ length: 60 }, (_, index) => ({
+          type: "task-return",
+          id: `return-${index}`,
+          data: { taskId: `d${index}`, at: base + 100_000 + index, by: "check" },
+        })),
+        "test:sent-back",
+      );
+      w.now.value = base + 200_000;
+      const read = await answer(w, base + 300_000, "UTC");
       const project = read.projects[0];
       expect(project?.merged).toHaveLength(50);
       expect(project?.mergedCount).toBe(60);
-      expect(project?.opened).toBe(60);
+      expect(project?.waiting).toHaveLength(50);
+      expect(project?.waitingCount).toBe(60);
+      expect(project?.sentBack).toHaveLength(50);
+      expect(project?.sentBackCount).toBe(60);
+      expect(project?.opened).toBe(120);
     } finally {
       w.store.close();
     }
@@ -413,7 +472,13 @@ describe("the today read on a made store with 10,000 tasks", () => {
     const root = await tempRoot();
     const now = Date.parse("2026-06-15T12:00:00Z");
     const old = Date.parse("2025-01-01T00:00:00Z");
-    const store = openStore({ path: join(root, "store.sqlite"), clock: () => now, follow: false });
+    const queries: string[] = [];
+    const store = openStore({
+      path: join(root, "store.sqlite"),
+      clock: () => now,
+      follow: false,
+      onQuery: (sql) => queries.push(sql),
+    });
     try {
       const tasks = openTasks({ store, clock: () => now });
       for (let start = 0; start < 10_000; start += 1_000) {
@@ -462,11 +527,25 @@ describe("the today read on a made store with 10,000 tasks", () => {
         if (type === "task") taskRowsRead += page.objects.length;
         return page;
       };
+      queries.length = 0;
       const started = performance.now();
       const read = (await todayStatus({ served: [project], store, chats, now, zone: "UTC" })) as unknown as TodayAnswer;
       const elapsed = performance.now() - started;
       console.log(`today read on a made store with 10,000 tasks: ${elapsed.toFixed(1)} ms`);
       expect(taskRowsRead).toBeLessThanOrEqual(2);
+      const activeSql = queries.find(
+        (sql) => sql.startsWith("SELECT type, id, data") && sql.includes("json_extract(data, '$.state')"),
+      );
+      expect(activeSql).toBeDefined();
+      if (activeSql !== undefined) {
+        const database = (store as unknown as StoreInternals).database;
+        const plan = database
+          .query<{ readonly detail: string }, [string, string, number]>("EXPLAIN QUERY PLAN " + activeSql)
+          .all("task", "pending", 101);
+        const detail = plan.map((step) => step.detail).join(" ");
+        expect(detail).toContain("objects_task_state_id");
+        expect(detail).not.toContain("TEMP B-TREE");
+      }
       expect(read.projects[0]).toMatchObject({
         project: "p1",
         working: 0,
