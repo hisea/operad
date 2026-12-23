@@ -30,7 +30,7 @@ const noService: ServiceHost = {
   userHome: "/nowhere",
   run: () => Promise.resolve({ code: 1, out: "" }),
   write: () => undefined,
-  remove: () => undefined,
+  remove: () => undefined, read: () => undefined, list: () => [],
   exists: () => false,
 };
 

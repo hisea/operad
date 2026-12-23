@@ -79,6 +79,8 @@ function launchd(state: { loaded: boolean; lingers?: number; refuses?: boolean }
     },
     write: () => {},
     remove: () => {},
+    read: () => undefined,
+    list: () => [],
     exists: existsSync,
   };
   return { host, commands, waits, wait: (ms: number) => (waits.push(ms), Promise.resolve()) };
@@ -279,5 +281,54 @@ describe("preparing the server", () => {
     expect(prepared).toMatchObject({ service: "other", restarted: false });
     expect(prepared.script.endsWith(join("1.0.1", "bin", "operad.ts"))).toBe(true);
     expect(readFileSync(at.plist, "utf8")).toBe("<plist></plist>");
+  });
+});
+
+describe("a service installed under the earlier label", () => {
+  const OLD = "io.operad.test.old";
+
+  async function earlier(program: (at: World) => readonly string[]) {
+    const at = await world("1.0.1");
+    const old = join(at.serviceDir, `${OLD}.plist`);
+    writeFileSync(old, launchAgentText({ platform: "darwin", label: OLD, program: program(at), home: "/home/me/.operad", port: 8766, path: "/opt/bin" }));
+    return { at, old };
+  }
+
+  test("from an app moves to the new label with the same home, port and PATH, on the newer server", async () => {
+    const { at, old } = await earlier((at) => {
+      const copy = programOf(writeServer(join(at.into, "1.0.0"), "1.0.0"));
+      return [copy.bun, copy.script];
+    });
+    const before = readFileSync(old, "utf8");
+    const host = launchd({ loaded: false });
+    const prepared = await prepareServer({ ...options(at, host), replaces: OLD });
+    expect(prepared).toMatchObject({ service: "app", restarted: true });
+    expect(readdirSync(at.serviceDir)).toEqual([`${LABEL}.plist`]);
+    expect(readFileSync(at.plist, "utf8")).toBe(before.replace(`>${OLD}<`, `>${LABEL}<`).replaceAll("/1.0.0/", "/1.0.1/"));
+    expect(host.commands).toContain("bootstrap");
+  });
+
+  test("that stays loaded keeps its file, and the new one is neither written nor loaded", async () => {
+    const { at, old } = await earlier((at) => {
+      const copy = programOf(writeServer(join(at.into, "1.0.0"), "1.0.0"));
+      return [copy.bun, copy.script];
+    });
+    const before = readFileSync(old, "utf8");
+    const host = launchd({ loaded: true, lingers: Number.POSITIVE_INFINITY });
+    await expect(prepareServer({ ...options(at, host), replaces: OLD })).rejects.toThrow("launchctl bootout gui/501/io.operad.test.old failed");
+    expect(readFileSync(old, "utf8")).toBe(before);
+    expect(existsSync(at.plist)).toBe(false);
+    expect(host.commands).not.toContain("bootstrap");
+  });
+
+  test("from a source checkout is left as it is", async () => {
+    const { at, old } = await earlier(() => ["/opt/bun", "/src/operad/bin/operad.ts"]);
+    const before = readFileSync(old, "utf8");
+    const host = launchd({ loaded: true });
+    const prepared = await prepareServer({ ...options(at, host), replaces: OLD });
+    expect(prepared).toMatchObject({ service: "other", script: "/src/operad/bin/operad.ts" });
+    expect(readFileSync(old, "utf8")).toBe(before);
+    expect(readdirSync(at.serviceDir)).toEqual([`${OLD}.plist`]);
+    expect(host.commands).toEqual([]);
   });
 });
