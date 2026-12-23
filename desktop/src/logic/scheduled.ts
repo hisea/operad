@@ -8,7 +8,7 @@
 import type { Owner, Scheduled, ScheduledRun, StartRule, TaskSummary } from "../api/operad-api";
 import type { StateIconName } from "./icons";
 import type { ColorToken } from "./theme";
-import { STATE_WORDS, WORD_TABLES, WORDS, wordsLanguage, type Language } from "./words";
+import { STATE_WORDS, WEEKDAYS, WORD_TABLES, WORDS, wordsLanguage, type Language } from "./words";
 
 const DAY = 86_400_000;
 
@@ -48,9 +48,17 @@ function dayNumber(at: number, reading: Reading): number {
 /** A weekday's name, 1 (Monday) to 7 (Sunday): `Monday`, and `周一`. */
 function weekdayName(day: number, reading: Reading): string {
   const language = reading.language ?? wordsLanguage();
-  // 2026-12-14 is a Monday.
-  const at = Date.UTC(2026, 11, 13 + day, 12);
-  return new Intl.DateTimeFormat(localeOf(language), { timeZone: "UTC", weekday: language === "zh-Hans" ? "short" : "long" }).format(at);
+  return (language === "zh-Hans" ? WEEKDAYS[language].short : WEEKDAYS[language].long)[day - 1] ?? "";
+}
+
+/** The weekday of a time in the reading, Monday 0 through Sunday 6. */
+function weekdayIndex(at: number, reading: Reading): number {
+  return (((dayNumber(at, reading) + 3) % 7) + 7) % 7;
+}
+
+/** A weekday's short or long name in the language in use. */
+function weekdayText(at: number, reading: Reading, style: "short" | "long"): string {
+  return WEEKDAYS[reading.language ?? wordsLanguage()][style][weekdayIndex(at, reading)] ?? "";
 }
 
 /** A date as the language writes it: `Fri 18 Dec` in English, with the weekday when asked, and `12月18日 周五` in Chinese. */
@@ -59,9 +67,9 @@ function dateText(at: number, reading: Reading, withWeekday: boolean): string {
   const part = (options: Intl.DateTimeFormatOptions): string => formatter(options, reading).format(at);
   if (language === "zh-Hans") {
     const date = part({ day: "numeric", month: "long" });
-    return withWeekday ? `${date} ${part({ weekday: "short" })}` : date;
+    return withWeekday ? `${date} ${weekdayText(at, reading, "short")}` : date;
   }
-  return [...(withWeekday ? [part({ weekday: "short" })] : []), part({ day: "numeric" }), part({ month: "short" })].join(" ");
+  return [...(withWeekday ? [weekdayText(at, reading, "short")] : []), part({ day: "numeric" }), part({ month: "short" })].join(" ");
 }
 
 /** A date and a time of day together: a comma between them in English, a space in Chinese. */
@@ -77,7 +85,7 @@ export function runTime(at: number, reading: Reading = {}): string {
 /** `Fri`, within the last five days; else `14 Dec`: when a run ended up as it did. */
 export function runDay(at: number, now: number, reading: Reading = {}): string {
   const days = dayNumber(now, reading) - dayNumber(at, reading);
-  if (days >= 0 && days < 6) return formatter({ weekday: "short" }, reading).format(at);
+  if (days >= 0 && days < 6) return weekdayText(at, reading, "short");
   return dateText(at, reading, false);
 }
 
@@ -149,7 +157,7 @@ export function whenText(at: number, now: number, reading: Reading = {}): string
   const words = WORD_TABLES[language];
   if (days === 0) return words.dayAt(words.today, time);
   if (days === 1) return words.dayAt(words.tomorrow, time);
-  const weekday = formatter({ weekday: language === "zh-Hans" ? "short" : "long" }, reading).format(at);
+  const weekday = weekdayText(at, reading, language === "zh-Hans" ? "short" : "long");
   return words.dayAt(weekday, time);
 }
 

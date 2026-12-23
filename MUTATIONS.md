@@ -6039,3 +6039,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-zc42-M8 | desktop/app/agentcard.tsx | the row under pi's name showed the whole command | `desktop/app/setup.test.tsx: the login of operad's own pi is shown short under its name and on its tab, and runs whole` |
 | 261223-zc42-M9 | desktop/app/App.tsx | after Yes the pairing page stayed while the server started | `desktop/app/App.test.tsx: after Yes, and until the server answers, the window says it is not connected yet and shows no pairing page` |
 | 261223-zc42-M10 | desktop/app/App.tsx | the page of a starting server stayed after the answer | `desktop/app/App.test.tsx: a start that fails after Yes goes back to the pairing page with why` |
+| 261223-ca3u-M1 | desktop/app/botshell.tsx | the column scroll began at the first row, clipping its border | `desktop/app/App.test.tsx: a bot's page gives the first row room for its selected border` |
+| 261223-ca3u-M2 | desktop/src/logic/botpage.ts | a chat's second line kept its Markdown as written | `desktop/test/logic/botpage.test.ts: a chat's second line is the text a reader sees, with no Markdown marks and on one line` |
+| 261223-ca3u-M3 | desktop/src/logic/words.ts | the Chinese Monday was named in English | `desktop/test/logic/botpage.test.ts: a time of yesterday at the same hour is not said as today's` |
