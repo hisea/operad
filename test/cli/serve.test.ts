@@ -60,15 +60,11 @@ describe("startServe", () => {
 
   test("writes when it started and which version it runs into serve.json", async () => {
     const root = await tempRoot();
-    const before = Date.now();
-    const serve = await startServe({ home: root, port: 0, ...quiet });
-    const after = Date.now();
+    const serve = await startServe({ home: root, port: 0, ...quiet, clock: () => 1_234_567 });
     const run = readRunFile(readFileSync(join(root, "serve.json"), "utf8"));
     const commit = sourceCommit();
     expect(commit).toBeDefined();
-    expect(run).toMatchObject({ pid: process.pid, port: serve.port, version: commit });
-    expect(run?.startedAt).toBeGreaterThanOrEqual(before);
-    expect(run?.startedAt).toBeLessThanOrEqual(after);
+    expect(run).toMatchObject({ pid: process.pid, port: serve.port, startedAt: 1_234_567, version: commit });
     await serve.stop();
   });
 
