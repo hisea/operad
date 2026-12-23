@@ -35,7 +35,7 @@ import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, ProjectPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
-import { mayAsk, readGroupsOpen, readListWidth, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSidebarClosed } from "./ports";
+import { mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
 import { BotShell } from "./botshell";
@@ -816,6 +816,7 @@ function Main() {
   void loadSidebar();
   void loadGroups();
   void loadListWidth();
+  void prepareBundledServer();
   void connect(async () => session.start(await mayAsk()));
   return (
     <View

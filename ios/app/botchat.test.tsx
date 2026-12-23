@@ -6,7 +6,9 @@ import { expect, open, test, type App, type PickFile } from "nsh/test";
 import { openPhone } from "./test-app";
 import { operadClient } from "../../desktop/src/api/operad-api";
 import { addFiles, heldOf, removeFile } from "./files";
-import { event, makeStandIn, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { SERVER, TOKEN, chatIn, event, makeStandIn, type StandIn } from "./stand-in";
+import { bot, chat, message, task, taskDetail } from "../../desktop/test/fixtures";
+import type { Chat, Message } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const MINUTE = 60_000;
@@ -23,13 +25,13 @@ function openApp(w: StandIn, options: Options = {}): Promise<App> {
   });
 }
 
-const person = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, from: "person", text, attachments: [], time: NOW - 10 * MINUTE, ...extra });
-const agent = (id: string, text: string) => ({ id, from: "agent", text, attachments: [], time: NOW - 5 * MINUTE });
+const person = (id: string, text: string, extra: Partial<Message> = {}) => message(id, text, { from: "person", time: NOW - 10 * MINUTE, ...extra });
+const agent = (id: string, text: string) => message(id, text, { time: NOW - 5 * MINUTE });
 
 /** A bot's chat whose last message is the person's: a reply runs. `waiting` is there, so the server tells of waiting messages. */
-function botWorld(extra: Record<string, unknown> = {}, messages: readonly unknown[] = [person("m1", "Anything tomorrow morning?")]): StandIn {
+function botWorld(extra: Partial<Chat> = {}, messages: readonly Message[] = [person("m1", "Anything tomorrow morning?")]): StandIn {
   const w = makeStandIn();
-  w.chats[CHAT] = { id: CHAT, kind: "bot", owner: "b1", agent: "claude", messages, questions: [], answered: [], lastEventId: "5", waiting: [], ...extra };
+  w.chats[CHAT] = chat({ id: CHAT, messages, waiting: [], ...extra });
   return w;
 }
 
@@ -379,7 +381,7 @@ test("the field is emptied on sending: a refused message comes back in front of 
   }
 });
 
-const waitingOf = (id: string, text: string, extra: Record<string, unknown> = {}) => person(id, text, { time: NOW - MINUTE, ...extra });
+const waitingOf = (id: string, text: string, extra: Partial<Message> = {}) => person(id, text, { time: NOW - MINUTE, ...extra });
 
 function waitingWorld(): StandIn {
   return botWorld({ waiting: [waitingOf("w1", "Also show the picture at half size on a narrow window."), waitingOf("w2", "And keep the alt text.")] });
@@ -520,8 +522,8 @@ test("Chinese typed into the field of a waiting message is saved once it is comm
 
 test("a server that tells nothing of waiting messages: no strip, and the stream is asked for nothing more", async () => {
   const w = botWorld();
-  const chat = w.chats[CHAT] as Record<string, unknown>;
-  delete chat["waiting"];
+  const { waiting: _, ...older } = chatIn(w, CHAT);
+  w.chats[CHAT] = older;
   const app = await openBot(w);
   await app.waitUntil(() => w.chatOpened.length === 1);
   expect(w.chatQueries).toEqual([""]);
@@ -531,9 +533,9 @@ test("a server that tells nothing of waiting messages: no strip, and the stream 
 
 test("a task's chat has no files and no Stop: its field is the one it was", async () => {
   const w = makeStandIn();
-  const summary = { id: "t1", owner: { type: "project", id: "p1" }, state: "working", queue: "default", chat: "chat-t1", title: "Task t1", step: "work", createdAt: 1, updatedAt: NOW - MINUTE };
-  w.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: summary, messages: [person("m1", "Do the work")], questions: [], answered: [], lastEventId: "5" };
-  w.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+  const summary = task("t1", { title: "Task t1", state: "working", step: "work", updatedAt: NOW - MINUTE });
+  w.chats["chat-t1"] = chat({ id: "chat-t1", kind: "task", owner: "t1", task: summary, messages: [person("m1", "Do the work")] });
+  w.details["t1"] = taskDetail(summary);
   w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
@@ -577,7 +579,7 @@ test("in Chinese the words of the field are the desktop's Chinese words", async 
 // A bot's chat is the bot's: its field and its replies carry the bot's name, not the agent's.
 const namedWorld = (name: string): StandIn => {
   const w = botWorld({ agent: "pi" }, [person("m1", "Status?"), agent("m2", "On it.")]);
-  w.bots = [{ id: "b1", name, agent: "pi", chat: CHAT }];
+  w.bots = [bot({ name, agent: "pi" })];
   return w;
 };
 
@@ -600,9 +602,9 @@ for (const [language, field, other] of [
 }
 
 test("a session's message in a bot's chat is signed with the bot's name, never its id", async () => {
-  const report = { id: "m3", from: "person", text: "Done.", attachments: [], time: 3_000, sender: { type: "session", id: "s1" } };
+  const report = message("m3", "Done.", { from: "person", time: 3_000, sender: { type: "session", id: "s1" } });
   const w = botWorld({ agent: "pi" }, [person("m1", "Status?"), report]);
-  w.bots = [{ id: "b1", name: "写作助手", agent: "pi", chat: CHAT }];
+  w.bots = [bot({ name: "写作助手", agent: "pi" })];
   const app = await openBot(w);
   await app.waitFor("id:message:m3");
   expect(app.shows("id:message:m3 >> text:写作助手")).toBe(true);
@@ -615,7 +617,7 @@ test("a bot renamed while its chat is open shows the new name in the field and o
   const app = await openBot(w);
   await app.waitFor("id:who:m2");
   expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
-  w.bots = [{ id: "b1", name: "Architect", agent: "pi", chat: CHAT }];
+  w.bots = [bot({ name: "Architect", agent: "pi" })];
   await clockOf(app).runFor(6_000);
   await app.waitFor("id:who:m2 >> text:Architect");
   expect(app.shows("text:Message Architect…")).toBe(true);
@@ -686,7 +688,7 @@ test("the working dot of a turn is there, and its pulse is low in the middle of 
 
 test("the working line of a turn goes when reply text arrives, and when the turn ends", async () => {
   const w = botWorld();
-  const reply = { id: "m2", from: "agent", text: "Done.", attachments: [], time: NOW };
+  const reply = message("m2", "Done.", { time: NOW });
   w.chatStreams[CHAT] = {
     body: "",
     parts: [

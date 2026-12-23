@@ -21,3 +21,4 @@ export * from "./windows-run.ts";
 export * from "./serve-presence.ts";
 export * from "./detached.ts";
 export * from "./start-program.ts";
+export * from "./packaged.ts";

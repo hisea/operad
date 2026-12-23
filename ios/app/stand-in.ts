@@ -2,6 +2,8 @@
 // requests the Inbox makes, by `"<METHOD> <URL>"` for `nsh/test`'s `network`.
 // It is never the real server, and the token it accepts is a made-up word.
 import type { StubRequest, StubResponse } from "nsh/test";
+import type { Bot, Chat, Project, TaskSummary, Topic } from "../../desktop/src/api/operad-api";
+import { bot } from "../../desktop/test/fixtures";
 
 export const SERVER = "http://stand-in.local:8766";
 /** A second stand-in, for a test that changes server. */
@@ -14,22 +16,22 @@ type Answer = StubResponse | Promise<StubResponse>;
 export interface StandIn {
   /** The items of the inbox, or a whole answer. */
   inbox: () => Answer;
-  projects: { id: string; name: string; chat: string }[];
-  bots: { id: string; name: string; agent: string; chat: string }[];
-  working: unknown[];
+  projects: Pick<Project, "id" | "name" | "chat">[];
+  bots: Bot[];
+  working: TaskSummary[];
   /** The topics of each bot, by bot id, as the list answers them. */
-  topics: Record<string, Record<string, unknown>[]>;
+  topics: Record<string, Topic[]>;
   /** An answer of its own for a read of a bot's topics. */
   topicsHook?: () => Answer | undefined;
   /** An answer of its own for a read of a bot's page; undefined leaves the read to what is held. */
   pageHook?: () => Answer | undefined;
   /** The tasks of the Tasks page: a read answers those in the states it names (and of the project or bot it names). */
-  tasks: Record<string, unknown>[];
+  tasks: TaskSummary[];
   /** The query of each read of the tasks, as the URL has it. */
   taskQueries: string[];
   /** An answer of its own for a read of the tasks, by its query; undefined leaves the read to the list. */
   tasksHook?: (query: URLSearchParams) => Answer | undefined;
-  queued: unknown[];
+  queued: TaskSummary[];
   /** The scheduled tasks as the list answers them; undefined is a server that has no such list (it answers 404). */
   scheduled?: Record<string, unknown>[];
   /** An answer of its own for a read of the scheduled tasks; undefined leaves the read to the list. */
@@ -56,7 +58,7 @@ export interface StandIn {
   /** Details of tasks by id (for the check of a pending task). */
   details: Record<string, unknown>;
   /** Chats by id, as a read of a chat answers them. */
-  chats: Record<string, unknown>;
+  chats: Record<string, Chat>;
   /** How long the read of a chat takes, in milliseconds, and how many reads were made. */
   chatDelay: number;
   /** The skills `GET /v1/chats/<id>/tools` says; none set answers as an older server does. */
@@ -90,25 +92,21 @@ export interface StandIn {
   seen: string[];
 }
 
-export function task(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { id, owner: { type: "project", id: "p1" }, state: "pending", queue: "default", chat: `chat-${id}`, createdAt: 1, updatedAt: 1, ...extra };
-}
-
 /** A bot's page: its chat's last words, its open topics, and the open and repeating tasks it owns. */
 function botPageOf(w: StandIn, id: string): unknown {
-  type Held = { readonly owner?: { readonly type?: string; readonly id?: string }; readonly state?: string; readonly seriesId?: string };
+  type Held = { readonly owner?: { readonly type?: string; readonly id?: string } };
   const mine = (held: unknown): boolean => (held as Held).owner?.type === "bot" && (held as Held).owner?.id === id;
   const bot = w.bots.find((one) => one.id === id);
   const chat = w.chats[bot?.chat ?? ""] as { readonly messages?: readonly { readonly from: string; readonly text: string; readonly time: number }[] } | undefined;
   const last = chat?.messages?.findLast((message) => message.from !== "note");
   const line = last?.text.trim().split(/\r?\n/, 1)[0]?.trim();
   const topics = w.topics[id] ?? [];
-  const open = topics.filter((one) => one["closed"] !== true).sort((left, right) => Number(right["lastAt"]) - Number(left["lastAt"]));
+  const open = topics.filter((one) => !one.closed).sort((left, right) => right.lastAt - left.lastAt);
   return {
     main: { ...(line === undefined || line === "" ? {} : { lastLine: line }), ...(last === undefined ? {} : { lastAt: last.time }), working: false, waiting: false },
     topics: open.map((topic) => ({ topic, working: false, waiting: false })),
     closedTopics: topics.length - open.length,
-    tasks: w.tasks.filter((task) => mine(task) && !["done", "closed"].includes(String(task["state"])) && task["seriesId"] === undefined).map((task) => ({ task, asking: false })),
+    tasks: w.tasks.filter((task) => mine(task) && task.state !== "done" && task.state !== "closed").map((task) => ({ task, asking: false })),
     scheduled: (w.scheduled ?? []).filter(mine).map((scheduled) => ({ scheduled })),
   };
 }
@@ -117,7 +115,7 @@ export function makeStandIn(): StandIn {
   return {
     inbox: () => ({ body: { items: [] } }),
     projects: [{ id: "p1", name: "operad", chat: "chat-p1" }],
-    bots: [{ id: "b1", name: "Telegram", agent: "claude", chat: "chat-b1" }],
+    bots: [bot({ name: "Telegram" })],
     working: [],
     topics: {},
     tasks: [],
@@ -249,10 +247,10 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
         const project = url.searchParams.get("project");
         const bot = url.searchParams.get("bot");
         const listed = w.tasks.filter((entry) => {
-          const owner = entry["owner"] as { type: string; id: string } | undefined;
-          if (states.length > 0 && !states.includes(String(entry["state"]))) return false;
-          if (project !== null && !(owner?.type === "project" && owner.id === project)) return false;
-          return bot === null || (owner?.type === "bot" && owner.id === bot);
+          const owner = entry.owner;
+          if (states.length > 0 && !states.includes(entry.state)) return false;
+          if (project !== null && !(owner.type === "project" && owner.id === project)) return false;
+          return bot === null || (owner.type === "bot" && owner.id === bot);
         });
         const state = states.length === 1 ? states[0] : undefined;
         return { body: { tasks: [...(state === "working" ? w.working : state === "queued" ? w.queued : []), ...listed] } };
@@ -262,6 +260,13 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       return w.details[key] === undefined ? (w.details[id] === undefined ? { status: 404, body: { message: "no such task" } } : { body: w.details[id] }) : { body: w.details[key] };
     }),
   };
+}
+
+/** The chat the stand-in has under `id`; a test that asks for one that is not there fails. */
+export function chatIn(w: StandIn, id: string): Chat {
+  const found = w.chats[id];
+  if (found === undefined) throw new Error(`no chat: ${id}`);
+  return found;
 }
 
 /** One event of the change stream as the server writes it. */

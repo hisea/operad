@@ -5,7 +5,9 @@
 // is the stand-in of ./stand-in.ts, never a real one; the item and the saved
 // address are removed at the end, and before, in case an earlier run broke off.
 import { expect, open, test, type App } from "nsh/test";
-import { makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
+import type { Message, Question, TaskSummary } from "../../desktop/src/api/operad-api";
 
 async function forget(): Promise<void> {
   const check = await open("./sim-check.tsx", { network: {} });
@@ -78,11 +80,11 @@ async function withPageOpen(w: StandIn, row: string, ready: string, body: (app: 
   }
 }
 
-function chatOf(now: number, extra: Record<string, unknown>, messages: readonly unknown[], questions: readonly unknown[]): StandIn {
+function chatOf(now: number, extra: Partial<TaskSummary>, messages: readonly Message[], questions: readonly Question[]): StandIn {
   const w = makeStandIn();
   const summary = task("t1", { title: "Task t1", state: "working", step: "work", model: "anthropic/sonnet", chat: "chat-t1", updatedAt: now - 60_000, ...extra });
-  w.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: summary, messages, questions, answered: [], lastEventId: "5" };
-  w.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+  w.chats["chat-t1"] = chat({ id: "chat-t1", kind: "task", owner: "t1", task: summary, messages, questions });
+  w.details["t1"] = taskDetail(summary);
   w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
   return w;
 }
@@ -107,7 +109,7 @@ async function keyboardComesUp(app: App, selector: string, rest: number): Promis
 test("with the keyboard up, one press on an option of the question sends the answer", async () => {
   const now = Date.now();
   const question = { id: "q1", text: "Which one?", askedAt: now - 60_000, freeText: true, choices: [{ label: "First", description: "The first." }, { label: "Second", description: "The second." }] };
-  const w = chatOf(now, {}, [{ id: "m1", from: "person", text: "Do it", attachments: [], time: now - 120_000 }], [question]);
+  const w = chatOf(now, {}, [message("m1", "Do it", { from: "person", time: now - 120_000 })], [question]);
   const summary = task("t1", { title: "Task t1", state: "working", step: "work", chat: "chat-t1", updatedAt: now - 60_000 });
   w.inbox = () => ({ body: { items: [{ kind: "question", chat: "chat-t1", question, task: summary }] } });
   w.answers["/v1/chats/chat-t1/questions/q1/answer"] = () => ({ body: { chat: "chat-t1", question: "q1" } });
@@ -123,7 +125,7 @@ test("with the keyboard up, one press on an option of the question sends the ans
 
 test("a downward drag on a long chat puts the keyboard away: the message field comes down again", async () => {
   const now = Date.now();
-  const messages = Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, from: i % 2 === 0 ? "person" : "agent", text: `Message number ${i}`, attachments: [], time: now - (100 - i) * 60_000 }));
+  const messages = Array.from({ length: 60 }, (_, i) => message(`m${i}`, `Message number ${i}`, { from: i % 2 === 0 ? "person" : "agent", time: now - (100 - i) * 60_000 }));
   const w = chatOf(now, {}, messages, []);
   await withPageOpen(w, "row:task:t1", "draft", async (app) => {
     const rest = bottomOf(app, "id:message-field");

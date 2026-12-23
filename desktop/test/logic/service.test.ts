@@ -89,6 +89,23 @@ describe("ensureService", () => {
     expect(w.ran.some((args) => args.length === 1 && args[0] === "serve")).toBe(false);
   });
 
+  test("never installs over a service that runs from somewhere else, and asks nothing", async () => {
+    const w = world({});
+    const ports: ServicePorts = { ...w.ports, bundled: () => Promise.resolve({ service: "other", restarted: false }) };
+    expect(await ensureService(ports, { ask: true })).toEqual({ state: "declined" });
+    expect(w.asked).toEqual([]);
+    expect(w.ran).toEqual([]);
+  });
+
+  test("a service just restarted on a newer server is waited for, not installed again", async () => {
+    const w = world({ startsAfter: 4, kept: "t-kept" });
+    const ports: ServicePorts = { ...w.ports, bundled: () => Promise.resolve({ service: "app", restarted: true }) };
+    expect(await ensureService(ports, { ask: true })).toEqual({ state: "running", url: URL_, token: "t-kept" });
+    expect(w.waits()).toBe(4);
+    expect(w.asked).toEqual([]);
+    expect(w.ran).toEqual([]);
+  });
+
   test("registers nothing when the person says no, or when it may not ask", async () => {
     const no = world({ answer: false });
     expect(await ensureService(no.ports, { ask: true })).toEqual({ state: "declined" });

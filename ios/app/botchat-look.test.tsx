@@ -3,8 +3,9 @@
 // the model sheet and its lists, drawn by the real renderer; a picture of each is written to /tmp/operad-botchat-look
 // (the folder must exist). Nothing is asserted about a picture; it is looked at. The server is the stand-in.
 import { open, test, type App } from "nsh/test";
-import { makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
 import { pairByHand } from "./steps-fixture";
+import { chat, message, task } from "../../desktop/test/fixtures";
 
 const DIR = "/tmp/operad-botchat-look";
 const ID = "261220-3zrd";
@@ -25,22 +26,15 @@ function world(): StandIn {
   w.tasks = [named];
   // Pairing by hand waits for this row.
   w.inbox = () => ({ body: { items: [{ kind: "task", time: NOW, task: task("t1", { title: "A pending task" }) }] } });
-  w.chats["chat-b1"] = {
-    id: "chat-b1",
-    kind: "bot",
-    owner: "b1",
-    agent: "claude",
+  w.chats["chat-b1"] = chat({
     model: "anthropic/claude-opus-5",
     context: { used: 76_000, window: 200_000 },
-    settings: { model: own, effort: own, access: own, options: { models: ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5", "openai/gpt-6"], efforts: ["low", "high"], access: ["full"] } },
+    settings: { model: own, effort: own, access: own, options: { models: ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5", "openai/gpt-6"], typed: false, efforts: ["low", "high"], access: ["full"] } },
     messages: [
-      { id: "m1", from: "person", text: "Where is the pairing fix?", attachments: [], time: NOW - 600_000 },
-      { id: "m2", from: "agent", text: `It is task ${ID}, merged this morning. The chip opens it.`, attachments: [], time: NOW - 300_000, newSession: true },
+      message("m1", "Where is the pairing fix?", { from: "person", time: NOW - 600_000 }),
+      message("m2", `It is task ${ID}, merged this morning. The chip opens it.`, { time: NOW - 300_000, newSession: true }),
     ],
-    questions: [],
-    answered: [],
-    lastEventId: "5",
-  };
+  });
   return w;
 }
 

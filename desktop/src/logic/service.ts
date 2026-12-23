@@ -61,6 +61,11 @@ export interface ServicePorts {
   readonly fetch: Fetch;
   /** Waits `ms` on the app's clock. */
   readonly wait: (ms: number) => Promise<void>;
+  /**
+   * The server the app carries, made ready before anything is asked
+   * (`./bundled.ts`); absent, or undefined, when it carries none.
+   */
+  readonly bundled?: () => Promise<{ readonly service: "none" | "app" | "other"; readonly restarted: boolean } | undefined>;
 }
 
 export type LocalResult =
@@ -106,9 +111,16 @@ async function takes(url: string, token: string, fetchImpl: Fetch): Promise<bool
  * `operad serve token --client` and keeps it once the server takes it.
  */
 export async function ensureService(ports: ServicePorts, options: { readonly ask: boolean; readonly keep?: KeepToken }): Promise<LocalResult> {
+  const here = await ports.bundled?.();
   let url = await answeringServer(ports);
+  // A service just started on a newer server is given the time a new one gets.
+  for (let attempt = 0; here?.restarted === true && attempt < START_TRIES && url === undefined; attempt += 1) {
+    await ports.wait(START_GAP_MS);
+    url = await answeringServer(ports);
+  }
   if (url === undefined) {
-    if (!options.ask || !(await ports.ask())) return { state: "declined" };
+    // A service that runs from somewhere else is never replaced by the app's.
+    if (here?.service === "other" || !options.ask || !(await ports.ask())) return { state: "declined" };
     let installed: CommandResult | undefined;
     try {
       installed = await ports.operad(["serve", "install"]);

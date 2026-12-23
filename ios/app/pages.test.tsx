@@ -5,7 +5,9 @@ import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { type PhoneTab } from "../../desktop/src/logic/phonetabs";
 import { PART } from "../../desktop/src/logic/phonetasks";
-import { event, makeStandIn, OTHER_SERVER, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { event, makeStandIn, OTHER_SERVER, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
+import type { LinkProgressState, TaskState, TaskSummary } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
@@ -32,7 +34,7 @@ async function goTo(app: App, tab: PhoneTab): Promise<void> {
   await app.press(`id:go:${tab}`);
 }
 
-const row = (id: string, state: string, title: string, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+const row = (id: string, state: TaskState, title: string, extra: Partial<TaskSummary> = {}): TaskSummary =>
   task(id, { title, state, model: "anthropic/opus", updatedAt: NOW - 5 * MINUTE, ...extra });
 
 /** The Active filter of the Tasks board: two pending, two working, two queued. */
@@ -47,7 +49,7 @@ function withActive(w: StandIn): void {
     row("d1", "done", "A task that is done", { updatedAt: NOW - 3 * 60 * MINUTE }),
     row("c1", "closed", "A task that was closed", { updatedAt: NOW - 48 * 60 * MINUTE }),
   ];
-  w.details["t2"] = { ...task("t2", { state: "pending" }), check: { passed: false, current: true } };
+  w.details["t2"] = taskDetail(task("t2", { state: "pending" }), { check: { passed: false, current: true } });
 }
 
 const startsWith = (app: App, text: string): boolean => app.texts().some((line) => line.startsWith(text));
@@ -133,17 +135,17 @@ test("Done is taken in parts: the heading counts all of them, rows are made only
   expect(titles(app, "Done task ").length).toBeLessThan(40);
 });
 
-const personSays = (id: string, text: string) => ({ id, from: "person", text, attachments: [], time: NOW - 10 * MINUTE });
-const agentSays = (id: string, text: string) => ({ id, from: "agent", text, attachments: [], time: NOW - 5 * MINUTE });
+const personSays = (id: string, text: string) => message(id, text, { from: "person", time: NOW - 10 * MINUTE });
+const agentSays = (id: string, text: string) => message(id, text, { time: NOW - 5 * MINUTE });
 
 // The chats of the stand-in's project p1 and bot b1, and of each task in its list.
 function withChats(w: StandIn): void {
-  w.chats["chat-p1"] = { id: "chat-p1", kind: "project", owner: "p1", agent: "claude", messages: [personSays("m1", "桌面端改用 nsh"), agentSays("m2", "Four tasks, each waiting for the one it needs.")], questions: [], answered: [], lastEventId: "1" };
-  w.chats["chat-b1"] = { id: "chat-b1", kind: "bot", owner: "b1", agent: "claude", messages: [personSays("m3", "Anything tomorrow morning?"), agentSays("m4", "A review at ten.")], questions: [], answered: [], lastEventId: "1" };
+  w.chats["chat-p1"] = chat({ id: "chat-p1", kind: "project", owner: "p1", messages: [personSays("m1", "桌面端改用 nsh"), agentSays("m2", "Four tasks, each waiting for the one it needs.")], lastEventId: "1" });
+  w.chats["chat-b1"] = chat({ messages: [personSays("m3", "Anything tomorrow morning?"), agentSays("m4", "A review at ten.")], lastEventId: "1" });
   for (const entry of w.tasks) {
     const id = String(entry["id"]);
-    w.chats[`chat-${id}`] = { id: `chat-${id}`, kind: "task", owner: id, agent: "claude", task: entry, messages: [personSays(`m-${id}`, `Work on ${id}`)], questions: [], answered: [], lastEventId: "1" };
-    w.details[id] ??= { ...entry, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+    w.chats[`chat-${id}`] = chat({ id: `chat-${id}`, kind: "task", owner: id, task: entry, messages: [personSays(`m-${id}`, `Work on ${id}`)], lastEventId: "1" });
+    w.details[id] ??= taskDetail(entry);
   }
 }
 
@@ -464,7 +466,7 @@ test("Settings of a phone whose server did not answer at the start shows the hol
 
 test("a pending chain that stopped at a failed link has the failed icon", async () => {
   const w = makeStandIn();
-  const link = (state: string) => ({ kind: "work", doer: "agent", state, runs: 1, failures: state === "failed" ? 1 : 0, sentBack: 0 });
+  const link = (state: LinkProgressState) => ({ kind: "work", doer: "agent", state, runs: 1, failures: state === "failed" ? 1 : 0, sentBack: 0 });
   w.tasks = [
     row("c1", "pending", "A chain stopped at a failed link", { progress: [link("passed"), link("failed"), link("later")], reason: "a link failed" }),
     row("c2", "pending", "A chain waiting for the person", { progress: [link("passed"), link("waiting")], reason: "waiting for acceptance" }),

@@ -290,3 +290,24 @@ test("connecting to a server checks it at once, also when the start found no ser
   expect(t.offered).toEqual([{ kind: "package", version: "0.7.14", build: 14 }]);
   t.it.dispose();
 });
+
+test("a server with an empty feed offers nothing and logs nothing, hour after hour; another failure is still logged", async () => {
+  const updater = fakeUpdater();
+  const empty = async (): Promise<never> => {
+    throw new Error("HTTP 404");
+  };
+  updater.checkForPackage = empty;
+  updater.checkForUpdate = empty;
+  const { it, clock, offered, logged } = checker(updater);
+  it.start();
+  await it.settled();
+  clock.advance(UPDATE_CHECK_MS);
+  await it.settled();
+  expect(offered).toEqual([]);
+  expect(logged).toEqual([]);
+  updater.checkForPackage = async () => {
+    throw new Error("HTTP 503");
+  };
+  await it.check();
+  expect(logged).toEqual(["update: HTTP 503"]);
+});
