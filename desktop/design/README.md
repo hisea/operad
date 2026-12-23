@@ -379,17 +379,11 @@ Updated 2026-12-23 (after 261222-w6x7 and three choices of the owner):
   `BotTopic`, `BotTopicDark` and `BotTopicsMain` are removed; they drew the
   topics in the sidebar. In `BotColumnMany` the row after three tasks says
   "+2" after a chevron.
-- **The sidebar is tinted glass** (the owner chose direction C of
-  `SidebarGradient` on the canvas, 2026-12-22). Over the system's material
-  lies a gradient from top to bottom: at the top `now` mixed 12% into
-  `ground`, at 84%; from 64% of the height down `ground` at 90%. Where the
-  material cannot be had, or the system asks for less transparency, the same
-  gradient is opaque. It is made from `now` and `ground`, so a theme file
-  needs nothing new. On it the selected row is `ink` at 9%, the row under the
-  pointer `ink` at 5% and the lines of the tree `ink` at 16%. Boards:
-  `SidebarGlass` in the four themes, with the contrast over a pure white and
-  a pure black window behind the glass. This replaces "the sidebar glass is
-  68% `ground`"; the other boards still draw the 68% glass.
+- **The sidebar stays as it is.** The owner chose the tinted glass (direction
+  C of `SidebarGradient` on the canvas) on 2026-12-22 and withdrew it on
+  2026-12-23: the sidebar glass stays 68% `ground` and the Transparency slider
+  is unchanged. The boards of the tinted glass, and of a switch and pairs of
+  colours for it, are on the canvas only.
 - **"Restart to update" is an outlined button** (the owner chose direction E
   on the canvas, 2026-12-23). The row stays above Settings with the same
   words. Its icon is an arrow up in a circle in `ok`; its label is `ok` mixed
@@ -397,6 +391,8 @@ Updated 2026-12-23 (after 261222-w6x7 and three choices of the owner):
   and its line `ok` at 55%, 1.5px. Closed to 72px the icon keeps the fill and
   the line. No new token. The menu bar's menu keeps its plain line. Boards:
   `SidebarUpdateOutlined` in the four themes, with the measured contrast.
+  Only the window "On today's sidebar" and the rows "Today" of the table
+  apply; the windows on the tinted glass show a sidebar that is not built.
 
 Updated 2026-12-23, three things the owner answered with one "可以" in the
 design session:
@@ -425,5 +421,26 @@ design session:
   page. The board draws the tooltip's ground as the menu's; the app follows
   nsh there. Words, approved in English by the owner on 2026-12-23: "Open in
   editor", "Editor", "A task's folder opens in this app." and "Other app…".
-  In Chinese 在编辑器中打开 is approved; 编辑器, 任务的文件夹会在这个应用中打开。
-  and 其他应用… are proposed and not yet approved.
+  In Chinese: 在编辑器中打开, 编辑器, 任务的文件夹会在这个应用中打开。 and
+  其他应用… (the last three approved by the owner later on 2026-12-23).
+
+Updated 2026-12-23: **the list of commands** (the owner's wish, approved as
+drawn). `Commands`, `CommandsFilter`, `CommandsWiki` and `CommandsNone`, light
+and dark. Control+Shift+P and Shift+Command+P open it over any page; the hint
+in the field reads ⇧⌘P. It is the panel of `WikiFind` with no title: one
+field, rows of 36 below, arrows, Return and Esc.
+
+- Just opened it lists Search the wiki, Find a note (with ⌘P), then Inbox,
+  Tasks, Terminal, Wiki and Settings, then New bot.
+- Typing filters the commands and also finds, by name, a project's chat, a
+  bot's main chat and its topics, and tasks by title or id. The groups are
+  parted by a line and have no heading. A topic's row says its bot beside the
+  title; a bot's main chat is the bot's name with "Main" beside it (not drawn);
+  a task's row has the state icon of Tasks, the project and the id, open tasks
+  before ended ones. After a few rows of a kind comes the chevron and "+N" row
+  of the bot's column.
+- Search the wiki turns the same field into the search of the notes' text;
+  Return opens the note, and Backspace in the empty field goes back to the
+  commands.
+- Nothing in it changes or ends something. It brings no new word; the
+  dialog's accessible name is "operad".
