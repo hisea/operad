@@ -161,6 +161,64 @@ describe("ensureService", () => {
   });
 });
 
+describe("while the server is started", () => {
+  /** The order of the question, the yes and the commands, with a server the app carries. */
+  function order(options: Parameters<typeof world>[0], bundled: boolean) {
+    const w = world(options);
+    const events: string[] = [];
+    const ports: ServicePorts = {
+      ...w.ports,
+      ...(bundled ? { bundled: () => Promise.resolve({ service: "none" as const, restarted: false }) } : {}),
+      operad: (args) => {
+        events.push(["operad", ...args.slice(0, 2)].join(" "));
+        return w.ports.operad(args);
+      },
+      ask: () => {
+        events.push("ask");
+        return w.ports.ask();
+      },
+      starting: () => events.push("starting"),
+    };
+    return { ports, events };
+  }
+
+  test("says so once the person says yes, before anything is registered", async () => {
+    const o = order({}, false);
+    await ensureService(o.ports, { ask: true });
+    expect(o.events).toEqual(["ask", "starting", "operad serve install", "operad serve token"]);
+  });
+
+  test("runs the carried copy's operad once beside the question, with nothing to do", async () => {
+    const o = order({}, true);
+    await ensureService(o.ports, { ask: true });
+    expect(o.events).toEqual(["operad", "ask", "starting", "operad serve install", "operad serve token"]);
+  });
+
+  test("says nothing of a start after a no, or when it may not ask", async () => {
+    const no = order({ answer: false }, true);
+    await ensureService(no.ports, { ask: true });
+    expect(no.events).toEqual(["operad", "ask"]);
+    const quiet = order({}, true);
+    await ensureService(quiet.ports, { ask: false });
+    expect(quiet.events).toEqual([]);
+  });
+
+  test("a first run that fails changes nothing", async () => {
+    const w = world({});
+    const ports: ServicePorts = {
+      ...w.ports,
+      bundled: () => Promise.resolve({ service: "none", restarted: false }),
+      operad: (args) => (args.length === 0 ? Promise.reject(new Error("cannot run")) : w.ports.operad(args)),
+    };
+    expect(await ensureService(ports, { ask: true })).toEqual({ state: "running", url: URL_, token: "t-made" });
+  });
+
+  test("looks every 50 ms, and gives a started server 10 seconds", () => {
+    expect(START_GAP_MS).toBe(50);
+    expect(START_GAP_MS * START_TRIES).toBe(10_000);
+  });
+});
+
 describe("serverHome", () => {
   test("is OPERAD_HOME, else .operad in the home folder", () => {
     expect(serverHome("/srv/operad", "/Users/a", "macos")).toBe("/srv/operad");

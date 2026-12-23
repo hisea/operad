@@ -1,5 +1,5 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   chooseServer,
@@ -13,6 +13,7 @@ import {
   type PrepareOptions,
 } from "../../src/cli/app-server.ts";
 import { launchAgentText, type ServiceHost } from "../../src/cli/service.ts";
+import * as clone from "../../src/platform/clone.ts";
 import { compareServerVersions, packagedServer } from "../../src/platform/packaged.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -148,6 +149,40 @@ describe("a server copy", () => {
     expect(wholeCopy(at.into, "1.0.0")).toBe(false);
     installCopy(at.from, at.into, "1.0.0");
     expect(wholeCopy(at.into, "1.0.0")).toBe(true);
+    expect(readdirSync(at.into)).toEqual(["1.0.0"]);
+  });
+
+  test.if(process.platform === "darwin")("is cloned, its links kept as links, where the disk can", async () => {
+    const at = await world("1.0.0");
+    symlinkSync("bin/operad.ts", join(at.from, "link"));
+    const cloned = spyOn(clone, "cloneTree");
+    try {
+      installCopy(at.from, at.into, "1.0.0");
+      expect(cloned.mock.results.map((result) => result.value)).toEqual([true]);
+    } finally {
+      cloned.mockRestore();
+    }
+    expect(wholeCopy(at.into, "1.0.0")).toBe(true);
+    expect(readlinkSync(join(at.into, "1.0.0", "link"))).toBe("bin/operad.ts");
+    expect(readFileSync(programOf(join(at.into, "1.0.0")).script, "utf8")).toBe("// 1.0.0\n");
+  });
+
+  test("where it cannot be cloned every file is copied, and nothing of the try is left in it", async () => {
+    const at = await world("1.0.0");
+    symlinkSync("bin/operad.ts", join(at.from, "link"));
+    const tried: string[] = [];
+    installCopy(at.from, at.into, "1.0.0", {
+      clone: (_from, to) => {
+        tried.push(to);
+        mkdirSync(to);
+        writeFileSync(join(to, "half"), "half");
+        return false;
+      },
+    });
+    expect(tried).toHaveLength(1);
+    expect(wholeCopy(at.into, "1.0.0")).toBe(true);
+    expect(readlinkSync(join(at.into, "1.0.0", "link"))).toBe("bin/operad.ts");
+    expect(existsSync(join(at.into, "1.0.0", "half"))).toBe(false);
     expect(readdirSync(at.into)).toEqual(["1.0.0"]);
   });
 
