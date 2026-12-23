@@ -14,8 +14,24 @@ export function imageName(version: string): string {
   return `operad-${version}-arm64.dmg`;
 }
 
+/** Where the files of a release are, under its own tag: a newer release does not move them. */
+export function releaseUrl(version: string): string {
+  return `https://github.com/${RELEASE_REPOSITORY}/releases/download/v${version}`;
+}
+
 export function downloadUrl(version: string): string {
-  return `https://github.com/${RELEASE_REPOSITORY}/releases/download/v${version}/${imageName(version)}`;
+  return `${releaseUrl(version)}/${imageName(version)}`;
+}
+
+/** The files of the newest release that is no draft and no pre-release. */
+export const LATEST_URL = `https://github.com/${RELEASE_REPOSITORY}/releases/latest/download`;
+
+/** Where a release build of the app looks for a newer one. */
+export const RELEASE_FEED_URL = `${LATEST_URL}/latest.json`;
+
+/** The update's archive, under the name `nsh package` gives it and `nsh update-manifest` reads. */
+export function archiveName(version: string): string {
+  return `operad-${version}-macos-aarch64.tar.gz`;
 }
 
 /** The names Homebrew gives the macOS versions, by major version. */
@@ -101,6 +117,7 @@ export function caskText({ version, sha256, macos }: Recipe): string {
     strategy :github_latest
   end
 
+  auto_updates true
   depends_on arch: :arm64
   depends_on macos: :${macos}
 

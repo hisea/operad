@@ -1,31 +1,34 @@
 /**
  * Releases the desktop app: a signed and notarized disk image on the GitHub
- * releases of hisea/operad, and the Homebrew recipe for it. CONTRIBUTING.md
- * says the steps.
+ * releases of hisea/operad, the update the installed apps take from there, and
+ * the Homebrew recipe. CONTRIBUTING.md says the steps.
  *
  *   bun scripts/release.ts prepare --sign <identity> (--notary-profile <name> | --skip-apple)
- *       [--commit <rev>] [--out <dir>]
+ *       [--commit <rev>] [--out <dir>] [--key <updater .secret>]
  *   bun scripts/release.ts publish --out <dir>
  *
  * `prepare` takes a commit that is on origin's main (HEAD by default), and in a
  * clone of it runs the packaging test, then makes the release app
  * (`desktop-package.ts --release`), has Apple notarize the app and the image
  * that holds it, and checks a copy taken out of the finished image as a
- * person's Mac does. It writes the image, its SHA-256, a draft of the release
- * notes, `operad.rb` and `release.json` into `<out>` (default `dist/release`)
- * and publishes nothing. `--skip-apple` asks Apple nothing, for trying the
+ * person's Mac does. It writes the image, its SHA-256, the update (the archive
+ * of the app, `latest.json` naming it and the manifest's signature), a draft of
+ * the release notes, `operad.rb` and `release.json` into `<out>` (default
+ * `dist/release`) and publishes nothing. `--skip-apple` asks Apple nothing, for trying the
  * steps; `publish` refuses what it made.
  *
- * `publish` checks all of that again, makes the tag and the GitHub release with
- * `gh`, downloads the image back without a login, compares its SHA-256, and
- * then prints the change for hisea/homebrew-tap. It asks nothing and pushes to
+ * `publish` checks all of that again and makes a draft of the GitHub release
+ * with `gh`. Only when the draft holds every file under its name, unchanged, is
+ * the release made public, which makes the tag. It then downloads the files
+ * back without a login, the update's from where the apps look, compares them,
+ * and prints the change for hisea/homebrew-tap. It asks nothing and pushes to
  * no repository itself.
  *
- * A notary profile is passed to `notarytool` by its name only: no credential is
- * read, printed or stored here.
+ * A notary profile is passed to `notarytool` by its name only, and the updater
+ * key to `nsh` by its file only: no credential or key is read, printed or stored
+ * here. The key is `$OPERAD_HOME/secrets/desktop-updater.secret` by default.
  */
 
-import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -38,11 +41,26 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { appVersion, commitOf, configAt, optionOf, REPO_ROOT, runCommand, type CommandResult } from "./desktop-package.ts";
+import { basename, dirname, join, resolve } from "node:path";
+import { homeOf } from "../src/cli/home.ts";
+import { DESKTOP_UPDATER_KEY } from "../src/connection/desktop-updates.ts";
+import {
+  appVersion,
+  commitOf,
+  configAt,
+  optionOf,
+  REPO_ROOT,
+  runCommand,
+  stagedConfig,
+  withReleaseFeed,
+  writeArchive,
+  type CommandResult,
+  type NshConfig,
+} from "./desktop-package.ts";
 import { filesUnder, isMachO } from "./desktop-release.ts";
 import { countJunit } from "./rerun-test.ts";
-import { caskText, downloadUrl, imageName, macosName, RELEASE_REPOSITORY, TAP_REPOSITORY } from "./release-cask.ts";
+import { archiveName, caskText, downloadUrl, imageName, LATEST_URL, macosName, RELEASE_REPOSITORY, releaseUrl, TAP_REPOSITORY } from "./release-cask.ts";
+import { sha256Of, UPDATE_MANIFEST, UPDATE_SIGNATURE, updateFiles, updateProblems } from "./release-feed.ts";
 
 export const PACKAGE_TEST = "test/heavy/desktop-package.test.ts";
 const LIBRARY = join("src", "connection", "tailnet", "native", "darwin-arm64", "libtailscale.dylib");
@@ -97,10 +115,6 @@ function must(host: ReleaseHost, command: readonly string[], options?: HostOptio
   const done = host.run(command, options);
   if (done.code !== 0) throw new Error(`${command.slice(0, 3).join(" ")} failed (${done.code}): ${said(done)}`);
   return done.stdout;
-}
-
-export function sha256Of(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
 }
 
 /**
@@ -269,12 +283,17 @@ export interface PrepareReleaseOptions {
   readonly sign: string;
   /** The notary profile's name; undefined skips Apple. */
   readonly profile: string | undefined;
+  /** The updater's secret key file, whose public key the commit's app holds. */
+  readonly key: string;
 }
 
 function clearOut(out: string): void {
   mkdirSync(out, { recursive: true });
   for (const name of readdirSync(out)) {
-    if (name === MANIFEST || name === NOTES || name === RECIPE || /^operad-.*\.dmg(\.sha256)?$/.test(name)) {
+    if (
+      [MANIFEST, NOTES, RECIPE, UPDATE_MANIFEST, UPDATE_SIGNATURE].includes(name) ||
+      /^operad-.*(\.dmg(\.sha256)?|\.tar\.gz)$/.test(name)
+    ) {
       rmSync(join(out, name), { force: true });
     }
   }
@@ -285,7 +304,9 @@ export function prepareRelease(options: PrepareReleaseOptions, host: ReleaseHost
   if (sign === "-" && profile !== undefined) throw new Error("Apple notarizes no app signed ad hoc: use --skip-apple with --sign -");
   // First of all, so a run that stops leaves nothing to publish.
   clearOut(out);
+  if (!existsSync(options.key)) throw new Error(`there is no updater key at ${options.key}: give --key`);
   const { sha, version } = releaseCommit(host, repo, options.commit);
+  appKey(repo, sha);
   const library = tailscaleLibrary(host, repo);
   host.log(`Releasing operad ${version} (${sha.slice(0, 12)})`);
   const work = mkdtempSync(join(tmpdir(), "operad-release-"));
@@ -296,6 +317,32 @@ export function prepareRelease(options: PrepareReleaseOptions, host: ReleaseHost
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+/** `nsh.json` of the commit and the updater's public key in it, which the installed app checks an update with. */
+function appKey(repo: string, sha: string): { readonly config: NshConfig; readonly publicKey: string } {
+  const config = configAt(repo, sha);
+  const publicKey = (config["updater"] as { publicKey?: unknown } | undefined)?.publicKey;
+  if (typeof publicKey !== "string" || publicKey === "") throw new Error(`desktop/app/nsh.json of ${sha.slice(0, 12)} has no updater.publicKey`);
+  return { config, publicKey };
+}
+
+/** Writes the update of `app` into the out folder: its archive, and the signed manifest that names it. */
+function makeUpdate(options: PrepareReleaseOptions, host: ReleaseHost, { sha, version, work }: Release, app: string): void {
+  const { repo, out, key } = options;
+  const { config, publicKey } = appKey(repo, sha);
+  // Written again from the finished app, which carries Apple's ticket by now.
+  const archive = join(out, archiveName(version));
+  writeArchive(app, archive, (command, how) => must(host, command, how));
+  // `nsh update-manifest` reads the version and the key from a nsh.json, and wants an entry module beside it.
+  const entry = join(work, "manifest-entry");
+  mkdirSync(entry);
+  const stamped = stagedConfig(config, { version, build: commitOf(repo, sha).build });
+  writeFileSync(join(entry, "nsh.json"), `${JSON.stringify(withReleaseFeed(stamped), null, 2)}\n`);
+  writeFileSync(join(entry, "App.tsx"), "");
+  must(host, ["nsh", "update-manifest", "--entry", entry, "--key", key, "--base-url", releaseUrl(version), "-o", out, archive]);
+  const problems = updateProblems(out, version, publicKey);
+  if (problems.length > 0) throw new Error(`the update would not be taken: ${problems.join("; ")}`);
 }
 
 interface Release {
@@ -345,6 +392,7 @@ function makeRelease(options: PrepareReleaseOptions, host: ReleaseHost, { sha, v
     must(host, ["xcrun", "stapler", "staple", image]);
   }
   const { macos } = checkImage(host, image, version, profile !== undefined);
+  makeUpdate(options, host, { sha, version, library, work }, app);
 
   const sha256 = sha256Of(readFileSync(image));
   const manifest: Manifest = { version, commit: sha, sha256, identity: sign, notarized: profile !== undefined };
@@ -352,7 +400,7 @@ function makeRelease(options: PrepareReleaseOptions, host: ReleaseHost, { sha, v
   writeFileSync(join(out, NOTES), releaseNotes(host, repo, sha, version));
   writeFileSync(join(out, RECIPE), caskText({ version, sha256, macos }));
   writeFileSync(join(out, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-  host.log(`Made ${image}, its SHA-256, ${NOTES} and ${RECIPE} in ${out}. Nothing was published.`);
+  host.log(`Made ${image}, its SHA-256, the update, ${NOTES} and ${RECIPE} in ${out}. Nothing was published.`);
   return manifest;
 }
 
@@ -406,27 +454,66 @@ export async function publishRelease(options: { readonly repo: string; readonly 
   if (releaseCommit(host, repo, manifest.commit).version !== version) {
     throw new Error(`the commit ${manifest.commit.slice(0, 12)} is not version ${version}`);
   }
+  const { publicKey } = appKey(repo, manifest.commit);
+  const problems = updateProblems(out, version, publicKey);
+  if (problems.length > 0) throw new Error(`the update in ${out} changed since prepare (run prepare again): ${problems.join("; ")}`);
   const { macos } = checkImage(host, image, version, true);
   const cask = caskText({ version, sha256, macos });
   if (readFileSync(recipe, "utf8") !== cask) throw new Error(`${recipe} changed since prepare: run prepare again`);
   const tag = `v${version}`;
   refuseTaken(host, repo, tag);
 
+  const assets = [image, hashFile, ...updateFiles(version).map((name) => join(out, name))];
   must(host, [
-    "gh", "release", "create", tag, image, hashFile,
+    "gh", "release", "create", tag, ...assets, "--draft",
     "--repo", RELEASE_REPOSITORY, "--target", manifest.commit, "--title", `operad ${version}`, "--notes-file", notes,
   ]);
-  const url = downloadUrl(version);
-  host.log(`Downloading ${url}`);
-  const got = sha256Of(await host.download(url));
-  if (got !== sha256) {
-    throw new Error(`${url} has SHA-256 ${got}, not ${sha256}: the release ${tag} is out and wrong, so remove it by hand and leave the tap as it is`);
+  checkDraft(host, tag, assets);
+  must(host, ["gh", "release", "edit", tag, "--draft=false", "--latest", "--repo", RELEASE_REPOSITORY]);
+  const latest = [UPDATE_MANIFEST, UPDATE_SIGNATURE].map((name) => [`${LATEST_URL}/${name}`, join(out, name)] as const);
+  const archive = archiveName(version);
+  for (const [url, file] of [[downloadUrl(version), image] as const, ...latest, [`${releaseUrl(version)}/${archive}`, join(out, archive)] as const]) {
+    host.log(`Downloading ${url}`);
+    const got = sha256Of(await host.download(url));
+    const wanted = sha256Of(readFileSync(file));
+    if (got !== wanted) {
+      throw new Error(`${url} has SHA-256 ${got}, not ${wanted}: the release ${tag} is out and wrong, so remove it by hand and leave the tap as it is`);
+    }
   }
-  host.log(`The release ${tag} is out and its download is the prepared file.`);
+  host.log(`The release ${tag} is out and its downloads are the prepared files.`);
   host.log(`Now put this in Casks/operad.rb of ${TAP_REPOSITORY}, with the commit message "operad ${version}":\n\n${cask}`);
 }
 
-const USAGE = `usage: bun scripts/release.ts prepare --sign <identity> (--notary-profile <name> | --skip-apple) [--commit <rev>] [--out <dir>]
+/**
+ * Refuses to go on unless the draft holds exactly these files, under their
+ * names, each as it was uploaded. A draft that fails stays a draft, so no app
+ * and no person is offered it.
+ */
+function checkDraft(host: ReleaseHost, tag: string, files: readonly string[]): void {
+  const stays = (why: string): Error => new Error(`${why}: the release ${tag} stays a draft, so remove it by hand with \`gh release delete ${tag} --repo ${RELEASE_REPOSITORY}\``);
+  const shown = JSON.parse(must(host, ["gh", "release", "view", tag, "--repo", RELEASE_REPOSITORY, "--json", "isDraft,assets"])) as {
+    isDraft?: unknown;
+    assets?: { name?: unknown }[];
+  };
+  if (shown.isDraft !== true) throw new Error(`the release ${tag} is not a draft, so it may be public before it was checked`);
+  const names = files.map((file) => basename(file)).sort();
+  const held = (shown.assets ?? []).map((asset) => String(asset.name)).sort();
+  if (held.join("\n") !== names.join("\n")) throw stays(`the draft holds ${held.join(", ") || "nothing"}, not ${names.join(", ")}`);
+  const folder = mkdtempSync(join(tmpdir(), "operad-release-draft-"));
+  try {
+    must(host, ["gh", "release", "download", tag, "--repo", RELEASE_REPOSITORY, "--dir", folder]);
+    for (const file of files) {
+      const copy = join(folder, basename(file));
+      if (!existsSync(copy) || sha256Of(readFileSync(copy)) !== sha256Of(readFileSync(file))) {
+        throw stays(`the draft's ${basename(file)} is not the prepared file`);
+      }
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+const USAGE = `usage: bun scripts/release.ts prepare --sign <identity> (--notary-profile <name> | --skip-apple) [--commit <rev>] [--out <dir>] [--key <updater .secret>]
        bun scripts/release.ts publish --out <dir>`;
 
 async function main(args: readonly string[]): Promise<number> {
@@ -442,8 +529,9 @@ async function main(args: readonly string[]): Promise<number> {
     console.error(USAGE);
     return 2;
   }
+  const key = resolve(optionOf(args, "--key") ?? join(homeOf(), DESKTOP_UPDATER_KEY));
   prepareRelease(
-    { repo: REPO_ROOT, out: resolve(out ?? join(REPO_ROOT, "dist", "release")), commit: optionOf(args, "--commit") ?? "HEAD", sign, profile },
+    { repo: REPO_ROOT, out: resolve(out ?? join(REPO_ROOT, "dist", "release")), commit: optionOf(args, "--commit") ?? "HEAD", sign, profile, key },
     realReleaseHost,
   );
   return 0;

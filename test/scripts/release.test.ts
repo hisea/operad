@@ -1,9 +1,10 @@
 // scripts/release.ts: where it decides to go on or to stop. git is real, on
 // repositories of the test's own; Apple's programs, hdiutil, gh and the build
 // are fakes, so nothing here reaches a network.
-import { afterAll, describe, expect, test } from "bun:test";
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { runCommand, type CommandResult } from "../../scripts/desktop-package.ts";
 import {
   checkImage,
@@ -11,12 +12,12 @@ import {
   prepareRelease,
   publishRelease,
   releaseNotes,
-  sha256Of,
   type Manifest,
   type PrepareReleaseOptions,
   type ReleaseHost,
 } from "../../scripts/release.ts";
 import { caskText, imageName } from "../../scripts/release-cask.ts";
+import { manifestSigned, sha256Of, updateProblems } from "../../scripts/release-feed.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -45,6 +46,7 @@ interface World {
   readonly repo: string;
   readonly origin: string;
   readonly out: string;
+  readonly key: string;
 }
 
 /** A checkout of two commits, both on its origin's main, with the tailscale library built. */
@@ -55,7 +57,7 @@ async function world(): Promise<World> {
   git(root, "init", "-q", "--bare", "-b", "main", origin);
   git(root, "init", "-q", "-b", "main", repo);
   mkdirSync(join(repo, "desktop/app"), { recursive: true });
-  writeFileSync(join(repo, "desktop/app/nsh.json"), JSON.stringify({ version: "0.7.0" }));
+  writeFileSync(join(repo, "desktop/app/nsh.json"), JSON.stringify({ id: "io.operad.desktop", version: "0.7.0", updater: { publicKey: PUBLIC_KEY } }));
   writeFileSync(join(repo, ".gitignore"), `${LIBRARY}\n`);
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "one");
@@ -64,7 +66,9 @@ async function world(): Promise<World> {
   git(repo, "push", "-q", "origin", "main");
   mkdirSync(dirname(join(repo, LIBRARY)), { recursive: true });
   writeFileSync(join(repo, LIBRARY), "library");
-  return { root, repo, origin, out: join(root, "out") };
+  // The fake nsh signs with its own key; the file only has to be there.
+  writeFileSync(join(root, "updater.secret"), "not a real key");
+  return { root, repo, origin, out: join(root, "out"), key: join(root, "updater.secret") };
 }
 
 interface Behaviour {
@@ -76,11 +80,89 @@ interface Behaviour {
   /** A program that fails when it is asked to check. */
   readonly failing?: string | undefined;
   readonly releaseExists?: boolean;
-  /** What the download gives instead of what was uploaded. */
+  /** What a public download gives instead of what was uploaded. */
   readonly downloads?: string | undefined;
+  /** `nsh update-manifest` signs with another key than the app's. */
+  readonly otherKey?: boolean;
+  /** The version the manifest says instead of the release's. */
+  readonly manifestVersion?: string | undefined;
+  /** An asset GitHub does not end up holding, and one it holds changed. */
+  readonly dropped?: string | undefined;
+  readonly altered?: string | undefined;
 }
 
 const PASSED = '<testcase name="a" />';
+
+/** A key pair of the test's own, and its public key as `nsh keygen` writes one. */
+function updaterKey(): { readonly publicKey: string; readonly sign: (manifest: Buffer) => string } {
+  const pair = generateKeyPairSync("ed25519");
+  const publicKey = Buffer.from(String(pair.publicKey.export({ format: "jwk" }).x), "base64url").toString("base64");
+  return { publicKey, sign: (manifest) => sign(null, Buffer.concat([Buffer.from("nsh-updater-manifest\0"), manifest]), pair.privateKey).toString("base64") };
+}
+
+const APP_KEY = updaterKey();
+const PUBLIC_KEY = APP_KEY.publicKey;
+
+/** What `nsh update-manifest` writes for the one archive it is given. */
+function writeUpdate(command: readonly string[], behaviour: Behaviour): void {
+  const value = (name: string): string => command[command.indexOf(name) + 1] ?? "";
+  const archive = command.at(-1) ?? "";
+  const bytes = readFileSync(archive);
+  const config = JSON.parse(readFileSync(join(value("--entry"), "nsh.json"), "utf8")) as { version: string };
+  const manifest = Buffer.from(
+    JSON.stringify({
+      version: behaviour.manifestVersion ?? config.version,
+      platforms: { "macos-aarch64": { url: `${value("--base-url")}/${basename(archive)}`, sha256: sha256Of(bytes), size: bytes.length } },
+    }),
+  );
+  writeFileSync(join(value("-o"), "latest.json"), manifest);
+  writeFileSync(join(value("-o"), "latest.json.sig"), (behaviour.otherKey === true ? updaterKey() : APP_KEY).sign(manifest));
+}
+
+/**
+ * GitHub for one release, on this machine: its assets are served where
+ * GitHub serves them, the public one also under `releases/latest`, and
+ * nothing of a draft is.
+ */
+function standInGitHub(behaviour: Behaviour) {
+  const assets = new Map<string, Uint8Array>();
+  const release = { tag: "", draft: true };
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      const { origin, pathname } = new URL(request.url);
+      const [, under = "", name = ""] = /^\/hisea\/operad\/releases\/(latest\/download|download\/[^/]+)\/(.+)$/.exec(pathname) ?? [];
+      if (release.draft) return new Response("", { status: 404 });
+      if (under === "latest/download") return Response.redirect(`${origin}/hisea/operad/releases/download/${release.tag}/${name}`, 302);
+      const bytes = under === `download/${release.tag}` ? assets.get(name) : undefined;
+      return bytes === undefined ? new Response("", { status: 404 }) : new Response(behaviour.downloads ?? bytes);
+    },
+  });
+  return {
+    assets,
+    release,
+    create(tag: string, files: readonly string[], draft: boolean): void {
+      release.tag = tag;
+      release.draft = draft;
+      for (const file of files) {
+        if (basename(file) === behaviour.dropped) continue;
+        assets.set(basename(file), basename(file) === behaviour.altered ? Buffer.from("something else") : readFileSync(file));
+      }
+    },
+    async download(url: string): Promise<Uint8Array> {
+      const answer = await fetch(url.replace("https://github.com", `http://127.0.0.1:${server.port}`));
+      if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
+      return await answer.bytes();
+    },
+    stop: () => server.stop(true),
+  };
+}
+
+const standIns: ReturnType<typeof standInGitHub>[] = [];
+afterEach(async () => {
+  for (const one of standIns.splice(0)) await one.stop();
+});
 
 /** A host whose outside programs are fakes; `calls` holds what was asked, one line each. */
 function fake(behaviour: Behaviour = {}): ReleaseHost & {
@@ -93,7 +175,8 @@ function fake(behaviour: Behaviour = {}): ReleaseHost & {
   const shown: { command: string; env: Readonly<Record<string, string | undefined>> }[] = [];
   const lines: string[] = [];
   let submissions = 0;
-  let uploaded: Uint8Array | undefined;
+  const github = standInGitHub(behaviour);
+  standIns.push(github);
   const appAt = (folder: string): void => {
     mkdirSync(join(folder, "Contents/MacOS"), { recursive: true });
     writeFileSync(join(folder, "Contents/MacOS/operad"), MACH_O);
@@ -116,8 +199,17 @@ function fake(behaviour: Behaviour = {}): ReleaseHost & {
     else if (program === "ditto") cpSync(first, second, { recursive: true });
     if (program === "plutil") return ok(second === "LSMinimumSystemVersion" ? "14.0\n" : `${VERSION}\n`);
     if (program === "vtool") return ok("      cmd LC_BUILD_VERSION\n    minos 13.0\n      sdk 26.0\n");
-    if (program === "gh" && second === "view") return behaviour.releaseExists === true ? ok() : no("release not found");
-    if (program === "gh" && second === "create") uploaded = readFileSync(command[4] ?? "");
+    if (program === "tar") writeFileSync(command[command.indexOf("-czf") + 1] ?? "", "the archive");
+    if (program === "nsh") writeUpdate(command, behaviour);
+    if (program === "gh" && second === "view") {
+      if (command.includes("--json")) return ok(JSON.stringify({ isDraft: github.release.draft, assets: [...github.assets.keys()].map((name) => ({ name })) }));
+      return behaviour.releaseExists === true ? ok() : no("release not found");
+    }
+    if (program === "gh" && second === "create") github.create(command[3] ?? "", command.slice(4, command.indexOf("--draft")), command.includes("--draft"));
+    if (program === "gh" && second === "download") {
+      for (const [name, bytes] of github.assets) writeFileSync(join(command[command.indexOf("--dir") + 1] ?? "", name), bytes);
+    }
+    if (program === "gh" && second === "edit" && command.includes("--draft=false")) github.release.draft = false;
     return ok();
   };
   return {
@@ -138,14 +230,14 @@ function fake(behaviour: Behaviour = {}): ReleaseHost & {
     },
     download: async (url) => {
       calls.push(`download ${url}`);
-      return behaviour.downloads === undefined ? (uploaded ?? new Uint8Array()) : Buffer.from(behaviour.downloads);
+      return await github.download(url);
     },
     log: (line) => lines.push(line),
   };
 }
 
 function options(at: World, more: Partial<PrepareReleaseOptions> = {}): PrepareReleaseOptions {
-  return { repo: at.repo, out: at.out, commit: "HEAD", sign: "Developer ID Application: A (T)", profile: "operad-notary", ...more };
+  return { repo: at.repo, out: at.out, key: at.key, commit: "HEAD", sign: "Developer ID Application: A (T)", profile: "operad-notary", ...more };
 }
 
 const made = (at: World): boolean => existsSync(join(at.out, "release.json"));
@@ -180,6 +272,8 @@ describe("prepare", () => {
       "hdiutil attach",
       "spctl -a -t exec",
       "spctl -a -t open --context context:primary-signature",
+      "tar --no-mac-metadata",
+      "nsh update-manifest",
     ];
     expect(steps.map(order)).toEqual(steps.map(order).toSorted((a, b) => a - b));
     expect(steps.map(order)).not.toContain(-1);
@@ -190,6 +284,25 @@ describe("prepare", () => {
     expect(submitted.map((call) => call.includes("--keychain-profile operad-notary --wait"))).toEqual([true, true]);
     expect(host.calls.filter((call) => call.startsWith("xcrun stapler staple"))).toHaveLength(2);
     expect(host.calls.filter((call) => call.startsWith("gh "))).toEqual([]);
+    // The update: the finished app's archive and a manifest that names it under this release's tag, signed with the key file.
+    expect(host.calls.find((call) => call.startsWith("nsh update-manifest"))).toContain(`--key ${at.key} --base-url https://github.com/hisea/operad/releases/download/v${VERSION}`);
+    expect(updateProblems(at.out, VERSION, PUBLIC_KEY)).toEqual([]);
+  });
+
+  test.each([
+    ["is signed with another key than the app's", { otherKey: true }, "is not a signature of latest.json"],
+    ["says an older version", { manifestVersion: "0.7.1" }, "is of version 0.7.1, not 0.7.2"],
+  ] as const)("stops when the update %s", async (_what, behaviour, says) => {
+    const at = await world();
+    expect(() => prepareRelease(options(at), fake(behaviour))).toThrow(says);
+    expect(made(at)).toBe(false);
+  });
+
+  test("needs the updater key file, before anything is built", async () => {
+    const at = await world();
+    const host = fake();
+    expect(() => prepareRelease(options(at, { key: join(at.root, "none.secret") }), host)).toThrow("there is no updater key");
+    expect(host.calls).toEqual([]);
   });
 
   test.each([
@@ -287,17 +400,40 @@ async function prepared(): Promise<{ readonly at: World; readonly manifest: Mani
 const uploads = (calls: readonly string[]): string[] => calls.filter((call) => call.startsWith("gh release create"));
 
 describe("publish", () => {
-  test("releases the prepared commit, downloads the file back and only then says the tap's change", async () => {
+  test("uploads a draft, checks it, makes it public, downloads the files back and only then says the tap's change", async () => {
     const { at, manifest } = await prepared();
     const host = fake();
     await publishRelease({ repo: at.repo, out: at.out }, host);
     const image = join(at.out, imageName(VERSION));
+    const files = ["latest.json", "latest.json.sig", "operad-0.7.2-macos-aarch64.tar.gz"].map((name) => join(at.out, name)).join(" ");
     expect(uploads(host.calls)).toEqual([
-      `gh release create v0.7.2 ${image} ${image}.sha256 --repo hisea/operad --target ${manifest.commit} --title operad 0.7.2 --notes-file ${join(at.out, "release-notes.md")}`,
+      `gh release create v0.7.2 ${image} ${image}.sha256 ${files} --draft --repo hisea/operad --target ${manifest.commit} --title operad 0.7.2 --notes-file ${join(at.out, "release-notes.md")}`,
     ]);
-    expect(host.calls.at(-1)).toBe("download https://github.com/hisea/operad/releases/download/v0.7.2/operad-0.7.2-arm64.dmg");
+    const order = ["gh release create", "--json isDraft,assets", "gh release download", "gh release edit v0.7.2 --draft=false --latest", "download https://"];
+    const places = order.map((step) => host.calls.findIndex((call) => call.includes(step)));
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    expect(places).not.toContain(-1);
+    // The stand-in answers these as GitHub does: the update from where the apps look.
+    expect(host.calls.filter((call) => call.startsWith("download "))).toEqual([
+      "download https://github.com/hisea/operad/releases/download/v0.7.2/operad-0.7.2-arm64.dmg",
+      "download https://github.com/hisea/operad/releases/latest/download/latest.json",
+      "download https://github.com/hisea/operad/releases/latest/download/latest.json.sig",
+      "download https://github.com/hisea/operad/releases/download/v0.7.2/operad-0.7.2-macos-aarch64.tar.gz",
+    ]);
     expect(host.lines.at(-1)).toContain("Casks/operad.rb of hisea/homebrew-tap");
     expect(host.lines.at(-1)).toContain(readFileSync(join(at.out, "operad.rb"), "utf8"));
+  });
+
+  test.each([
+    ["lacks the signature", { dropped: "latest.json.sig" }, "the draft holds"],
+    ["lacks the archive", { dropped: "operad-0.7.2-macos-aarch64.tar.gz" }, "the draft holds"],
+    ["holds another manifest", { altered: "latest.json" }, "latest.json is not the prepared file"],
+  ] as const)("a draft that %s is not made public", async (_what, behaviour, says) => {
+    const { at } = await prepared();
+    const host = fake(behaviour);
+    await expect(publishRelease({ repo: at.repo, out: at.out }, host)).rejects.toThrow(says);
+    expect(host.calls.filter((call) => call.startsWith("gh release edit"))).toEqual([]);
+    expect(host.lines.filter((line) => line.includes("Casks/operad.rb"))).toEqual([]);
   });
 
   test("a download with another hash fails and says no change for the tap", async () => {
@@ -317,6 +453,9 @@ describe("publish", () => {
   const refusals: readonly Refusal[] = [
     { name: "the image changed", says: "changed since prepare", change: (at) => appendFileSync(join(at.out, imageName(VERSION)), "!") },
     { name: "the hash file changed", says: "changed since prepare", change: (at) => appendFileSync(join(at.out, `${imageName(VERSION)}.sha256`), "!") },
+    { name: "the manifest changed", says: "is not a signature of latest.json", change: (at) => appendFileSync(join(at.out, "latest.json"), " ") },
+    { name: "the archive changed", says: "is not the archive latest.json names", change: (at) => appendFileSync(join(at.out, "operad-0.7.2-macos-aarch64.tar.gz"), "!") },
+    { name: "the signature is gone", says: "there is no latest.json.sig", change: (at) => rmSync(join(at.out, "latest.json.sig")) },
     { name: "the recipe changed", says: "operad.rb changed since prepare", change: (at) => appendFileSync(join(at.out, "operad.rb"), "# more\n") },
     { name: "the commit left origin's main", says: "not on origin's main", change: (at) => void git(at.origin, "update-ref", "refs/heads/main", "refs/heads/main~1") },
     { name: "the tag exists here", says: "the tag v0.7.2 exists", change: (at) => void git(at.repo, "tag", "v0.7.2") },
@@ -363,4 +502,14 @@ test("the notes of a later release list what changed for people since the last t
   const notes = releaseNotes(fake(), at.repo, git(at.repo, "rev-parse", "HEAD"), "0.7.5");
   expect(notes).toContain("Changed since 0.7.2:\n\n- Show the queue in the inbox\n\n");
   expect(notes).toContain("brew install --cask hisea/tap/operad");
+});
+
+
+test("a manifest nsh itself signed is taken with its key, and not with another or once it changed", () => {
+  // Made with `nsh keygen` and `nsh update-manifest` of nsh 0.10.1; the secret key was not kept.
+  const read = (name: string): Buffer => readFileSync(join(import.meta.dir, "fixtures/update-feed", name));
+  const [manifest, signature, publicKey] = [read("latest.json"), read("latest.json.sig").toString("utf8"), read("key.pub").toString("utf8")];
+  expect(manifestSigned(publicKey, manifest, signature)).toBe(true);
+  expect(manifestSigned(PUBLIC_KEY, manifest, signature)).toBe(false);
+  expect(manifestSigned(publicKey, Buffer.concat([manifest, Buffer.from(" ")]), signature)).toBe(false);
 });

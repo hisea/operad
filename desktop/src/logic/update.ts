@@ -1,14 +1,17 @@
 /**
- * The app's own updates, from the server it is connected to (ADR 0001 D6, no
- * cloud service): the server serves a signed manifest at
+ * The app's own updates. A release build looks at the GitHub releases of
+ * operad: its address is in the app (`scripts/desktop-package.ts --release`),
+ * so no call names one. Any other build asks the server it is connected to
+ * (ADR 0001 D6): the server serves a signed manifest at
  * `/updates/desktop/latest.json`, on 127.0.0.1 and on its tailnet name alike.
- * The app checks at its start, when it connects to a server, and every
- * `UPDATE_CHECK_MS`. A new build of its code (a signed package) is preferred;
- * a new whole app (its native part changed) is taken when there is no package
- * for it. What is found is downloaded at once, and nsh checks its signature
- * against the key the app was built with before it is kept. Then the sidebar
- * and the menu bar offer "Restart to update"; the app never restarts or quits
- * by itself.
+ *
+ * The app checks at its start and every `UPDATE_CHECK_MS`, and one that asks a
+ * server also when it connects to one. A new build of its code (a signed
+ * package, which only a server publishes) is preferred; a new whole app (its
+ * native part changed) is taken when there is no package for it. What is found
+ * is downloaded at once, and nsh checks its signature against the key the app
+ * was built with before it is kept. Then the sidebar and the menu bar offer
+ * "Restart to update"; the app never restarts or quits by itself.
  *
  * What is downloaded is also there at the next start after a quit: a package by
  * itself (nsh runs it from the next start), a whole app because `installOnQuit`
@@ -38,8 +41,11 @@ export interface UpdaterPort {
   checkForPackage(url: string): Promise<{ readonly version: string; readonly build: number } | null>;
   downloadPackage(): Promise<void>;
   restartToPackage(): Promise<void>;
-  /** A newer whole app at `url`, or null; `canInstall` false where the app cannot replace itself. */
-  checkForUpdate(url: string): Promise<{ readonly version: string; readonly canInstall: boolean } | null>;
+  /**
+   * A newer whole app at `url`, or at the address built into the app when `url`
+   * is undefined, or null; `canInstall` false where the app cannot replace itself.
+   */
+  checkForUpdate(url: string | undefined): Promise<{ readonly version: string; readonly canInstall: boolean } | null>;
   downloadUpdate(): Promise<void>;
   /** Puts the downloaded app in place when this one quits, without restarting; a second call replaces what waits. */
   installOnQuit(): Promise<void>;
@@ -69,10 +75,17 @@ export function updateFeedUrl(serverUrl: string): string | undefined {
   return new URL(UPDATE_FEED_PATH, base.origin).toString();
 }
 
+/**
+ * Where updates come from: the server in use (its address, undefined while
+ * there is none), or the address built into a release. `release` runs before
+ * each look and makes sure nothing of an earlier one can be sent with it
+ * (`../../app/updates.ts`); when it fails, nothing is asked.
+ */
+export type UpdateFrom = { readonly server: () => string | undefined } | { readonly release: () => Promise<void> };
+
 export interface UpdateCheckerOptions {
   readonly updater: UpdaterPort;
-  /** The address of the server in use, undefined while there is none. */
-  readonly server: () => string | undefined;
+  readonly from: UpdateFrom;
   readonly clock: UpdateClock;
   /** An update, or a newer one than before, was downloaded and checked: offer the restart. */
   readonly ready: (update: ReadyUpdate) => void;
@@ -125,9 +138,9 @@ export class UpdateChecker {
     return this.found;
   }
 
-  /** The app connected to a server (another one, or the same again): check it now. */
+  /** The app connected to a server (another one, or the same again): check it now, if it is what the app asks. */
   connected(): Promise<void> {
-    return this.check();
+    return "release" in this.options.from ? Promise.resolve() : this.check();
   }
 
   /** Resolves when the check that runs, if any, has ended; it starts none. */
@@ -160,31 +173,41 @@ export class UpdateChecker {
   }
 
   private async checkOnce(): Promise<void> {
-    const server = this.options.server();
-    const url = server === undefined ? undefined : updateFeedUrl(server);
-    if (url === undefined) return;
-    const { updater } = this.options;
+    const { updater, from } = this.options;
     try {
-      const code = await updater.checkForPackage(url).catch(nothingPublished);
-      if (code !== null) {
-        if (this.packageBuild !== undefined && code.build <= this.packageBuild) return;
-        await updater.downloadPackage();
-        this.packageBuild = code.build;
-        this.offer({ kind: "package", version: code.version, build: code.build });
+      if ("release" in from) {
+        await from.release();
+        // A release publishes whole apps only. A 404 is logged too: the line says why nothing is offered.
+        await this.takeApp(await updater.checkForUpdate(undefined));
         return;
       }
-      const app = await updater.checkForUpdate(url).catch(nothingPublished);
-      if (app === null || !app.canInstall) return;
-      if (this.appVersion !== undefined && !newerVersion(app.version, this.appVersion)) return;
-      await updater.downloadUpdate();
-      await updater.installOnQuit();
-      this.appVersion = app.version;
-      this.offer({ kind: "app", version: app.version });
+      const server = from.server();
+      const url = server === undefined ? undefined : updateFeedUrl(server);
+      if (url === undefined) return;
+      const code = await updater.checkForPackage(url).catch(nothingPublished);
+      if (code === null) {
+        await this.takeApp(await updater.checkForUpdate(url).catch(nothingPublished));
+        return;
+      }
+      if (this.packageBuild !== undefined && code.build <= this.packageBuild) return;
+      await updater.downloadPackage();
+      this.packageBuild = code.build;
+      this.offer({ kind: "package", version: code.version, build: code.build });
     } catch (error) {
-      // A server without updates, a manifest that does not verify, a failed download: the next check tries again,
-      // and what waited before still does.
+      // No network, a server without updates, a manifest that does not verify, a failed download: the next
+      // check tries again, and what waited before still does.
       this.options.log?.(`update: ${messageOf(error)}`);
     }
+  }
+
+  /** Downloads a whole app newer than the one already taken, and offers it. */
+  private async takeApp(app: { readonly version: string; readonly canInstall: boolean } | null): Promise<void> {
+    if (app === null || !app.canInstall) return;
+    if (this.appVersion !== undefined && !newerVersion(app.version, this.appVersion)) return;
+    await this.options.updater.downloadUpdate();
+    await this.options.updater.installOnQuit();
+    this.appVersion = app.version;
+    this.offer({ kind: "app", version: app.version });
   }
 
   private offer(update: ReadyUpdate): void {

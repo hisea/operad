@@ -73,6 +73,8 @@ function launchd(state: { loaded: boolean; lingers?: number; refuses?: boolean }
         return Promise.resolve({ code: state.loaded ? 0 : 113, out: "" });
       }
       if (verb === "bootout") leaving = true;
+      // launchd loads nothing over a service that has not gone yet.
+      if (verb === "bootstrap" && state.loaded) return Promise.resolve({ code: 37, out: "Operation already in progress" });
       if (verb === "bootstrap" && state.refuses === true) return Promise.resolve({ code: 5, out: "Input/output error" });
       if (verb === "bootstrap") state.loaded = true;
       return Promise.resolve({ code: 0, out: "" });
@@ -230,6 +232,15 @@ describe("preparing the server", () => {
     expect(readFileSync(at.plist, "utf8")).toBe(before.replaceAll("/1.0.0/", "/1.0.1/"));
     expect(installedService(at.plist, join(prepared.script, "../../.."))).toEqual({ kind: "app", version: "1.0.1", whole: true });
     expect(readdirSync(at.into).sort()).toEqual(["1.0.0", "1.0.1"]);
+  });
+
+  test("a server that takes as long to stop as launchd lets it is waited for before the new one is loaded", async () => {
+    const at = await serving("1.0.1", "1.0.0");
+    // 20 seconds of looks 100 ms apart: with tasks running, ending their commands and agents takes a while.
+    const host = launchd({ loaded: true, lingers: 200 });
+    expect(await prepareServer(options(at, host))).toMatchObject({ service: "app", restarted: true });
+    expect(host.commands.at(-1)).toBe("bootstrap");
+    expect(host.waits).toHaveLength(200);
   });
 
   test("a service that is not loaded is rewritten and not started", async () => {

@@ -172,15 +172,22 @@ describe("what a release build is given", () => {
     });
   });
 
-  test("the app staged for it stores no PATH, though one was given", () => {
+  /** A repository of one commit whose app has the updater a build for a server has. */
+  function fixtureRepo(): string {
     const repo = tempRootSync();
-    writeAt(repo, "desktop/app/nsh.json", JSON.stringify({ name: "fixture", version: "1.0.0", updater: { publicKey: "k" } }));
+    const updater = { source: "runtime", allowHttp: true, publicKey: "k", packages: { roots: ["k"], source: "runtime", allowHttp: true } };
+    writeAt(repo, "desktop/app/nsh.json", JSON.stringify({ name: "fixture", version: "1.0.0", updater }));
     const git = (...args: string[]): void => {
       execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
     };
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "one");
+    return repo;
+  }
+
+  test("the app staged for it stores no PATH, though one was given", () => {
+    const repo = fixtureRepo();
     const stored = (release: Parameters<typeof stageApp>[0]["release"]): string => {
       const { staged } = stageApp({ repo, commit: "HEAD", out: tempRootSync(), launchPath: "/opt/given/bin", release });
       return readFileSync(join(staged, "launchpath.ts"), "utf8");
@@ -188,6 +195,22 @@ describe("what a release build is given", () => {
     expect(stored({})).toContain("LAUNCH_PATH: string | undefined = undefined;");
     // Any other build stores the one given.
     expect(stored(undefined)).toContain('LAUNCH_PATH: string | undefined = "/opt/given/bin";');
+  });
+
+  test("a release looks at the GitHub releases and nowhere else; another build asks the server it is given", () => {
+    const repo = fixtureRepo();
+    const staged = (release: Parameters<typeof stageApp>[0]["release"]) => {
+      const { config, staged } = stageApp({ repo, commit: "HEAD", out: tempRootSync(), launchPath: "/opt/given/bin", release });
+      return { updater: config["updater"], module: readFileSync(join(staged, "releasebuild.ts"), "utf8") };
+    };
+    const release = staged({});
+    // No `source`, so the app's code can name no other address; no `allowHttp`; no `packages`.
+    expect(release.updater).toEqual({ url: "https://github.com/hisea/operad/releases/latest/download/latest.json", publicKey: "k" });
+    expect(release.module).toContain("RELEASE_BUILD: boolean = true;");
+    const own = staged(undefined);
+    expect(own.updater).toMatchObject({ source: "runtime", allowHttp: true, packages: { source: "runtime" } });
+    expect(own.updater).not.toHaveProperty("url");
+    expect(own.module).toContain("RELEASE_BUILD: boolean = false;");
   });
 });
 

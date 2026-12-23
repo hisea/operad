@@ -22,6 +22,8 @@ test.each([
   '  desc "Bots and coding agents, from your desktop and your phone"',
   '  homepage "https://operad.io/"',
   "    strategy :github_latest",
+  // The app updates itself, so `brew upgrade` leaves it alone.
+  "  auto_updates true",
   "  depends_on arch: :arm64",
   "  depends_on macos: :sonoma",
   '  app "operad.app"',

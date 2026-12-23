@@ -18,7 +18,7 @@ It needs macOS 14 or newer. Download the disk image from the [latest release](ht
 
 The app copies its server to `~/Library/Application Support/io.operad.desktop/server/` and the server runs from there, so the app can be moved or replaced while the server runs. A newer app copies its newer server and restarts it. A server that was installed from source is never changed by the app.
 
-`brew upgrade` keeps the service; the app gives it the newer server at its next start. `brew uninstall` removes the app and the service it installed, and leaves `~/.operad`.
+The app [updates itself](updates.md), and `brew upgrade` leaves it alone. `brew uninstall` removes the app and the service it installed, and leaves `~/.operad`.
 
 For `operad` in a terminal without brew, link the program the app holds into a folder the shell looks in:
 

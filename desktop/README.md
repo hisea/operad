@@ -62,9 +62,9 @@ asked).
   https. Below 900 points the window is narrow: icons only in the sidebar,
   the list alone, and a back button from the sheet.
 - **Updates** (`src/logic/update.ts`, `app/updates.ts`). A packaged app looks
-  for its update at `/updates/desktop/latest.json` of the server it uses; when
-  one is downloaded and checked, it offers "Restart to update". A run from
-  source finds none.
+  for its update at `/updates/desktop/latest.json` of the server it uses, a
+  release build at the GitHub releases of hisea/operad; when one is downloaded
+  and checked, it offers "Restart to update". A run from source finds none.
 - **Themes** (`src/logic/theme.ts`). A theme is a file in the W3C Design
   Tokens format (`$value`, `$type`, `$description`, aliases such as
   `{color.now}`) checked by `theme.schema.json`: the colors (with the
