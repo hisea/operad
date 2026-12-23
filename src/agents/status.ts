@@ -228,9 +228,14 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
     });
   };
 
-  const piInstallOf = (): PiInstall | undefined => {
+  // Set while the pi on PATH does not run and the one that comes with operad answers for it.
+  let ownPi = false;
+  // With no PATH to search, pi's lookup gives the one that comes with operad.
+  const piPath = (): string => (ownPi ? "" : searchPath);
+
+  const piInstallOf = (path: string): PiInstall | undefined => {
     try {
-      return findPi(DEFAULT_PI_COMMAND, { path: searchPath, home, platform, cwd });
+      return findPi(DEFAULT_PI_COMMAND, { path, home, platform, cwd });
     } catch {
       return undefined;
     }
@@ -247,7 +252,7 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
   };
 
   const piWords = (): readonly string[] | undefined => {
-    const install = piInstallOf();
+    const install = piInstallOf(searchPath);
     if (install !== undefined) {
       if (isCommandPath(install.command, platform)) return [install.command, ...install.args];
       const words = locatedWords(install.command);
@@ -266,7 +271,7 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
     if (setup === undefined) return undefined;
     if (agent !== "pi") return setup.loginCommand;
     return signInCommandFor(providerOf(agent), DEFAULT_PI_COMMAND, {
-      path: searchPath,
+      path: piPath(),
       ...(home === undefined ? {} : { home }),
       platform,
       cwd,
@@ -278,7 +283,7 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
     if (setup?.checkName === undefined) return undefined;
     if (agent !== "pi") return `${AGENT_PROGRAMS[agent] ?? agent} ${setup.checkName}`;
     const base = signInCommandFor(undefined, DEFAULT_PI_COMMAND, {
-      path: searchPath,
+      path: piPath(),
       ...(home === undefined ? {} : { home }),
       platform,
       cwd,
@@ -335,10 +340,13 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
         } else {
           const words = piWords();
           const provider = providerOf(agent);
-          const outcome =
-            words === undefined
-              ? undefined
-              : await runStatus([...words, "auth", "check", "--provider", provider], timeoutMs, clock, cwd, abort.signal, options.env);
+          const check = async (program: readonly string[]): Promise<RunOutcome | undefined> =>
+            await runStatus([...program, "auth", "check", "--provider", provider], timeoutMs, clock, cwd, abort.signal, options.env);
+          let outcome = words === undefined ? undefined : await check(words);
+          // 126 and 127: its program did not run, such as one whose node is not there.
+          const own = outcome?.code === 126 || outcome?.code === 127 ? piInstallOf("") : undefined;
+          if (own !== undefined) outcome = await check([own.command, ...own.args]);
+          ownPi = own !== undefined;
           entry.loginState = outcome === undefined ? "unknown" : exitState(outcome.code, 0, [1, 2]);
         }
       } else {

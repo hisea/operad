@@ -194,11 +194,11 @@ test("no agent is logged in and git is missing: New bot cannot be pressed and sa
   expect(w.started).toEqual([]);
 });
 
-test("an agent whose state cannot be told has no state word and counts as usable", async () => {
+test("an agent whose state cannot be told has no state word, has Log in and counts as usable", async () => {
   const app = await shown(world([agent("claude", "unknown")]));
   expect(app.enabled("id:setup-new-bot")).toBe(true);
   expect(app.shows("id:agent:claude:state")).toBe(false);
-  expect(app.shows("id:agent:claude:log-in")).toBe(false);
+  expect(app.shows("id:agent:claude:log-in")).toBe(true);
 });
 
 test("radian is not asked for on the page, not counted, and stands in Settings when the server lists it", async () => {

@@ -287,6 +287,31 @@ describe("the agents' status", () => {
     }
   });
 
+  test.each([126, 127])("when the check of the pi on PATH ends %i, operad's own pi answers and is the one to log in with", async (code) => {
+    const root = await tempRoot();
+    const clock = manualClock();
+    const pkg = join(root, "home", "plugins", "node_modules", "@earendil-works", "pi-coding-agent");
+    mkdirSync(join(pkg, "dist"), { recursive: true });
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.10.0", exports: { ".": "./dist/index.js" }, bin: { pi: "dist/cli.js" } }),
+    );
+    writeFileSync(join(pkg, "dist", "index.js"), "");
+    // Its own pi says it needs a login.
+    writeFileSync(join(pkg, "dist", "cli.js"), "process.exit(process.argv[2] === \"auth\" ? 1 : 0);\n");
+    const { service, bin } = await serviceAt(root, { clock });
+    writeProgram(bin, "pi", `#!/bin/sh\nexit ${code}\n`);
+    try {
+      const status = await settled(service, "pi", "needs-login");
+      expect(status.state).toBe("needs-login");
+      expect(status.loginCommand).toContain(join(pkg, "dist", "cli.js"));
+      expect(status.loginCommand).toEndWith(" auth login opencode-go");
+      expect(status.loginCheck).toContain(join(pkg, "dist", "cli.js"));
+    } finally {
+      service.close();
+    }
+  });
+
   test("a program installed in a usual folder after the server started is found with a short PATH", async () => {
     const root = await tempRoot();
     const clock = manualClock();

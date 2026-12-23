@@ -16,8 +16,10 @@
  */
 
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { isatty } from "node:tty";
+import { agentSearchPath } from "../agents/index.ts";
 import {
   CLIENT_TOKEN_OBJECT_TYPE,
   createClientToken,
@@ -99,6 +101,8 @@ export interface MainOptions {
   readonly listen?: McpListenerStarter | undefined;
   /** The time a join code is made at; tests give their own. */
   readonly now?: (() => number) | undefined;
+  /** Replaces the usual folders added to the PATH of `serve`; a test keeps clear of the machine's. */
+  readonly folders?: readonly string[] | undefined;
 }
 
 class UsageError extends Error {
@@ -619,6 +623,9 @@ export async function main(
     }
     switch (sub === undefined || sub.startsWith("--") ? "run" : sub) {
       case "run":
+        // Everything that runs an agent looks on this process's PATH, and a service's PATH was written
+        // once: the usual folders are added, also those that a later install makes.
+        process.env.PATH = agentSearchPath(env.PATH ?? process.env.PATH ?? "", homedir(), process.platform, options.folders);
         await serveForeground(settings, options);
         return 0;
       case "stop":
