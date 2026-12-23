@@ -136,7 +136,10 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
       let skipped = 0;
       let exitCode = 0;
       const collect = (result: { readonly exitCode: number; readonly counts: JunitCounts }): void => {
-        if (result.exitCode !== 0 && exitCode === 0) exitCode = result.exitCode;
+        // `bun test -t` exits 1 when nothing matches; only a run that found tests decides the exit code.
+        if (result.counts.passed > 0 || result.counts.failed > 0) {
+          if (result.exitCode !== 0 && exitCode === 0) exitCode = result.exitCode;
+        }
         passed += result.counts.passed;
         failed += result.counts.failed;
         skipped += result.counts.skipped;

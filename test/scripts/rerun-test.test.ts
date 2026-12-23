@@ -67,6 +67,11 @@ describe("scripts/rerun-test.ts", () => {
       ["^broken case$", 1],
     ] as const) {
       const root = await tempRoot();
+      // As in the repository, the root's test discovery sees only test/.
+      writeFileSync(join(root, "bunfig.toml"), "[test]\nroot = \"test\"\n");
+      const rootTest = join(root, "test", "other.test.ts");
+      mkdirSync(dirname(rootTest), { recursive: true });
+      writeFileSync(rootTest, 'import { test } from "bun:test";\ntest("other case", () => {});\n');
       const file = join(root, "desktop", "test", "logic", "fake.test.ts");
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, FAKE);
@@ -78,12 +83,13 @@ describe("scripts/rerun-test.ts", () => {
         stdout: "pipe",
         stderr: "pipe",
       });
-      const [, , code] = await Promise.all([
+      const [out, , code] = await Promise.all([
         new Response(child.stdout).text(),
         new Response(child.stderr).text(),
         child.exited,
       ]);
       expect({ pattern, code }).toEqual({ pattern, code: expected });
+      if (expected === 0) expect(out).not.toContain("desktop/test/logic/fake.test.ts");
     }
   });
 
