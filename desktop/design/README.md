@@ -425,5 +425,26 @@ design session:
   page. The board draws the tooltip's ground as the menu's; the app follows
   nsh there. Words, approved in English by the owner on 2026-12-23: "Open in
   editor", "Editor", "A task's folder opens in this app." and "Other app…".
-  In Chinese 在编辑器中打开 is approved; 编辑器, 任务的文件夹会在这个应用中打开。
-  and 其他应用… are proposed and not yet approved.
+  In Chinese: 在编辑器中打开, 编辑器, 任务的文件夹会在这个应用中打开。 and
+  其他应用… (the last three approved by the owner later on 2026-12-23).
+
+Updated 2026-12-23: **the list of commands** (the owner's wish, approved as
+drawn). `Commands`, `CommandsFilter`, `CommandsWiki` and `CommandsNone`, light
+and dark. Control+Shift+P and Shift+Command+P open it over any page; the hint
+in the field reads ⇧⌘P. It is the panel of `WikiFind` with no title: one
+field, rows of 36 below, arrows, Return and Esc.
+
+- Just opened it lists Search the wiki, Find a note (with ⌘P), then Inbox,
+  Tasks, Terminal, Wiki and Settings, then New bot.
+- Typing filters the commands and also finds, by name, a project's chat, a
+  bot's main chat and its topics, and tasks by title or id. The groups are
+  parted by a line and have no heading. A topic's row says its bot beside the
+  title; a bot's main chat is the bot's name with "Main" beside it (not drawn);
+  a task's row has the state icon of Tasks, the project and the id, open tasks
+  before ended ones. After a few rows of a kind comes the chevron and "+N" row
+  of the bot's column.
+- Search the wiki turns the same field into the search of the notes' text;
+  Return opens the note, and Backspace in the empty field goes back to the
+  commands.
+- Nothing in it changes or ends something. It brings no new word; the
+  dialog's accessible name is "operad".
