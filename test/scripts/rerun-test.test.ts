@@ -61,6 +61,25 @@ describe("scripts/rerun-test.ts", () => {
     expect(result.code).toBe(1);
   });
 
+  test("a desktop logic test is found and rerun in desktop", async () => {
+    for (const [pattern, expected] of [
+      ["^steady case$", 0],
+      ["^broken case$", 1],
+    ] as const) {
+      const root = await tempRoot();
+      const file = join(root, "desktop", "test", "logic", "fake.test.ts");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, FAKE);
+      const code = await rerunTest(pattern, {
+        cwd: root,
+        env: { ...process.env },
+        writeError: () => undefined,
+        log: () => undefined,
+      });
+      expect({ pattern, code }).toEqual({ pattern, code: expected });
+    }
+  });
+
   test("a pattern that matches no test fails", async () => {
     const result = await rerun(FAKE, "^no such case$");
     expect(result.code).toBe(1);
