@@ -28,7 +28,8 @@ export interface AgentRow {
 }
 
 function rowOf(agent: AgentSetting, state: AgentState, place: ServerPlace): AgentRow {
-  const login = state === "needs-login" ? agent.loginCommand : undefined;
+  // A state that cannot be told gets the login too: it is all the person can do from the row.
+  const login = state === "needs-login" || state === "unknown" ? agent.loginCommand : undefined;
   const run = state === "not-installed" ? agent.installCommand : place === "elsewhere" ? login : undefined;
   return {
     agent: agent.name,

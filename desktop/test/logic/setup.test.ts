@@ -35,7 +35,8 @@ describe("which state gives which row", () => {
     ["not installed: the install command, never a button", "not-installed", "this-computer", { run: "install codex" }],
     ["not installed elsewhere: the same", "not-installed", "elsewhere", { run: "install codex" }],
     ["checking: nothing to do", "checking", "this-computer", {}],
-    ["cannot be told: nothing to do", "unknown", "this-computer", {}],
+    ["cannot be told here: Log in too", "unknown", "this-computer", { logIn: "codex login" }],
+    ["cannot be told elsewhere: the command is copied", "unknown", "elsewhere", { run: "codex login" }],
   ];
   for (const [name, state, place, extra] of cases) {
     test(name, () => {
