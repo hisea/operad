@@ -6,7 +6,7 @@ import { computed, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Popover } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { BotPage, OperadClient, Owner, Topic } from "../src/api/operad-api";
-import { botList, type BotList, type ChatRow } from "../src/logic/botpage";
+import { botList, cannotGiveBotPage, type BotList, type ChatRow } from "../src/logic/botpage";
 import { touchesTasks, type Change } from "../src/logic/changes";
 import type { FollowState } from "../src/logic/chatstate";
 import { WORDS } from "../src/logic/words";
@@ -15,7 +15,7 @@ import { ChatPage } from "./chat";
 import { FILL, popupMotion } from "./motion";
 import { isNarrow, load, ListColumn, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
-import { newTopic, TopicMenu, topicItems, TopicPage, TopicsPage } from "./topics";
+import { newTopic, TopicMenu, topicItems, TopicPage, TopicsPage, type TopicMenuItem } from "./topics";
 import { FRAME, IconButton, LoadFailed, Problem, Toolbar, Weak, Icon } from "./ui";
 
 /** What stands after the bot's name in a toolbar: a title, or an element of its own (a task's id, a field). */
@@ -63,12 +63,26 @@ function selectedOf(route: Route, botChat: string): string {
 export function BotShell(props: BotShellProps) {
   const relevant = (change: Change): boolean =>
     touchesTasks(change, { bot: props.bot }) || change.events.some((event) => (event.type === "topics" && event.bot === props.bot) || event.type === "question");
-  const page = load<BotPage>(() => props.client.readBotPage(props.bot), { relevant });
+  const page = load<BotPage | null>(
+    () =>
+      props.client.readBotPage(props.bot).then(
+        (value) => value,
+        (error: unknown) => {
+          if (cannotGiveBotPage(error)) return null;
+          throw error;
+        },
+      ),
+    { relevant },
+  );
   const expanded = signal(false);
   const problem = signal<string | undefined>(undefined);
+  const missing = (): boolean => {
+    const now = page.loaded();
+    return now.state === "loaded" && now.value === null;
+  };
   const list = computed((): BotList | undefined => {
     const now = page.loaded();
-    return now.state === "loaded" ? botList(now.value, { now: Date.now(), expanded: expanded() }) : undefined;
+    return now.state === "loaded" && now.value !== null ? botList(now.value, { now: Date.now(), expanded: expanded() }) : undefined;
   });
   const selected = (): string => selectedOf(props.route(), props.botChat());
   const main = (): Extract<Route, { readonly page: "bot" }> => ({ page: "bot", bot: props.bot, name: props.name(), chat: props.botChat() });
@@ -102,6 +116,7 @@ export function BotShell(props: BotShellProps) {
         {() => {
           const now = page.loaded();
           if (now.state === "failed") return <LoadFailed testID="load-error" retryTestID="retry-load" text={now.message} onRetry={page.reload} />;
+          if (now.state === "loaded" && now.value === null) return null;
           const shown = list();
           if (shown === undefined) return <Weak text="…" />;
           return (
@@ -149,7 +164,7 @@ export function BotShell(props: BotShellProps) {
     return (
       <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">
         {() => {
-          if (isNarrow()) {
+          if (isNarrow() && !missing()) {
             const open = signal(false);
             const inside = after?.element === undefined;
             return (
@@ -207,6 +222,23 @@ export function BotShell(props: BotShellProps) {
     );
   };
 
+  /** What the "⋯" of the bot's chat offers: New topic while the server cannot give the page, and Tasks. */
+  const ownMenu = (): readonly TopicMenuItem[] => [
+    ...(missing()
+      ? [
+          {
+            id: "new" as const,
+            label: WORDS.newTopic,
+            onSelect: () => {
+              problem.set(undefined);
+              newTopic(topicContext(), (refusal) => problem.set(refusal));
+            },
+          },
+        ]
+      : []),
+    { id: "tasks", label: WORDS.tasks, onSelect: () => props.go({ page: "tasks", bot: props.bot }) },
+  ];
+
   /** The bot's own chat under its toolbar: the name, Settings and "⋯". */
   const own = (): JSX.Element => (
     <View testID={`bot-chat:${props.bot}`} class="flex-1 min-h-0">
@@ -216,12 +248,21 @@ export function BotShell(props: BotShellProps) {
         actions={
           <View class="flex-row items-center gap-[calc(var(--u)*4)]">
             <IconButton icon="gear" label={WORDS.settings} testID={`settings:${props.bot}`} onPress={() => props.go({ page: "botsettings", bot: props.bot, name: props.name(), chat: props.botChat() })} />
-            <TopicMenu testID={`bot-menu:${props.bot}`} edge items={[{ id: "tasks", label: WORDS.tasks, onSelect: () => props.go({ page: "tasks", bot: props.bot }) }]} />
+            {() => <TopicMenu testID={`bot-menu:${props.bot}`} edge items={ownMenu()} />}
           </View>
         }
       >
         {crumb()}
       </Toolbar>
+      {() => {
+        if (!missing()) return null;
+        const line = problem();
+        return line === undefined ? null : (
+          <View class="px-[calc(var(--u)*32)]">
+            <Problem text={line} />
+          </View>
+        );
+      }}
       <ChatPage
         client={props.client}
         chat={props.botChat()}
@@ -266,7 +307,7 @@ export function BotShell(props: BotShellProps) {
   return (
     <View testID="sheet" class={`${FRAME.sheet} flex-row`}>
       {() =>
-        isNarrow() ? null : (
+        isNarrow() || missing() ? null : (
           <ListColumn heading={props.name()} bare testID="bot-column" sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
             <Scroll testID="bot-column-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*8)] pb-[calc(var(--u)*12)]">
               {listBody()}

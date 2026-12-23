@@ -117,6 +117,13 @@ async function askToRegister(): Promise<boolean> {
   return answer.action === "yes";
 }
 
+let serverStarting: () => void = () => {};
+
+/** Says who is told when the person has said yes and this computer's server is being started. */
+export function onServerStarting(tell: () => void): void {
+  serverStarting = tell;
+}
+
 /** The keychain service the earlier app kept its tokens under. */
 const KEYCHAIN_SERVICE = "io.operad.desktop";
 
@@ -141,6 +148,7 @@ async function local(ask: boolean, keep: KeepToken): Promise<LocalResult> {
         await updateSettings(withAsked);
         return askToRegister();
       },
+      starting: () => serverStarting(),
       keychain,
       fetch: (url, init) => fetch(url, init),
       wait,

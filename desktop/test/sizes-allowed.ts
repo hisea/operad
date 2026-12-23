@@ -62,6 +62,7 @@ export const PENDING: readonly Allowed[] = [
   allow("terminal.tsx", u("px", 26), "board Terminal: 26 beside the screen"),
   allow("terminal.tsx", "gap-px", "board Terminal: 1 between the places of a new terminal"),
   allow("App.tsx", "gap-px", "board SidebarTree: 1 between sidebar items", 2),
+  allow("ui.tsx", "mb-px", "board SidebarUpdateOutlined: 1 below the update row before Settings"),
   allow("wiki.tsx", "gap-px", "board Wiki and WikiSearch: 1 between the rows of the tree and of the notes found", 3),
   allow("App.tsx", "gap-[3px]", "board InboxRail: 3 between items of the closed sidebar", 2),
   allow("chat.tsx", u("ml", 102), "board TaskReview: a failed call's reason starts under its summary (92 and 10)"),

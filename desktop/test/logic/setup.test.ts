@@ -11,6 +11,7 @@ import {
   serverPlace,
   setupRows,
   setupServer,
+  shownCommand,
   showsSetup,
   type AgentRow,
   type SetupFacts,
@@ -26,6 +27,22 @@ const agent = (name: string, state?: AgentState): AgentSetting => ({
 });
 
 const rows = (...agents: AgentSetting[]): readonly AgentRow[] => agentRows({ agents }, "this-computer");
+
+describe("a login command as it is shown", () => {
+  test("pi's own program is shown as pi, however it is run", () => {
+    const own = [
+      "'/Applications Support/server/1.0.1/bun' --no-env-file --config=/dev/null '/Applications Support/server/1.0.1/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js' auth login anthropic",
+      "/opt/node/bin/node /home/a/.operad/pi/node_modules/@earendil-works/pi-coding-agent/dist/cli.js auth login anthropic",
+      '"C:\\Program Files\\bun.exe" "C:\\a b\\@earendil-works\\pi-coding-agent\\dist\\cli.js" auth login anthropic',
+    ];
+    expect(own.map(shownCommand)).toEqual(own.map(() => "pi auth login anthropic"));
+  });
+
+  test("every other command is shown as it is", () => {
+    const others = ["pi auth login xai", "claude auth login", "echo auth login x", "/a/pi-coding-agent/dist/cli.js", "/a/other-agent/dist/cli.js auth login x"];
+    expect(others.map(shownCommand)).toEqual(others);
+  });
+});
 
 describe("which state gives which row", () => {
   const cases: readonly [string, AgentState, "this-computer" | "elsewhere", Partial<AgentRow>][] = [

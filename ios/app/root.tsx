@@ -14,7 +14,7 @@ import { ProjectPage } from "./project";
 import { BotSettingsPage } from "./botsettings";
 import { SettingsPage } from "./settings";
 import { TasksPage } from "./tasks";
-import { followSystemLanguage } from "./language";
+import { followSystemLanguage, loadLanguage } from "./language";
 import { loadNode, observeNode, tailnetManager } from "./node";
 import { isTailnetUrl } from "../../desktop/src/logic/tailnet";
 import { PairPage } from "./pair";
@@ -169,6 +169,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
 export function Root(props: { readonly onChoose?: (choose: (tab: PhoneTab) => void) => void }) {
   followSystemLanguage();
   applyTheme();
+  void loadLanguage();
   void loadTheme();
   applyScale();
   // The node first (when the person turned it on), so that a saved tailnet address finds it starting.

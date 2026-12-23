@@ -4,7 +4,7 @@
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { event, makeStandIn, OTHER_SERVER, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
-import { task } from "../../desktop/test/fixtures";
+import { task, taskDetail } from "../../desktop/test/fixtures";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
@@ -52,7 +52,7 @@ function withWaiting(): StandIn {
   const w = makeStandIn();
   w.inbox = () => ({ body: waitingItems() });
   w.queued = [task("t4", { title: "Queued after t2", state: "queued", reason: "waiting for t2" })];
-  w.details["t3"] = { ...task("t3", { state: "pending" }), check: { passed: false, current: true } };
+  w.details["t3"] = taskDetail(task("t3", { state: "pending" }), { check: { passed: false, current: true } });
   return w;
 }
 

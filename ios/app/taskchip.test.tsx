@@ -4,8 +4,8 @@
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { event, makeStandIn, type StandIn } from "./stand-in";
-import { chat, message, task } from "../../desktop/test/fixtures";
-import type { Chat, ChatKind, Message, TaskState } from "../../desktop/src/api/operad-api";
+import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
+import type { Chat, ChatKind, Finding, Message, TaskState } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const ID = "261220-3zrd";
@@ -27,13 +27,13 @@ function world(state: TaskState = "done"): StandIn {
   const named = task(ID, { state, title: "Fix the pairing", chat: "chat-named" });
   w.tasks = [named];
   w.chats["chat-named"] = chatOf("chat-named", "task", "p1", [agent("n1", "Done.")], { task: named });
-  w.details[ID] = { ...named, mayAccept: false, instructionMessages: [] };
+  w.details[ID] = taskDetail(named, { mayAccept: false, instructionMessages: [] });
   w.chats["chat-b1"] = chatOf("chat-b1", "bot", "b1", [person("m1", "Where is it?"), agent("m2", `It is ${ID}, not 261220-zzzz.`)]);
   w.chats["chat-p1"] = chatOf("chat-p1", "project", "p1", [person("p1m", `Look at ${ID}`)]);
   const other = task("t9", { title: "Another task", chat: "chat-t9" });
   w.tasks = [named, other];
   w.chats["chat-t9"] = chatOf("chat-t9", "task", "p1", [agent("o1", `Follows ${ID}.`)], { task: other });
-  w.details["t9"] = { ...other, mayAccept: false, instructionMessages: [] };
+  w.details["t9"] = taskDetail(other, { mayAccept: false, instructionMessages: [] });
   return w;
 }
 
@@ -120,7 +120,7 @@ test("a task's transcript shows the chip of another task", async () => {
   await app.waitFor("id:message:n1");
 });
 
-const finding = { severity: "major", file: "src/a.ts", line: 12, summary: `Breaks ${ID}`, fix: "" };
+const finding: Finding = { severity: "major", file: "src/a.ts", line: 12, summary: `Breaks ${ID}`, fix: "" };
 
 test("an id in the summary or the fix of a finding in a message is a chip", async () => {
   const w = world();
@@ -132,7 +132,11 @@ test("an id in the summary or the fix of a finding in a message is a chip", asyn
 
 test("an id in a finding of the card of a pending task is a chip", async () => {
   const w = world();
-  w.details["t9"] = { ...(w.details["t9"] as Record<string, unknown>), review: { id: "r1", state: "done", commit: "abc", findings: [finding] } };
+  w.details["t9"] = taskDetail(task("t9", { title: "Another task", chat: "chat-t9" }), {
+    mayAccept: false,
+    instructionMessages: [],
+    review: { id: "r1", state: "done", commit: "abc", findings: [finding] },
+  });
   w.inbox = () => ({ body: { items: [{ kind: "task", time: NOW, task: w.tasks[1] }] } });
   const app = await openApp(w);
   await app.waitFor("id:row:task:t9");
@@ -146,7 +150,10 @@ test("a change the server names reads the task of a chip again, and the chip sho
   w.streams = [{ body: "", parts: [{ delay: 60_000, body: event(2, { type: "task", task: ID }) }] }];
   const app = await openBot(w);
   expect(app.accessibility(`id:chip:${ID}`)?.label).toBe(`${ID}, Working`);
-  w.details[ID] = { ...(w.details[ID] as Record<string, unknown>), state: "done", updatedAt: 9 };
+  w.details[ID] = taskDetail(task(ID, { state: "done", title: "Fix the pairing", chat: "chat-named", updatedAt: 9 }), {
+    mayAccept: false,
+    instructionMessages: [],
+  });
   await clockOf(app).runFor(61_000);
   await app.waitUntil(() => app.accessibility(`id:chip:${ID}`)?.label === `${ID}, Done`);
 });

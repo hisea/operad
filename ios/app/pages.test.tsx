@@ -14,6 +14,7 @@ const MINUTE = 60_000;
 
 interface Options {
   readonly theme?: string;
+  readonly language?: string;
   readonly languages?: string[];
   readonly keychain?: Map<string, string>;
   readonly other?: StandIn;
@@ -23,7 +24,11 @@ function openApp(w: StandIn, options: Options = {}): Promise<App> {
   return openPhone("./tab-check.tsx", w, {
     ...(options.keychain === undefined ? {} : { keychain: options.keychain }),
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
+    storage: {
+      settings: JSON.stringify({ address: SERVER }),
+      ...(options.theme === undefined ? {} : { theme: options.theme }),
+      ...(options.language === undefined ? {} : { language: options.language }),
+    },
     network: { ...routes(w), ...(options.other === undefined ? {} : routes(options.other, OTHER_SERVER)) },
     languages: options.languages,
   });
@@ -354,6 +359,78 @@ test("a saved theme is the one Settings shows chosen when the app opens", async 
   await goTo(app, "settings");
   await app.waitFor("id:settings");
   expect(app.accessibility("id:theme:paper-dark")?.checked).toBe("true");
+});
+
+test("a saved language choice wins over the phone's language when the app opens", async () => {
+  for (const [language, languages, words] of [
+    ["zh-Hans", ["en-US"], ["收件箱", "设置", "语言", "跟随系统"]],
+    ["en", ["zh-Hans-CN"], ["Inbox", "Settings", "Language", "Follow the system"]],
+  ] as const) {
+    const app = await openApp(makeStandIn(), { language, languages: [...languages] });
+    await app.waitFor("id:inbox");
+    await app.waitFor(`text:${words[0]}`);
+    await goTo(app, "settings");
+    await app.waitFor("id:settings");
+    for (const line of words.slice(1)) expect(app.texts()).toContain(line);
+    expect(app.accessibility(`id:language:${language}`)?.checked).toBe("true");
+    app.dispose();
+  }
+});
+
+test("a saved language value the app does not know follows the phone's language", async () => {
+  for (const [stored, languages, inbox] of [
+    ["klingon", ["zh-Hans-CN"], "收件箱"],
+    ["klingon", ["en-US"], "Inbox"],
+    ["zh-hans", ["en-US"], "Inbox"],
+    ["system ", ["zh-Hans-CN"], "收件箱"],
+    ["", ["zh-Hans-CN"], "收件箱"],
+  ] as const) {
+    const app = await openApp(makeStandIn(), { language: stored, languages: [...languages] });
+    await app.waitFor("id:inbox");
+    await app.waitFor(`text:${inbox}`);
+    await goTo(app, "settings");
+    await app.waitFor("id:settings");
+    expect(app.accessibility("id:language:system")?.checked).toBe("true");
+    app.dispose();
+  }
+});
+
+test("choosing 简体中文 in Settings changes the Settings page and the tab title at once, and keeps the choice", async () => {
+  const app = await openApp(makeStandIn(), { languages: ["en-US"] });
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("id:settings");
+  for (const line of ["Language", "Follow the system", "English", "简体中文"]) expect(app.texts()).toContain(line);
+  expect(app.accessibility("id:language:system")?.checked).toBe("true");
+  expect(app.accessibility("id:language:en")?.checked).toBe("false");
+  expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("false");
+  await app.press("id:language:zh-Hans");
+  // At once: the Settings page and the Settings tab's title are Chinese, and the choice is kept on the phone.
+  for (const line of ["设置", "语言", "跟随系统", "English", "简体中文"]) expect(app.texts()).toContain(line);
+  expect(app.texts()).not.toContain("Settings");
+  expect(app.texts()).not.toContain("Language");
+  expect(app.texts()).not.toContain("Follow the system");
+  expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
+  expect(app.accessibility("id:language:system")?.checked).toBe("false");
+  expect(app.accessibility("id:go:settings")?.label).toBe("设置");
+  expect(app.accessibility("id:go:inbox")?.label).toBe("收件箱");
+  await app.waitUntil(() => app.storage()["language"] === "zh-Hans");
+});
+
+test("choosing Follow the system follows a change of the phone's language at once", async () => {
+  const app = await openApp(makeStandIn(), { language: "zh-Hans", languages: ["en-US"] });
+  await app.waitFor("id:inbox");
+  await app.waitFor("text:收件箱");
+  await goTo(app, "settings");
+  await app.waitFor("id:settings");
+  await app.press("id:language:system");
+  await app.waitFor("text:Settings");
+  await app.waitUntil(() => app.storage()["language"] === "system");
+  await app.setLocaleSettings({ languages: ["zh-CN"] });
+  await app.waitFor("text:设置");
+  expect(app.accessibility("id:language:system")?.checked).toBe("true");
+  await app.setLocaleSettings({ languages: ["en-US"] });
+  await app.waitFor("text:Settings");
 });
 
 for (const [id, ground] of [
