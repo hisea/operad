@@ -47,7 +47,7 @@ cd check && nsh test       # a small TSX use of the module, headless
 
 | Crate | Licence |
 |---|---|
-| `nsh-core` 0.10 | Apache-2.0 |
+| `nsh-core` 0.11 | Apache-2.0 |
 | `merman` 0.12.5 (`all-diagrams`, `svg`, `layout-dagre`, `layout-cytoscape`, `layout-elk`) | MIT OR Apache-2.0; brings in `merman-elk-layered` (EPL-2.0) and `cssparser`, `cssparser-macros`, `dtoa-short` (MPL-2.0) |
 
 ## Licence

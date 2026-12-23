@@ -6,6 +6,7 @@ import { openPhone } from "./test-app";
 import { event, makeStandIn, type StandIn } from "./stand-in";
 import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 import type { DoctorCheck, Queue, QueuesAnswer, QueueTask, TodayAnswer } from "../../desktop/src/api/operad-api";
+import { toTop } from "../../desktop/test/to-top";
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const MINUTE = 60_000;
@@ -552,7 +553,7 @@ test("in a chat that shows only its newest messages \"/\" and the card work, and
   await command(app, "/today");
   // The older ones come later on the page's clock, so that the place can be read before they do.
   w.chatDelay = 5_000;
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => w.chatReads === reads + 1);
   const before = app.layout("id:message:m60")?.y;
   expect(before).toBeDefined();

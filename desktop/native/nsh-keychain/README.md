@@ -65,7 +65,7 @@ cd check && nsh test       # a small TSX use of the module with a faked keychain
 
 | Crate | Licence |
 |---|---|
-| `nsh-core` 0.10 | Apache-2.0 |
+| `nsh-core` 0.11 | Apache-2.0 |
 | `keyring` 4.2.0 (not on iOS) | MIT OR Apache-2.0 |
 | `security-framework` 3 (iOS) | MIT OR Apache-2.0 |
 | `security-framework-sys` 2 (iOS) | MIT OR Apache-2.0 |

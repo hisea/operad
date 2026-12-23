@@ -2,6 +2,7 @@
 // CommandDoctor), on commandcard-check.tsx: the list "/", each state of the boards, what it reads again and when, and
 // that nothing of it is sent.
 import { expect, open, test } from "nsh/test";
+import { toTop } from "../test/to-top";
 
 async function page(options: { kind?: "bot" | "project"; example?: string; without?: string[]; messages?: number; language?: "en-US" | "zh-CN"; height?: number; width?: number; node?: string; parts?: boolean; theme?: "light" | "dark" } = {}) {
   return open("./commandcard-check.tsx", {
@@ -328,7 +329,7 @@ test("in a chat that shows only its newest messages \"/\" and the card work, and
   await app.waitFor("id:message:m99");
   expect(has(app, "read:newest")).toBe(true);
   await command(app, "/today");
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => has(app, "read:m60"));
   const before = app.layout("id:message:m60")?.y;
   expect(before).toBeDefined();

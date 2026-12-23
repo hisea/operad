@@ -4,7 +4,7 @@
 // neither `operad` nor `bun`. From source, by the bare name
 // (capabilities.process.execute grants it): nsh looks it up itself, in the
 // absolute folders of the host's PATH only, in order; empty and relative
-// entries are passed over (see ../operad-path-check). nsh 0.10 gives a child
+// entries are passed over (see ../operad-path-check). nsh 0.11 gives a child
 // no environment of its own.
 //
 // A release build carries the server (../src/logic/bundled.ts) and runs the

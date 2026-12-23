@@ -7,6 +7,7 @@ import { chatIn, event, makeStandIn, type StandIn } from "./stand-in";
 import { chained, longChat, NOW, withFindings } from "./steps-fixture";
 import { message } from "../../desktop/test/fixtures";
 import type { Finding, MessageItem } from "../../desktop/src/api/operad-api";
+import { toTop } from "../../desktop/test/to-top";
 
 async function openTask(w: StandIn, options: { readonly languages?: string[] } = {}): Promise<App> {
   const app = await openPhone("./App.tsx", w, {
@@ -77,7 +78,7 @@ test("nothing at the end or within one screen of it; from further the button sho
 
 test("a press from the top, whose rows were never drawn, is at the very end, and a new message is followed again", async () => {
   const app = await openChat(world({ delay: 30_000, body: later("m60") }));
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:jump");
   await app.press("id:jump");
   await app.waitFor("id:jump", { state: "gone" });
@@ -110,7 +111,7 @@ test("a message that comes while the person reads above moves nothing and puts t
 
 test("the button goes up with the keyboard, over the field as before", async () => {
   const app = await openChat(world());
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:jump");
   const gap = (): number => (app.layout("id:foot")?.y ?? 0) - ((app.layout("id:jump-face")?.y ?? 0) + 36);
   const at = app.layout("id:jump-face")?.y ?? 0;
