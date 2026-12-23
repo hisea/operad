@@ -101,6 +101,8 @@ interface World {
   asked: number;
   /** The title of the question asked on first open. */
   askedWith?: string;
+  /** `serve install` ends without the server answering yet (a test writes `serve.json` when it does), or fails. */
+  install?: "slow" | "fails";
   /** The Last-Event-ID of each chat stream opened. */
   readonly lastEventIds: string[];
   /** Bodies posted to answer a question. */
@@ -547,7 +549,8 @@ async function openApp(
             return { code: 0, stdout: `${JSON.stringify({ bun: `${copy}/bun`, script: `${copy}/bin/operad.ts`, service: "none", restarted: false })}\n`, stderr: "" };
           }
           if (args.includes("install")) {
-            w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+            if (w.install === "fails") return { code: 1, stdout: "", stderr: "operad: it would not load\n" };
+            if (w.install !== "slow") w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
             return { code: 0, stdout: "installed", stderr: "" };
           }
           return { code: 0, stdout: "t-local\n", stderr: "" };
@@ -650,9 +653,38 @@ test("a build that carries the server copies it out first and runs every command
   const operad = ["/usr/bin/env", `${copy}/bun`, ...flags, `${copy}/bin/operad.ts`];
   expect(w.ran).toEqual([
     ["/usr/bin/env", `${bundled}/bun`, ...flags, `${bundled}/src/cli/app-server.ts`, "--from", bundled],
+    operad,
     [...operad, "serve", "install"],
     [...operad, "serve", "token", "--client", "operad desktop"],
   ]);
+});
+
+test("after Yes, and until the server answers, the window says it is not connected yet and shows no pairing page", async () => {
+  const w = world();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+  w.install = "slow";
+  const app = await openApp(w);
+  await app.waitFor("id:this-computer");
+  expect(app.shows("id:starting-page")).toBe(false);
+  await app.press("id:this-computer");
+  await app.waitFor("id:starting-page");
+  expect(w.asked).toBe(1);
+  expect(app.shows("id:pair")).toBe(false);
+  expect(app.texts()).toContain("Reconnecting…");
+  expect(app.viewStyle("id:conn-dot")?.borderWidths).toEqual([1.5, 1.5, 1.5, 1.5]);
+  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+  await app.wait(50);
+  await app.waitFor("id:nav:inbox");
+  expect(app.shows("id:starting-page")).toBe(false);
+});
+
+test("a start that fails after Yes goes back to the pairing page with why", async () => {
+  const w = world();
+  w.install = "fails";
+  const app = await openApp(w);
+  await app.waitFor("id:pair");
+  expect(app.shows("id:starting-page")).toBe(false);
+  expect(app.texts()).toContain("the server could not start: operad: it would not load");
 });
 
 test("asks only once: declined, it shows pairing now and on the next open", async () => {

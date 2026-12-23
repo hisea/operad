@@ -6,7 +6,7 @@ import { announce, Clipboard, computed, Image, signal, Text, token, View } from 
 import type { JSX } from "nsh/types";
 import { Button as BaseButton } from "nsh/base";
 import { agentMarkSource } from "../src/logic/agentmarks";
-import type { AgentRow } from "../src/logic/setup";
+import { shownCommand, type AgentRow } from "../src/logic/setup";
 import { WORDS } from "../src/logic/words";
 import { readClock } from "./changes";
 import { FILL } from "./motion";
@@ -96,7 +96,7 @@ function Under(props: { readonly row: AgentRow }) {
           {row.comesWithOperad ? <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.comesWithOperad}</Text> : null}
           {row.logIn === undefined ? null : (
             <Text testID={`agent:${row.agent}:login-command`} style={codeStyle()} class="min-w-0 shrink font-mono text-(length:--fs-code-12) leading-[18px] text-weak">
-              {row.logIn}
+              {shownCommand(row.logIn)}
             </Text>
           )}
         </View>
