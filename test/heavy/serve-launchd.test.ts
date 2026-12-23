@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runLaunchctl, unloadOrphanAgents, unloadTestAgent } from "../../scripts/launch-agents.ts";
 import { withServeLaunchdLock } from "../../scripts/check.ts";
-import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+import { cleanupTempRoots, NO_QUESTION_AGENTS, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -62,6 +62,7 @@ describe.skipIf(process.platform !== "darwin")("operad serve as a LaunchAgent", 
       unloadOrphanAgents(runLaunchctl, uid);
       const root = await tempRoot();
       const home = join(root, "home");
+      await Bun.write(join(home, "agents.json"), NO_QUESTION_AGENTS);
       const label = `io.operad.test.${crypto.randomUUID()}`;
       labels.push(label);
       const env = {

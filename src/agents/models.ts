@@ -4,7 +4,9 @@
  * what is known now and the question goes on by itself. An agent is asked once
  * at a time, asked again after `refreshMs` and when its program is not the file
  * it was asked of (a new version). A question that fails leaves one line in the
- * log and no error for anyone; the agent then has no list of its own.
+ * log and no error for anyone, and is asked again at the first read after
+ * `retryMs`; a list had before stays, and with none the agent has no list of its
+ * own. A watcher is told when a list that was not there before arrives.
  *
  * Where each list comes from is in the agent's folder (`models.ts`): claude,
  * codex and pi are asked through their protocols, agy and grok through a command
@@ -20,8 +22,7 @@ import { askClaudeModels } from "./claude/models.ts";
 import { askCodexModels } from "./codex/models.ts";
 import { askGrokModels } from "./grok/models.ts";
 import { AskFailed, type AskModels, type ModelOption } from "./model-ask.ts";
-import { askPiModels, piInstallOf } from "./pi/models.ts";
-import type { PiInstall } from "./pi/pi-install.ts";
+import { askedPiOf, askPiModels, ownPiOf, piInstallOf, type AskedPi } from "./pi/models.ts";
 import { findAgentProgram } from "./programs.ts";
 import { platformCommandRunner } from "./usage/runner.ts";
 import type { CommandRunner } from "./usage/model.ts";
@@ -31,6 +32,9 @@ export const MODEL_QUESTION_MS = 30_000;
 
 /** How long an answer is kept before the agent is asked again. */
 export const MODEL_REFRESH_MS = 3_600_000;
+
+/** How long after a failed question the next read asks again. */
+export const MODEL_RETRY_MS = 60_000;
 
 /** What is known of an agent's models. */
 export type ModelAnswer =
@@ -45,6 +49,10 @@ export type ModelAnswer =
 export interface ModelCatalog {
   /** What is known of an agent's models now; starts a question when one is due and never waits for it. */
   read(agent: string): ModelAnswer;
+  /** Calls `listener` each time an agent's list is read and is another than before; the answer stops it. */
+  watch?(listener: () => void): () => void;
+  /** Stops the questions that run, and the programs they started; nothing is asked after. */
+  close?(): Promise<void>;
 }
 
 /** A catalog with no answer yet that starts nothing: the list of every agent is what the settings name. */
@@ -91,12 +99,15 @@ export interface ModelCatalogOptions {
   readonly now?: (() => number) | undefined;
   readonly timeoutMs?: number | undefined;
   readonly refreshMs?: number | undefined;
+  readonly retryMs?: number | undefined;
   /** The runner that starts the agents' programs; a test injects one that starts no real program. */
   readonly runner?: CommandRunner | undefined;
   /** The operad home, where a pi of its own may be installed. */
   readonly home?: string | undefined;
-  /** The pi the adapter would start; a test replaces it. */
-  readonly findPi?: (() => PiInstall | undefined) | undefined;
+  /** The pi whose models are asked; a test replaces it. */
+  readonly findPi?: (() => AskedPi | undefined) | undefined;
+  /** The pi that comes with operad, asked when the first does not run; a test replaces it. */
+  readonly findOwnPi?: (() => AskedPi | undefined) | undefined;
   /** The folder a program is started in; defaults to the machine's temporary folder. */
   readonly cwd?: string | undefined;
   /** What the program of an agent is now (a path with its size and time), undefined when it is not there. */
@@ -106,11 +117,11 @@ export interface ModelCatalogOptions {
 }
 
 /** The question of each agent that has a way to say its models; pi is looked for in the home too, as its adapter does. */
-function asksOf(findPi: () => PiInstall | undefined): Readonly<Record<string, AskModels>> {
+function asksOf(findPi: () => AskedPi | undefined, findOwnPi: () => AskedPi | undefined): Readonly<Record<string, AskModels>> {
   return {
     claude: (env) => askClaudeModels(env),
     codex: (env) => askCodexModels(env),
-    pi: (env) => askPiModels(env, findPi()),
+    pi: (env) => askPiModels(env, findPi(), findOwnPi),
     agy: (env) => askAgyModels(env),
     grok: (env) => askGrokModels(env),
   };
@@ -127,7 +138,7 @@ function fileOf(path: string): string {
 }
 
 /** The program of an agent now; pi's is the one its adapter would start, the home's copy included. */
-function programIn(findPi: () => PiInstall | undefined): (agent: string) => string | undefined {
+function programIn(findPi: () => Pick<AskedPi, "entry"> | undefined): (agent: string) => string | undefined {
   return (agent) => {
     if (agent === "pi") {
       const install = findPi();
@@ -151,17 +162,24 @@ interface AgentState {
   at?: number | undefined;
   /** The program the last question was asked of. */
   program?: string | undefined;
+  /** The last question failed. */
+  failed?: boolean | undefined;
   running: boolean;
 }
 
 /** The catalog of this machine's agents. */
 export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
-  const findPi = options.findPi ?? (() => piInstallOf(options.home));
-  const asks = options.asks ?? asksOf(findPi);
+  const findPi = options.findPi ?? (() => askedPiOf(options.home));
+  const asks = options.asks ?? asksOf(findPi, options.findOwnPi ?? (() => ownPiOf(options.home)));
   const now = options.now ?? Date.now;
   const refreshMs = options.refreshMs ?? MODEL_REFRESH_MS;
   const programFor = options.program ?? programIn(findPi);
+  const retryMs = options.retryMs ?? MODEL_RETRY_MS;
+  const closed = new AbortController();
+  const listeners = new Set<() => void>();
+  const running = new Set<Promise<void>>();
   const env = {
+    signal: closed.signal,
     runner: options.runner ?? platformCommandRunner,
     clock: options.clock,
     timeoutMs: options.timeoutMs ?? MODEL_QUESTION_MS,
@@ -175,9 +193,15 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
     try {
       const models = await question(env);
       if (models.length === 0) throw new AskFailed("it named no model");
+      const another = state.modelsFor !== program || JSON.stringify(state.models) !== JSON.stringify(models);
       state.models = models;
       state.modelsFor = program;
+      state.failed = false;
+      if (another) for (const listener of [...listeners]) listener();
     } catch (error) {
+      state.failed = true;
+      // A question the catalog stopped itself did not fail.
+      if (closed.signal.aborted) return;
       // Only the fixed reasons of an AskFailed are logged: nothing a program printed.
       options.log(`the models of ${agent} could not be read: ${error instanceof AskFailed ? error.message : "its list could not be read"}`);
     } finally {
@@ -197,12 +221,23 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
         state = { running: false };
         states.set(agent, state);
       }
-      if (!state.running && (state.at === undefined || state.program !== program || now() - state.at >= refreshMs)) {
-        void ask(agent, question, state, program);
+      const wait = state.failed === true ? retryMs : refreshMs;
+      if (!closed.signal.aborted && !state.running && (state.at === undefined || state.program !== program || now() - state.at >= wait)) {
+        const asked = ask(agent, question, state, program);
+        running.add(asked);
+        void asked.finally(() => running.delete(asked));
       }
       // A list read from another program is not this one's.
       if (state.models !== undefined && state.modelsFor === program) return { kind: "listed", models: state.models };
       return state.running || state.at === undefined ? { kind: "waiting" } : { kind: "none" };
+    },
+    watch: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    close: async () => {
+      closed.abort();
+      await Promise.allSettled([...running]);
     },
   };
 }

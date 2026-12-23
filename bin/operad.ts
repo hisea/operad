@@ -7,7 +7,7 @@ if (args[0] === "node") {
   process.exitCode = await nodeMain(args.slice(1));
 } else {
   const { main } = await import("../src/cli/main.ts");
-  process.exitCode = await main(args);
+  process.exitCode = await main(args, process.env, { askModels: true });
 }
 
 export {};

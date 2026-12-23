@@ -74,6 +74,8 @@ export interface StandIn {
   posts: { path: string; body: string }[];
   /** Every call of a person's action with its method and query, in order (the body of a file is not read). */
   calls: { method: string; path: string; search: string }[];
+  /** How often the options of a bot's form were read. */
+  optionsReads: number;
   /** How a call is answered, by path; a path without an answer is refused as unknown. */
   answers: Record<string, (body: string) => Answer>;
   /** What each next open of the change stream sends, in order, and what follows it after a time; the stream then stays open. */
@@ -134,6 +136,7 @@ export function makeStandIn(): StandIn {
     chatQueries: [],
     posts: [],
     calls: [],
+    optionsReads: 0,
     answers: {},
     streams: [],
     opened: [],
@@ -189,7 +192,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       return w.pageHook?.() ?? { body: botPageOf(w, id) };
     }),
     [`GET ${server}/v1/bots/*/topics`]: guard((request) => w.topicsHook?.() ?? { body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
-    [`GET ${server}/v1/bots/options`]: guard(() => ({ body: { agents: [{ name: "claude", models: [], typed: false, efforts: [], access: ["edits"], skills: true }], skills: [], folder: "" } })),
+    [`GET ${server}/v1/bots/options`]: guard(() => ((w.optionsReads += 1), { body: { agents: [{ name: "claude", models: [], typed: false, efforts: [], access: ["edits"], skills: true }], skills: [], folder: "" } })),
     [`GET ${server}/v1/bots/*`]: guard((request) => {
       const bot = w.bots.find((one) => one.id === request.url.split("/").at(-1));
       return bot === undefined ? { status: 404, body: { message: "no such bot" } } : { body: bot };

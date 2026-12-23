@@ -19,6 +19,7 @@ import { dirname, join, resolve } from "node:path";
 import { readPng } from "../../desktop/scripts/macos-icon.ts";
 import { signatureProblems } from "../../scripts/desktop-package.ts";
 import { BUN_VERSION } from "../../scripts/desktop-release.ts";
+import { NO_QUESTION_AGENTS } from "../support.ts";
 
 const ROOT = resolve(import.meta.dir, "../..");
 // Off while no app package is released (owner, 2026-12-22): it builds for many
@@ -327,6 +328,10 @@ test.skipIf(!releasable)("a release build carries a server that runs with nothin
   const copies = join(home, "Library/Application Support/io.operad.desktop/server");
   expect(readdirSync(copies)).toHaveLength(1);
 
+  // The server asks its agents for their models at its start, so it gets one with no question. `doctor`
+  // above, which starts nothing, has already found the pi inside the app.
+  mkdirSync(join(home, ".operad"), { recursive: true });
+  writeFileSync(join(home, ".operad", "agents.json"), NO_QUESTION_AGENTS);
   const serve = Bun.spawn({ cmd: operad("serve", "--port", port), cwd: work, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   try {
     let said = "";
@@ -340,7 +345,9 @@ test.skipIf(!releasable)("a release build carries a server that runs with nothin
       void Promise.all([read(serve.stdout), read(serve.stderr)]).then(() => failed(new Error(`the server ended: ${said}`)), failed);
     });
     expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBeLessThan(500);
-    expect(run(operad("doctor", "--port", port), work).out).toContain("agent pi: runs inside the server");
+    const during = run(operad("doctor", "--port", port), work).out;
+    expect(during).toContain("agent radian:");
+    expect(during).not.toContain("agent pi:");
     const paired = run(operad("pair", "--port", port, "--show-token"), work);
     expect(paired.code).toBe(0);
   } finally {

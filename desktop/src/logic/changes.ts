@@ -82,6 +82,11 @@ export function touchesInbox(change: Change): boolean {
   return change.reconnected || change.events.length > 0;
 }
 
+/** True when the change may change what can be chosen of an agent: the server says so when a list of models arrives, or the stream began again. */
+export function touchesModels(change: Change): boolean {
+  return change.reconnected || change.events.some((event) => event.type === "agents");
+}
+
 /**
  * Reads one list again for the changes asked for: one read under way at most,
  * and one after it however many were asked for meanwhile, started `gapMs` after
