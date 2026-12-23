@@ -101,6 +101,24 @@ test("Dream now and Reflect now start each its own; a refusal stands under Dream
   expect(started(w)).toEqual(["/v1/bots/b1/dreaming", "/v1/bots/b1/dreaming", "/v1/bots/b1/review"]);
 });
 
+test("when the stream says an agent's list of models arrived, the page reads the choices again", async () => {
+  const w = world();
+  w.streams = [{ body: "", parts: [{ delay: 5_000, body: `id: 1\ndata: ${JSON.stringify({ type: "agents" })}\n\n` }] }];
+  const app = await openPhone("./tab-check.tsx", w, { clock: {} });
+  await app.waitFor("id:inbox");
+  await app.press("id:go:bots");
+  await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
+  await app.waitFor("id:message:m1");
+  await app.press("id:more");
+  await app.press("id:choice:settings");
+  await app.waitFor("id:row:dreaming");
+  expect(w.optionsReads).toBe(1);
+  await app.clock?.runFor(6_000);
+  await app.waitUntil(() => w.optionsReads === 2);
+  expect(app.shows("id:row:dreaming")).toBe(true);
+});
+
 test("a read that fails says why, and Try again reads again", async () => {
   const w = world();
   const bots = w.bots;
