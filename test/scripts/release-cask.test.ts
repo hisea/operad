@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { caskText, macosName, uninstallScript, ZAP_PATHS } from "../../scripts/release-cask.ts";
+import { DEFAULT_SERVICE_LABEL } from "../../src/cli/service.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -68,7 +69,7 @@ describe("the uninstall script", () => {
   /** Runs the script as a `brew <command>` would, and says what became of the service. */
   async function afterBrew(command: string, service: string): Promise<{ readonly kept: boolean; readonly asked: string }> {
     const home = await tempRoot();
-    const plist = join(home, "Library/LaunchAgents/io.operad.next.plist");
+    const plist = join(home, "Library/LaunchAgents", `${DEFAULT_SERVICE_LABEL}.plist`);
     mkdirSync(dirname(plist), { recursive: true });
     writeFileSync(plist, service);
     const bin = join(home, "bin");
@@ -94,7 +95,7 @@ describe("the uninstall script", () => {
   test("an uninstall stops and removes the service the app installed", async () => {
     const result = await afterBrew("uninstall", APP_COPY);
     expect(result.kept).toBe(false);
-    expect(result.asked).toBe(`bootout gui/${process.getuid?.() ?? 0}/io.operad.next\n`);
+    expect(result.asked).toBe(`bootout gui/${process.getuid?.() ?? 0}/${DEFAULT_SERVICE_LABEL}\n`);
   });
 
   test.each(["upgrade", "reinstall", "install"])("a brew %s leaves the service as it is", async (command) => {
