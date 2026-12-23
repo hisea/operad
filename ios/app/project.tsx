@@ -1,6 +1,6 @@
 // A project's page (boards PhoneProject, PhoneProjectDark): its tasks, listed as the Tasks page lists them, under
 // its name, with the button at the top right that asks a bot about it. A project with no task has no filters: it says
-// who opens tasks. The phone makes no bot, so with none there is no button.
+// who opens tasks, and its button asks a bot, or with none opens the New bot page.
 import { cleanup, computed, effect, safeAreaInsets, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Sheet } from "nsh/base";
 import { Image } from "nsh";
@@ -56,6 +56,7 @@ export function ProjectPage(props: {
     if (more.length === 0) ask(only);
     else choosing.set(true);
   };
+  const makeBot = (): void => props.onOpenAbove({ chat: "", title: WORDS.newBot, botNew: true, from: untracked(name) });
   const label = (): string => {
     const [only, ...more] = bots();
     return only !== undefined && more.length === 0 ? WORDS.askBot(only.name) : WORDS.askABot;
@@ -81,7 +82,7 @@ export function ProjectPage(props: {
       </View>
       {() =>
         noTask() ? (
-          <NoTask connection={connection} label={label()} onPress={press} />
+          <NoTask connection={connection} label={label()} onPress={press} onNewBot={makeBot} />
         ) : (
           <TasksPage connection={connection} active={props.active} scope={{ project }} from={untracked(name)} titled onOpen={props.onOpenAbove} />
         )
@@ -91,8 +92,8 @@ export function ProjectPage(props: {
   );
 }
 
-/** What a project with no task says, and the button that asks a bot when there is one. */
-function NoTask(props: { readonly connection: Connection; readonly label: string; readonly onPress: () => void }) {
+/** What a project with no task says, and its button: it asks a bot, or makes the first one. */
+function NoTask(props: { readonly connection: Connection; readonly label: string; readonly onPress: () => void; readonly onNewBot: () => void }) {
   return (
     <View testID="no-task" class="px-5">
       <Text class="text-[17px] leading-6 text-mid">{WORDS.noTaskYet}</Text>
@@ -103,18 +104,16 @@ function NoTask(props: { readonly connection: Connection; readonly label: string
         return (
           <View>
             <Text class="text-sm leading-5 text-weak">{bots.length === 0 ? WORDS.makeBotFirst : WORDS.askForFirstTask}</Text>
-            {bots.length === 0 ? null : (
-              <BaseButton
-                testID="ask-first"
-                accessibilityLabel={props.label}
-                onPress={props.onPress}
-                style={{ boxShadow: shadow("pri") }}
-                class="mt-4 h-12 flex-row items-center justify-center gap-2 rounded-full bg-pri focus-visible:ring-2 focus-visible:ring-now"
-              >
-                <Image src={iconSource("bot", token("onpri"))} class="size-5" />
-                <Text class="text-base font-semibold text-onpri">{props.label}</Text>
-              </BaseButton>
-            )}
+            <BaseButton
+              testID={bots.length === 0 ? "new-bot" : "ask-first"}
+              accessibilityLabel={bots.length === 0 ? WORDS.newBot : props.label}
+              onPress={bots.length === 0 ? props.onNewBot : props.onPress}
+              style={{ boxShadow: shadow("pri") }}
+              class="mt-4 h-12 flex-row items-center justify-center gap-2 rounded-full bg-pri focus-visible:ring-2 focus-visible:ring-now"
+            >
+              <Image src={iconSource(bots.length === 0 ? "plus" : "bot", token("onpri"))} class="size-5" />
+              <Text class="text-base font-semibold text-onpri">{bots.length === 0 ? WORDS.newBot : props.label}</Text>
+            </BaseButton>
           </View>
         );
       }}

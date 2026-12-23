@@ -322,7 +322,28 @@ test("a project with no task, and a bot: No task yet, one line and one button, w
   expect(app.value("id:draft")).toBe("About operad: ");
 });
 
-test("a project with no task and no bot: the line says to make a bot, with no button, for the phone makes none", async () => {
+const NEW_BOT_OPTIONS = {
+  agents: [
+    { name: "claude", models: ["opus", "sonnet"], typed: false, efforts: ["low", "high"], access: ["plan", "edits", "full"], skills: true },
+    { name: "agy", models: [], typed: true, efforts: [], access: ["full"], skills: true },
+  ],
+  skills: [{ path: "/Users/u/.claude/skills/review", name: "review", description: "Reads a change" }],
+  folder: "/Users/u/.operad/bots",
+};
+
+/** A project with no task and no bot, its button pressed: the New bot page. */
+async function openNewBot(): Promise<{ w: StandIn; app: App }> {
+  const opened = await openProject((w) => {
+    w.tasks = [];
+    w.bots = [];
+    w.botOptions = NEW_BOT_OPTIONS;
+  });
+  await opened.app.press("id:new-bot >> text:New bot");
+  await opened.app.waitFor("id:name");
+  return opened;
+}
+
+test("a project with no task and no bot: the line says to make a bot, and the button opens New bot", async () => {
   const { app } = await openProject((w) => {
     w.tasks = [];
     w.bots = [];
@@ -330,6 +351,66 @@ test("a project with no task and no bot: the line says to make a bot, with no bu
   await app.waitFor("text:Tasks are opened by your bots. Make a bot first.");
   expect(app.shows("id:ask-first")).toBe(false);
   expect(app.shows("id:ask-bot")).toBe(false);
+  expect(app.accessibility("id:new-bot")?.label).toBe("New bot");
+  await app.press("id:new-bot");
+  await app.waitFor("id:page:bot-new >> text:New bot");
+  await app.press("id:cancel");
+  await app.waitFor("id:no-task");
+  expect(app.shows("id:page:bot-new")).toBe(false);
+});
+
+test("New bot: Create waits for a name, sends what was chosen in the rows and opens the bot", async () => {
+  const { w, app } = await openNewBot();
+  w.answers["/v1/bots"] = () => {
+    const made = bot({ id: "b9", name: "Research", chat: "chat-b9" });
+    w.bots = [made];
+    w.chats["chat-b9"] = chat({ id: "chat-b9", kind: "bot", owner: "b9", messages: [] });
+    return { status: 201, body: made };
+  };
+  expect(app.accessibility("id:create")?.disabled).toBe(true);
+  await app.type("id:name", "Research");
+  await app.press("id:row:model");
+  await app.press("id:choice:opus");
+  await app.press("id:row:effort");
+  await app.press("id:choice:high");
+  await app.press("id:access:plan");
+  await app.press("id:row:folder");
+  // The field starts with the default folder, so what is typed goes at its end.
+  await app.type("id:folder", "work");
+  await app.submit("id:folder");
+  await app.press("id:row:skills");
+  await app.press("id:skill:review");
+  await app.keyboard.press("Escape");
+  await app.press("id:create");
+  await app.waitFor("text:A topic is a chat of its own. Research keeps the same memory and tools in every topic.");
+  expect(w.posts.filter((post) => post.path === "/v1/bots").map((post) => JSON.parse(post.body))).toEqual([
+    { name: "Research", agent: "claude", model: "opus", effort: "high", access: "plan", folder: "/Users/u/.operad/bots/work", skillPaths: ["/Users/u/.claude/skills/review"] },
+  ]);
+  expect(app.shows("id:page:bot-new")).toBe(false);
+});
+
+test("New bot: another agent drops what it does not know, and takes a typed model", async () => {
+  const { app } = await openNewBot();
+  await app.press("id:row:model");
+  await app.press("id:choice:opus");
+  await app.press("id:row:agent");
+  await app.press("id:choice:agy");
+  await app.waitFor("id:row:model >> text:Default");
+  await app.waitFor("text:agy works only with full access.");
+  expect(app.shows("id:row:effort")).toBe(false);
+  await app.press("id:row:model");
+  await app.type("id:model", "flash");
+  await app.submit("id:model");
+  await app.waitFor("id:row:model >> text:flash");
+});
+
+test("New bot: a refusal stands under its row, and the page stays", async () => {
+  const { w, app } = await openNewBot();
+  w.answers["/v1/bots"] = () => ({ status: 409, body: { message: "there is already a bot named Research", field: "name" } });
+  await app.type("id:name", "Research");
+  await app.press("id:create");
+  await app.waitFor("id:problem:name");
+  expect(app.shows("id:page:bot-new")).toBe(true);
 });
 
 test("the tasks the app holds stay when a project's page is opened, and go only when the server changes", async () => {

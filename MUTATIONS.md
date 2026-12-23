@@ -6312,3 +6312,13 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-kfxk-M18 | ios/app/project.tsx | drew the ask button with no bot | ios/app/pages.test.tsx: a project's page with tasks and no bot has no button |
 | 261223-kfxk-M19 | ios/app/project.tsx | asked the first of several bots with no sheet | ios/app/pages.test.tsx: a project's page with several bots: a sheet Ask a bot lists them, and the one chosen is asked |
 | 261223-kfxk-M20 | ios/app/botfield.tsx | left the cursor at the end of the text | ios/app/pages.test.tsx: a project's page with one bot: the button says Ask {bot} and opens the bot's chat with the text in the field, before the draft and once, and sends nothing |
+| 261223-kfxk-M21 | ios/app/project.tsx | gave the New bot button the ask's press | ios/app/pages.test.tsx: a project with no task and no bot: the line says to make a bot, and the button opens New bot |
+| 261223-kfxk-M22 | ios/app/botnew.tsx | enabled Create with no name | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
+| 261223-kfxk-M23 | ios/app/root.tsx | went back once the bot was made, not to its page | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
+| 261223-kfxk-M24 | ios/app/botnew.tsx | kept the model when another agent was chosen | ios/app/pages.test.tsx: New bot: another agent drops what it does not know, and takes a typed model |
+| 261223-kfxk-M25 | ios/app/botnew.tsx | dropped the chosen model | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
+| 261223-kfxk-M26 | ios/app/botnew.tsx | showed a list for a typed model and a field for a listed one | ios/app/pages.test.tsx: New bot: another agent drops what it does not know, and takes a typed model |
+| 261223-kfxk-M27 | ios/app/botnew.tsx | dropped the chosen access | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
+| 261223-kfxk-M28 | ios/app/botnew.tsx | lost the typed folder | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
+| 261223-kfxk-M29 | ios/app/botnew.tsx | did not tick a skill | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
+| 261223-kfxk-M30 | ios/app/botnew.tsx | drew no refusal under the name | ios/app/pages.test.tsx: New bot: a refusal stands under its row, and the page stays |

@@ -73,12 +73,12 @@ export function ChatMenuButton(props: { readonly settings: () => ChatSettings | 
   );
 }
 
-function Hairline() {
+export function Hairline() {
   return <View testID="hairline" class="ml-4 h-px bg-ink/9" />;
 }
 
 /** One choice: its name, a line under it when it has one, and a check on the chosen one (board BotSettingsAccess). */
-function ChoiceRow(props: {
+export function ChoiceRow(props: {
   readonly testID: string;
   readonly label: string;
   readonly runs?: readonly { readonly text: string; readonly marked: boolean }[];

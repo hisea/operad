@@ -49,6 +49,8 @@ export interface Opened {
   readonly closedTopics?: boolean;
   /** The settings of the bot (./botsettings.tsx), which are no chat. */
   readonly botSettings?: boolean;
+  /** The New bot page (./botnew.tsx), which is no chat. */
+  readonly botNew?: boolean;
   /** A page of the wiki (./wiki.tsx), which is no chat. */
   readonly wiki?: WikiPlace;
 }

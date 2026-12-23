@@ -4,7 +4,7 @@ Answers: how a bot is made, changed and removed, what it can and cannot do, how 
 
 ## Make, change or remove one
 
-Only in the desktop app, but for **Memory**, which the iPhone has too. The plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
+In the desktop app, the plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. The iPhone has the same page only while there is no bot, from a project with no task ([Projects](projects.md)). Changing and removing a bot is only in the desktop app, but for **Memory**, which the iPhone has too. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
 
 - **Name**: 1 to 60 characters, in any language. The bot's id is made from its first name and never changes.
 - **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent keeps the chat going: the bot keeps its memory and is given the recent messages. A model is stored and sent as its value; the apps show the name its agent gives it, such as Opus 5.6 for claude's opus, which is the newest Opus.
