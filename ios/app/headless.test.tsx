@@ -108,7 +108,30 @@ test("a wrong token shows the server's line on Pair and keeps nothing", async ()
   expect(app.value("id:token")).toBe("wrong");
 });
 
-const PLAIN_HTTP = "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address.";
+test("what the earlier operad's app left in the keychain is not read: the phone opens unpaired and leaves it", async () => {
+  const asked: string[] = [];
+  // Items by service and account. The earlier app had this app's id, so it can see them.
+  const items = new Map([["io.operad.ios.operad token", "the earlier app's token"]]);
+  const app = await openPhone("./App.tsx", withWaiting(), {
+    storage: { settings: JSON.stringify({ address: SERVER }) },
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (service: string, account: string) => {
+          asked.push(service);
+          return items.get(`${service} ${account}`) ?? null;
+        },
+        "Keychain.set": (service: string, account: string, value: string) => void items.set(`${service} ${account}`, value),
+        "Keychain.delete": (service: string, account: string) => void items.delete(`${service} ${account}`),
+      },
+    },
+  });
+  await app.waitFor("id:pair");
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every((service) => service === "io.operad.ios")).toBe(true);
+  expect([...items.keys()]).toEqual(["io.operad.ios.operad token"]);
+});
+
+const PLAIN_HTTP ="Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address.";
 
 test("plain HTTP to an address beyond this network is refused on Pair, and nothing is sent or kept", async () => {
   const w = withWaiting();

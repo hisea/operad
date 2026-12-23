@@ -10,7 +10,8 @@
  * version of operad into the folder's `current`, and installs the daemon as a
  * user service (systemd on Linux, with lingering so it starts at boot; a
  * LaunchAgent on a Mac, which starts at login). `run` is the daemon the
- * service starts.
+ * service starts. A daemon that finds itself run by the service of the
+ * earlier name moves to the new one by itself (`./node-move.ts`).
  *
  * `bin/operad.ts` loads this file on its own, without the server's: the node
  * has no packages installed.
@@ -36,10 +37,11 @@ import {
   OPEN_TIMEOUT_MS,
 } from "./node-daemon.ts";
 import { nodeAgentVersions } from "./node-agents.ts";
+import { EARLIER_NODE_SERVICE_LABEL } from "./earlier-names.ts";
+import { moveNodeService, NODE_SERVICE_LABEL, runningService } from "./node-move.ts";
 import { installService, realServiceHost, type ServiceHost, type ServiceSpec } from "./service.ts";
 
-/** The label of the daemon's service. */
-export const NODE_SERVICE_LABEL = "io.operad.next.node";
+export { NODE_SERVICE_LABEL };
 
 const USAGE = "usage: operad node join <server> --code <join code> --fingerprint <SHA256:…> [--dir <folder>] | node run [--dir <folder>]";
 
@@ -60,6 +62,8 @@ export interface NodeMainOptions {
   readonly signal?: AbortSignal | undefined;
   /** What this node has of the agents; a test says, so that no program of its machine is asked. */
   readonly agentVersions?: typeof nodeAgentVersions | undefined;
+  /** The label of the service that runs this daemon; a test says it. */
+  readonly serviceLabel?: (() => string | undefined) | undefined;
 }
 
 class UsageError extends Error {
@@ -98,6 +102,7 @@ export function nodeServiceSpec(dir: string, platform: NodeJS.Platform, env: Env
   return {
     platform,
     label: NODE_SERVICE_LABEL,
+    replaces: EARLIER_NODE_SERVICE_LABEL,
     program: [process.execPath, join(dir, NODE_FILES.current, "bin", "operad.ts")],
     arguments: ["node", "run", "--dir", dir],
     home: dir,
@@ -200,6 +205,9 @@ async function run(args: readonly string[], env: Env, io: NodeIo, options: NodeM
     process.on("SIGTERM", end);
     process.on("SIGINT", end);
   }
+  const platform = options.platform ?? process.platform;
+  const log = (line: string): void => io.error(`${new Date().toISOString()} ${line}\n`);
+  const running = (options.serviceLabel ?? (() => runningService(platform, env)))();
   try {
     const ended = await runDaemon({
       dir,
@@ -207,8 +215,17 @@ async function run(args: readonly string[], env: Env, io: NodeIo, options: NodeM
       privatePem,
       commit: sourceCommit(),
       clock: options.clock ?? daemonSystemClock,
-      log: (line) => io.error(`${new Date().toISOString()} ${line}\n`),
+      log,
       signal,
+      first: () =>
+        moveNodeService({
+          spec: nodeServiceSpec(dir, platform, env),
+          host: options.host ?? realServiceHost(platform, env),
+          dir,
+          server: config.server,
+          running,
+          log,
+        }),
     });
     return ended.kind === "update" ? RESTART_EXIT_CODE : 0;
   } finally {

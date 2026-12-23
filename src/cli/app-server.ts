@@ -5,7 +5,8 @@
  *
  *   bun src/cli/app-server.ts --from <the server folder in the app> [--into <folder>] [--lines]
  *
- * It copies the server to `<into>/<version>/`, whole or not at all; points a
+ * It copies the server to `<into>/<version>/`, whole or not at all; moves a
+ * service installed from an app under its earlier name to the new one; points a
  * service installed from an app at the newer server and restarts it; removes
  * older copies nothing runs from, keeping one; and prints the program the app
  * runs `operad` with. A service that runs from anywhere else (a source
@@ -14,11 +15,12 @@
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { compareServerVersions, isServerVersion, packagedServer, processCommands } from "../platform/packaged.ts";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { messageOf } from "../platform/support.ts";
+import { EARLIER_SERVICE_LABEL } from "./earlier-names.ts";
 import { DEFAULT_SERVICE_LABEL, realServiceHost, serviceFilePath, type ServiceHost } from "./service.ts";
 
 /** What the service of this machine runs. */
@@ -189,6 +191,8 @@ export interface PrepareOptions {
   readonly into: string;
   readonly host: ServiceHost;
   readonly label: string;
+  /** The label the service had before; unset when `label` is one of its own. */
+  readonly replaces?: string | undefined;
   readonly serviceDir?: string | undefined;
   readonly commands?: (() => Promise<readonly string[] | undefined>) | undefined;
   /** Waits on the app's clock between two looks at a service that is being unloaded. */
@@ -205,6 +209,71 @@ export interface Prepared extends ServerProgram {
 const UNLOAD_TRIES = 50;
 const UNLOAD_GAP_MS = 100;
 
+/** Waits until the manager holds `name` no longer. */
+async function unloaded(options: PrepareOptions, name: string): Promise<void> {
+  const wait = options.wait ?? (async (ms: number) => Bun.sleep(ms));
+  for (let attempt = 0; attempt < UNLOAD_TRIES && (await options.host.run(["launchctl", "print", name])).code === 0; attempt += 1) {
+    await wait(UNLOAD_GAP_MS);
+  }
+}
+
+async function load(options: PrepareOptions, plist: string): Promise<void> {
+  const started = await options.host.run(["launchctl", "bootstrap", `gui/${options.host.uid}`, plist]);
+  if (started.code !== 0) throw new Error(`launchctl bootstrap failed: ${started.out.trim()}`);
+}
+
+function pointedAt(text: string, into: string, from: string, to: string): string {
+  return text.replaceAll(escapeXml(`${join(into, from)}${sep}`), escapeXml(`${join(into, to)}${sep}`));
+}
+
+/**
+ * Moves the service an app installed under the earlier label to the new one,
+ * with the same home, port and PATH. The new file waits under a name that is
+ * not loaded at login until the old service is gone, so there are never two to
+ * load, and it stays until the new one is started: a run after a kill finds it
+ * and finishes. A service that runs from anywhere else is left alone.
+ * Undefined when there is nothing to move.
+ */
+async function moveEarlier(options: PrepareOptions, plist: string, bundled: string): Promise<Prepared | undefined> {
+  const label = options.replaces;
+  if (label === undefined) return undefined;
+  const earlier = join(dirname(plist), `${label}.plist`);
+  const waiting = `${plist}.moving`;
+  if (!existsSync(earlier) && !existsSync(waiting)) return undefined;
+  const source = existsSync(earlier) ? earlier : waiting;
+  const service = installedService(source, options.into);
+  if (service.kind !== "app") {
+    if (service.kind === "other" && service.bun !== undefined && service.script !== undefined) {
+      return { bun: service.bun, script: service.script, service: "other", restarted: false };
+    }
+    return undefined;
+  }
+  const installed = copies(options.into).filter((version) => wholeCopy(options.into, version));
+  const version = chooseServer(bundled, installed, service).version ?? bundled;
+  installCopy(options.from, options.into, version);
+  const name = `gui/${options.host.uid}/${label}`;
+  // A new service a person installed since is the one to keep.
+  const replaced = existsSync(plist) && !existsSync(waiting);
+  if (!replaced) {
+    const text = readFileSync(source, "utf8").replace(`<string>${escapeXml(label)}</string>`, `<string>${escapeXml(options.label)}</string>`);
+    writeFileAtomicSync(waiting, pointedAt(text, options.into, service.version, version));
+  }
+  if (existsSync(earlier)) {
+    await options.host.run(["launchctl", "bootout", name]);
+    await unloaded(options, name);
+    rmSync(earlier, { force: true });
+  }
+  if (replaced) return undefined;
+  const next = `gui/${options.host.uid}/${options.label}`;
+  writeFileAtomicSync(plist, readFileSync(waiting, "utf8"));
+  await options.host.run(["launchctl", "bootout", next]);
+  await unloaded(options, next);
+  await load(options, plist);
+  rmSync(waiting, { force: true });
+  pruneCopies(options.into, version, await (options.commands ?? processCommands)());
+  return { ...programOf(join(options.into, version)), service: "app", restarted: true };
+}
+
 /**
  * Points the service file at another copy and, when the service is loaded,
  * loads it again. Only the folder of the program changes: the home, port and
@@ -212,18 +281,14 @@ const UNLOAD_GAP_MS = 100;
  */
 async function repoint(options: PrepareOptions, plist: string, from: string, to: string): Promise<boolean> {
   const text = readFileSync(plist, "utf8");
-  const next = text.replaceAll(escapeXml(`${join(options.into, from)}${sep}`), escapeXml(`${join(options.into, to)}${sep}`));
+  const next = pointedAt(text, options.into, from, to);
   const name = `gui/${options.host.uid}/${options.label}`;
   const loaded = (await options.host.run(["launchctl", "print", name])).code === 0;
   writeFileAtomicSync(plist, next);
   if (!loaded) return false;
   await options.host.run(["launchctl", "bootout", name]);
-  const wait = options.wait ?? (async (ms: number) => Bun.sleep(ms));
-  for (let attempt = 0; attempt < UNLOAD_TRIES && (await options.host.run(["launchctl", "print", name])).code === 0; attempt += 1) {
-    await wait(UNLOAD_GAP_MS);
-  }
-  const started = await options.host.run(["launchctl", "bootstrap", `gui/${options.host.uid}`, plist]);
-  if (started.code !== 0) throw new Error(`launchctl bootstrap failed: ${started.out.trim()}`);
+  await unloaded(options, name);
+  await load(options, plist);
   return true;
 }
 
@@ -239,6 +304,8 @@ export async function prepareServer(options: PrepareOptions): Promise<Prepared> 
     options.host.userHome,
   );
   if (plist === undefined) throw new Error("the desktop app runs on a Mac");
+  const moved = await moveEarlier(at, plist, bundled);
+  if (moved !== undefined) return moved;
   const service = installedService(plist, into);
   if (service.kind === "other" && service.bun !== undefined && service.script !== undefined) {
     return { bun: service.bun, script: service.script, service: "other", restarted: false };
@@ -276,6 +343,7 @@ async function main(args: readonly string[]): Promise<number> {
     into: resolve(option(args, "--into") ?? serverCopies(userHome)),
     host: { ...realServiceHost(), userHome },
     label: process.env.OPERAD_SERVICE_LABEL ?? DEFAULT_SERVICE_LABEL,
+    replaces: process.env.OPERAD_SERVICE_LABEL === undefined ? EARLIER_SERVICE_LABEL : undefined,
     serviceDir: process.env.OPERAD_SERVICE_DIR,
   });
   process.stdout.write(args.includes("--lines") ? `${prepared.bun}\n${prepared.script}\n` : `${JSON.stringify(prepared)}\n`);

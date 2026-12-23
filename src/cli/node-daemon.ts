@@ -86,9 +86,14 @@ export interface DaemonOptions {
   readonly log: (line: string) => void;
   /** Ends the daemon. */
   readonly signal?: AbortSignal | undefined;
+  /** Runs once the folder is this daemon's alone; "moved" ends it, for another service to run the folder. */
+  readonly first?: (() => Promise<"go" | "moved">) | undefined;
 }
 
-export type DaemonEnd = { readonly kind: "update"; readonly commit: string } | { readonly kind: "stopped" };
+export type DaemonEnd =
+  | { readonly kind: "update"; readonly commit: string }
+  | { readonly kind: "stopped" }
+  | { readonly kind: "moved" };
 
 /** The wait after `failures` failures in a row. */
 export function backoffMs(failures: number): number {
@@ -368,6 +373,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
 async function runAlone(options: DaemonOptions): Promise<DaemonEnd> {
   const runs = new NodeRuns({ dir: options.dir, server: base(options.config.server), log: options.log });
   await runs.sweep();
+  if ((await options.first?.()) === "moved") return { kind: "moved" };
   try {
     return await connectLoop(options, runs);
   } finally {

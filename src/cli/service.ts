@@ -7,12 +7,13 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, win32 } from "node:path";
+import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { killProcessGroup, systemClock, type Clock } from "../platform/process-group.ts";
 
-export const DEFAULT_SERVICE_LABEL = "io.operad.next";
+export const DEFAULT_SERVICE_LABEL = "io.operad.server";
 
 export interface ServiceSpec {
   readonly platform: NodeJS.Platform;
@@ -32,6 +33,10 @@ export interface ServiceSpec {
   readonly logFile?: string | undefined;
   /** What the systemd unit says it is; the server's when unset. */
   readonly description?: string | undefined;
+  /** The label this service had before: a service of that name is removed before this one is installed. */
+  readonly replaces?: string | undefined;
+  /** A unit this one's start stops first (systemd): for a service that moves itself. */
+  readonly conflicts?: string | undefined;
 }
 
 /** What the service manager and the file system do for us; a test supplies a fake. */
@@ -40,7 +45,13 @@ export interface ServiceHost {
   readonly uid: number;
   readonly userHome: string;
   run(command: readonly string[]): Promise<{ readonly code: number; readonly out: string }>;
+  /** Writes the file whole or not at all. */
   write(path: string, text: string, encoding: "utf8" | "utf16le"): void;
+  /** The text of a file, undefined when it cannot be read as one. */
+  read(path: string): string | undefined;
+  /** The names in a folder, none when it is not there. */
+  list(folder: string): readonly string[];
+  /** Removes a file or a folder; nothing there is not an error. */
   remove(path: string): void;
   exists(path: string): boolean;
 }
@@ -73,11 +84,20 @@ export function realServiceHost(platform: NodeJS.Platform = process.platform, en
       }
     },
     write(path, text, encoding) {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, encoding === "utf16le" ? Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]) : text);
+      writeFileAtomicSync(path, encoding === "utf16le" ? Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]) : text);
+    },
+    read(path) {
+      try {
+        return readFileSync(path, "utf8");
+      } catch {
+        return undefined;
+      }
+    },
+    list(folder) {
+      return existsSync(folder) ? readdirSync(folder) : [];
     },
     remove(path) {
-      rmSync(path, { force: true });
+      rmSync(path, { recursive: true, force: true });
     },
     exists: existsSync,
   };
@@ -366,9 +386,10 @@ function systemdQuote(item: string): string {
 export function systemdUnitText(spec: ServiceSpec): string {
   const command = [spec.program[0] ?? "", ...serveArguments(spec)].map(systemdQuote).join(" ");
   const path = servicePath(spec.path, "", [], spec.platform, true).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  const conflicts = spec.conflicts === undefined ? "" : `Conflicts=${unitName(spec.conflicts)}\nAfter=${unitName(spec.conflicts)}\n`;
   return `[Unit]
 Description=${spec.description ?? "operad server"} (${spec.label})
-
+${conflicts}
 [Service]
 ExecStart=${command}
 Environment="PATH=${path}"
@@ -466,8 +487,80 @@ function domain(host: ServiceHost): string {
   return `gui/${host.uid}`;
 }
 
+/** The spec of the service that is installed: the one under the earlier name while only that one is there. */
+export function presentService(spec: ServiceSpec, host: ServiceHost): ServiceSpec {
+  if (spec.replaces === undefined) return spec;
+  const path = serviceFilePath(spec, host.userHome);
+  const earlier = serviceFilePath({ ...spec, label: spec.replaces }, host.userHome);
+  if (path === undefined || earlier === undefined || host.exists(path) || !host.exists(earlier)) return spec;
+  return { ...spec, label: spec.replaces };
+}
+
+/**
+ * Copies the files of the earlier unit's drop-in folder to the new one's, and
+ * says whether all of them are there now. A file the new folder already has
+ * with other text stays, and so does the earlier folder.
+ */
+export function copyDropIns(spec: ServiceSpec, host: ServiceHost): boolean {
+  const unit = serviceFilePath(spec, host.userHome);
+  if (spec.platform !== "linux" || unit === undefined || spec.replaces === undefined) return true;
+  const from = join(dirname(unit), `${unitName(spec.replaces)}.d`);
+  let all = true;
+  for (const name of host.list(from)) {
+    const text = host.read(join(from, name));
+    const target = join(`${unit}.d`, name);
+    const there = host.read(target);
+    if (text !== undefined && there === undefined) host.write(target, text, "utf8");
+    else if (text === undefined || there !== text) all = false;
+  }
+  return all;
+}
+
+/**
+ * Removes the service of the earlier name, so that two never run on one home.
+ * Every step may run again, so a kill in the middle is put right by the next
+ * run. On Linux its drop-in folder moves to the new name.
+ */
+export async function removeEarlierService(spec: ServiceSpec, host: ServiceHost): Promise<void> {
+  const label = spec.replaces;
+  if (label === undefined) return;
+  if (spec.platform === "win32") {
+    if ((await host.run(["schtasks", "/Query", "/TN", label])).code !== 0) return;
+    await host.run(["schtasks", "/End", "/TN", label]);
+    await must(host, ["schtasks", "/Delete", "/TN", label, "/F"]);
+    return;
+  }
+  const path = serviceFilePath({ ...spec, label }, host.userHome);
+  if (path === undefined) return;
+  if (spec.platform === "darwin") {
+    // A move the desktop app did not finish must not bring the service back.
+    const unfinished = serviceFilePath(spec, host.userHome);
+    if (unfinished !== undefined) host.remove(`${unfinished}.moving`);
+    if (!host.exists(path)) return;
+    const name = `${domain(host)}/${label}`;
+    const out = await host.run(["launchctl", "bootout", name]);
+    // Booting out what is not loaded fails too: only one that is still loaded stops the move.
+    if (out.code !== 0 && (await host.run(["launchctl", "print", name])).code === 0) {
+      throw new ServiceError(`launchctl bootout ${name} failed: ${out.out.trim()}`);
+    }
+    host.remove(path);
+    return;
+  }
+  const dropIns = `${path}.d`;
+  const installed = host.exists(path);
+  const moved = copyDropIns(spec, host);
+  if (installed) {
+    await must(host, ["systemctl", "--user", "disable", "--now", unitName(label)]);
+    host.remove(path);
+  }
+  const folder = host.exists(dropIns);
+  if (folder && moved) host.remove(dropIns);
+  if (installed || folder) await host.run(["systemctl", "--user", "daemon-reload"]);
+}
+
 /** Writes the service and has the manager start it. Installing again replaces it. */
 export async function installService(spec: ServiceSpec, host: ServiceHost): Promise<void> {
+  await removeEarlierService(spec, host);
   const path = serviceFilePath(spec, host.userHome);
   if (spec.platform === "darwin" && path !== undefined) {
     // An earlier load of the same label would make the bootstrap fail.
@@ -495,6 +588,7 @@ export async function installService(spec: ServiceSpec, host: ServiceHost): Prom
 
 /** Stops the service and removes it. Safe when it is not installed. */
 export async function uninstallService(spec: ServiceSpec, host: ServiceHost): Promise<void> {
+  await removeEarlierService(spec, host);
   const path = serviceFilePath(spec, host.userHome);
   if (spec.platform === "darwin" && path !== undefined) {
     await host.run(["launchctl", "bootout", `${domain(host)}/${spec.label}`]);
