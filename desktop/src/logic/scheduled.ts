@@ -53,11 +53,14 @@ function weekdayName(day: number, reading: Reading): string {
   return new Intl.DateTimeFormat(localeOf(language), { timeZone: "UTC", weekday: language === "zh-Hans" ? "short" : "long" }).format(at);
 }
 
-/** A date as the language writes it: `Fri 18 Dec` in English, with the weekday when asked, and `12月18日周五` in Chinese. */
+/** A date as the language writes it: `Fri 18 Dec` in English, with the weekday when asked, and `12月18日 周五` in Chinese. */
 function dateText(at: number, reading: Reading, withWeekday: boolean): string {
   const language = reading.language ?? wordsLanguage();
-  if (language === "zh-Hans") return formatter({ ...(withWeekday ? { weekday: "short" as const } : {}), day: "numeric", month: "long" }, reading).format(at);
   const part = (options: Intl.DateTimeFormatOptions): string => formatter(options, reading).format(at);
+  if (language === "zh-Hans") {
+    const date = part({ day: "numeric", month: "long" });
+    return withWeekday ? `${date} ${part({ weekday: "short" })}` : date;
+  }
   return [...(withWeekday ? [part({ weekday: "short" })] : []), part({ day: "numeric" }), part({ month: "short" })].join(" ");
 }
 
