@@ -104,6 +104,8 @@ function routes(w: World, origin: string = LOCAL): Record<string, (request: Stub
       w.made.push(body);
       return w.make(body);
     },
+    // A bot's page: a new bot has nothing on it yet.
+    [`GET ${origin}/v1/bots/*/page`]: () => ({ body: { main: { working: false, waiting: false }, topics: [], closedTopics: 0, tasks: [], scheduled: [] } }),
     [`GET ${origin}/v1/bots/*`]: (request) => {
       if (lastPart(request) === "options") {
         w.optionsReads += 1;
@@ -467,7 +469,7 @@ test("Create sends the draft and opens the bot's chat; the sidebar lists the bot
   await app.type("id:name", "  Scout ");
   await app.press("id:access:full");
   await app.press("id:create");
-  await app.waitFor("id:chat:scout");
+  await app.waitFor("id:settings:scout");
   expect(w.made).toEqual([{ name: "Scout", agent: "claude", access: "full", skillPaths: [] }]);
   expect(app.shows("id:bot-new")).toBe(false);
   await app.waitFor("id:nav:bot:scout");
@@ -483,7 +485,7 @@ test("Return in the name creates the bot too, and Create is asked of the server 
   await app.submit("id:name");
   expect(app.enabled("id:create")).toBe(false);
   await app.clock?.runFor(3_000);
-  await app.waitFor("id:chat:x");
+  await app.waitFor("id:settings:x");
   expect(w.made).toHaveLength(1);
 });
 
@@ -505,7 +507,7 @@ test("Cancel goes back to where the person was: the inbox, a page of Tasks, a bo
   await app.press("id:new-bot");
   await app.press("id:cancel");
   expect(app.accessibility("id:nav:bot:research")?.selected).toBe(true);
-  expect(app.shows("id:chat:research")).toBe(true);
+  expect(app.shows("id:settings:research")).toBe(true);
   // The plus again, while the page is open, is the same page, and Cancel still goes back to the bot's page.
   await app.press("id:new-bot");
   await app.press("id:new-bot");
@@ -553,7 +555,7 @@ test("an answer that comes after the page was left is dropped: options read late
   await second.clock?.runFor(6_000);
   // The bot was made, but the app did not follow the answer to the page of its chat.
   expect(slow.made).toHaveLength(1);
-  expect(second.shows("id:chat:late")).toBe(false);
+  expect(second.shows("id:settings:late")).toBe(false);
   expect(second.accessibility("id:nav:inbox")?.selected).toBe(true);
 });
 
@@ -1059,8 +1061,10 @@ test("640px: Back from Settings, opened from the bot's chat, goes to the chat ag
   await app.press("id:back");
   await app.waitFor("id:draft");
   expect(app.shows("id:bot-fields")).toBe(false);
-  // The chat's own Back goes to the bot, and Settings is on the bar of the bot's page.
-  expect(app.accessibility("id:back")?.name).toBe("Back: Research");
+  // The bot's page is its chat: there is no Back, its name opens the list, and Settings is on the bar.
+  expect(app.shows("id:back")).toBe(false);
+  expect(app.shows("id:bot-name")).toBe(true);
+  expect(app.shows("id:settings:research")).toBe(true);
 });
 
 test("a rename Back: Settings opened from the page that was opened with the old name goes back with the name of the list", async () => {
@@ -1420,7 +1424,7 @@ test("another server paired while Create waits: the old server's answer opens no
   expect(w.made).toHaveLength(1);
   await pairOther(app);
   await app.clock?.runFor(10_000);
-  expect(app.shows("id:chat:scout")).toBe(false);
+  expect(app.shows("id:settings:scout")).toBe(false);
   expect(app.shows("id:nav:bot:scout")).toBe(false);
   expect(app.shows("id:bot-new")).toBe(false);
   expect(app.texts()).not.toContain("Scout");
@@ -1567,7 +1571,7 @@ test("the plus of the 72px sidebar is ink under the pointer and with the keyboar
   expect(app.shows("id:new-bot:ink")).toBe(false);
 });
 
-test("640px: Create opens the new bot's chat, not its list of tasks, and Back goes to the bot", async () => {
+test("640px: Create opens the new bot's chat, not its list of tasks, with its name to open the list", async () => {
   const w = world();
   const app = await newBotPage(w, { width: 640 });
   await app.type("id:name", "Scout");
@@ -1576,8 +1580,8 @@ test("640px: Create opens the new bot's chat, not its list of tasks, and Back go
   expect(app.shows("id:bot-new")).toBe(false);
   expect(app.shows("id:open-owner:scout")).toBe(false);
   expect(app.texts()).toContain("Scout");
-  await app.press("id:back");
-  await app.waitFor("id:open-owner:scout");
+  expect(app.shows("id:back")).toBe(false);
+  expect(app.shows("id:bot-name")).toBe(true);
 });
 
 // The text of a row of a choice's menu is centred in its row, measured: every row, both languages, every text size.

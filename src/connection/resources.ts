@@ -112,6 +112,7 @@ import {
   type FoundTask,
   type ServedProject,
 } from "./tools.ts";
+import { readBotPage } from "./bot-page.ts";
 import { closeTopic, listTopics, makeTopic, renameTopic, topicJson, type TopicSync } from "./topics.ts";
 import { copyMcpServer } from "../bots/mcp.ts";
 
@@ -698,7 +699,7 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
 
 // --- handlers ------------------------------------------------------------
 
-function scheduledJson(view: ScheduledView): Json {
+export function scheduledJson(view: ScheduledView): Json {
   const { start, rule, ...rest } = view;
   return {
     ...(rest as unknown as Record<string, Json>),
@@ -1583,6 +1584,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     return { started: refusedAs(() => dreaming.request(bot.id), [DreamingRefused], refusedWith(409)) };
   },
   listTopics: (input, options) => listTopics(options, botNamed(options, param(input, "bot"))),
+  readBotPage: (input, options) => readBotPage(options, botNamed(options, param(input, "bot"))),
   makeTopic: (input, options) => makeTopic(options, botNamed(options, param(input, "bot")), body(input).title),
   renameTopic: (input, options) => renameTopic(options, param(input, "chat"), body(input).title),
   closeTopic: (input, options) => closeTopic(options, param(input, "chat"), true),

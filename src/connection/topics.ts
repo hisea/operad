@@ -8,7 +8,7 @@
  */
 
 import { botChatInput, botOfChat, syncBotChat, type Bot } from "../bots/index.ts";
-import { CHAT_OBJECT_TYPE, type Chat } from "../chats/index.ts";
+import { CHAT_OBJECT_TYPE, type Chat, type ChatHead } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { HttpRefusal, type ResourcesOptions } from "./resources.ts";
 import { topicOfChatId, type TelegramTarget } from "./telegram/bindings.ts";
@@ -36,7 +36,7 @@ function topicPrefix(botId: string): string {
 }
 
 /** The ids of every chat beside a bot's own, in id order. */
-function topicIds(options: ResourcesOptions, botId: string): string[] {
+export function topicIds(options: ResourcesOptions, botId: string): string[] {
   const prefix = topicPrefix(botId);
   const ids: string[] = [];
   let cursor: string | undefined;
@@ -49,8 +49,14 @@ function topicIds(options: ResourcesOptions, botId: string): string[] {
 }
 
 /** Whether a topic came from Telegram: opened by a Telegram topic, not made in an app. */
-export function fromTelegram(chat: Chat): boolean {
+export function fromTelegram(chat: Pick<Chat, "id" | "origin">): boolean {
   return chat.origin !== APP_ORIGIN && topicOfChatId(chat.id) !== undefined;
+}
+
+/** The first line of something said, as a row says it; undefined when it is blank. */
+export function lastLineOf(text: string): string | undefined {
+  const line = text.trim().split(/\r?\n/, 1)[0]?.trim() ?? "";
+  return line.length === 0 ? undefined : line.slice(0, LAST_LINE_MAX);
 }
 
 /** The last thing said in a topic, person's or bot's, and when; the topic's own time when nothing was. */
@@ -58,8 +64,8 @@ function lastOf(chat: Chat): { readonly line?: string; readonly at: number } {
   for (let at = chat.messages.length - 1; at >= 0; at -= 1) {
     const message = chat.messages[at];
     if (message === undefined || message.role === "note") continue;
-    const line = message.text.trim().split(/\r?\n/, 1)[0]?.trim() ?? "";
-    return { ...(line.length === 0 ? {} : { line: line.slice(0, LAST_LINE_MAX) }), at: message.time };
+    const line = lastLineOf(message.text);
+    return { ...(line === undefined ? {} : { line }), at: message.time };
   }
   return { at: chat.createdAt };
 }
@@ -67,12 +73,17 @@ function lastOf(chat: Chat): { readonly line?: string; readonly at: number } {
 /** One topic as the HTTP interface gives it. */
 export function topicJson(chat: Chat, botId: string): Record<string, unknown> {
   const last = lastOf(chat);
+  return topicFields(chat, botId, last.line, last.at);
+}
+
+/** The same from a chat without its history and its last words. */
+export function topicFields(chat: ChatHead, botId: string, lastLine: string | undefined, lastAt: number): Record<string, unknown> {
   return {
     chat: chat.id,
     bot: botId,
     ...(chat.title === undefined ? {} : { title: chat.title }),
-    ...(last.line === undefined ? {} : { lastLine: last.line }),
-    lastAt: last.at,
+    ...(lastLine === undefined ? {} : { lastLine }),
+    lastAt,
     fromTelegram: fromTelegram(chat),
     closed: chat.closedAt !== undefined,
   };

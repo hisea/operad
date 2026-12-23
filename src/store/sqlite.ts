@@ -324,7 +324,7 @@ class SqliteStore implements Store {
   readSync(options: ReadOptions = {}): readonly Fact[] {
     this.assertReadOptions(options);
     this.assertOpen();
-    return this.selectFacts(options.after ?? 0, options.object, options.kinds).map((row) => factOfRow(row, this.paths));
+    return this.selectFacts(options).map((row) => factOfRow(row, this.paths));
   }
 
   watch(listener: (fact: Fact) => void, options: WatchOptions = {}): () => void {
@@ -748,7 +748,7 @@ class SqliteStore implements Store {
 
   private async *readRows(options: ReadOptions): AsyncGenerator<Fact> {
     this.assertOpen();
-    const rows = this.selectFacts(options.after ?? 0, options.object, options.kinds);
+    const rows = this.selectFacts(options);
     for (const row of rows) yield factOfRow(row, this.paths);
   }
 
@@ -820,13 +820,11 @@ class SqliteStore implements Store {
       }
       for (const kind of options.kinds) assertName(kind, "read kind");
     }
+    if (options.newest !== undefined) assertPosition(options.newest, "newest");
+    if (options.before !== undefined) assertPosition(options.before, "before");
   }
 
-  private selectFacts(
-    after: number,
-    object: ObjectRef | undefined,
-    kinds: readonly string[] | undefined,
-  ): FactRow[] {
+  private selectFacts({ after = 0, object, kinds, newest, before }: ReadOptions): FactRow[] {
     const where = ["seq > ?"];
     const params: (string | number)[] = [after];
     if (object !== undefined) {
@@ -838,10 +836,15 @@ class SqliteStore implements Store {
       where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
       params.push(...kinds);
     }
+    if (before !== undefined) {
+      where.push("seq < ?");
+      params.push(before);
+    }
+    if (newest !== undefined) params.push(newest);
     const sql =
       "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts WHERE " +
       where.join(" AND ") +
-      " ORDER BY seq";
+      (newest === undefined ? " ORDER BY seq" : " ORDER BY seq DESC LIMIT ?");
     this.onQuery?.(sql);
     return this.database.query<FactRow, (string | number)[]>(sql).all(...params);
   }
