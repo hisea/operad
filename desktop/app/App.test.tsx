@@ -10,7 +10,7 @@ import darkIcon from "./icons/dark.png";
 import lightIcon from "./icons/light.png";
 import paperDarkIcon from "./icons/paper-dark.png";
 import paperIcon from "./icons/paper.png";
-import { UNTOLD, bot, chat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
+import { bot, chat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
 import type { ChainLink, Chat, Finding, LinkProgress, LinkProgressState, Message, Question, TaskBarStep, TaskDetail, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { builds } from "./pages";
 import { framed, indicatorOf } from "./indicator";
