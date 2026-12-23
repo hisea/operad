@@ -25,9 +25,17 @@ operad 为一个人做四件事：
 
 ## 安装
 
-需要 [Bun](https://bun.com)、git，以及上面至少一个装好并登录的 Agent：operad 用的是你自己的 Agent 和账号。桌面应用另外需要 macOS，打包要用 [Native Shell](https://nsh.dev)（`nsh`）和 Rust。
+在装有 macOS 14 或更新版本的 Apple 芯片 Mac 上，从[最新发布](https://github.com/hisea/operad/releases/latest)下载磁盘映像，把 operad 移到“应用程序”；或者：
 
-在本仓库的克隆里：
+```sh
+brew install --cask hisea/tap/operad
+```
+
+打开应用即可，它自带服务器。另外需要 git，以及上面至少一个装好并登录的 Agent：operad 用的是你自己的 Agent 和账号。`brew uninstall` 会移除应用和它安装的服务，你在 `~/.operad` 里的数据保留不动。
+
+### 从源码安装
+
+用于 Linux 和 Intel Mac，或者要改 operad 本身时。另外需要 [Bun](https://bun.com)；桌面应用需要 macOS，打包要用 [Native Shell](https://nsh.dev)（`nsh`）和 Rust。在本仓库的克隆里：
 
 ```sh
 bun install

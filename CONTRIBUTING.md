@@ -47,6 +47,51 @@ user manual (`docs/user/`), which the server tests check. If the base
 cannot be found or the change cannot be read, it runs everything; set
 `OPERAD_CHECK_ALL=1` to run everything by hand.
 
+## Release the app
+
+A release is a signed, notarized disk image on the GitHub releases of
+hisea/operad and the `operad` cask in hisea/homebrew-tap. Its version is
+`0.7.<commit count>` and its tag `v<version>`. It is made on a Mac with Apple
+Silicon from a commit that is on origin's main, in a clone with its whole
+history.
+
+Needed once: `nsh`, Rust, `gh` signed in, the tailscale library
+(`bash scripts/build-libtailscale.sh darwin-arm64`, which needs Go), a
+Developer ID Application identity, and a notary profile that `notarytool` keeps
+in the keychain (`xcrun notarytool store-credentials <name>`). The release
+takes the profile by its name only.
+
+1. Prepare. It runs the packaging test first, then builds the app, has Apple
+   notarize the app and the image, and checks a copy taken out of the image:
+
+   ```sh
+   bun scripts/release.ts prepare --sign "Developer ID Application: <name> (<team>)" --notary-profile <name>
+   ```
+
+   `--commit <rev>` picks another commit than HEAD and `--out <dir>` another
+   folder than `dist/release`. It publishes nothing. When Apple rejects a file,
+   Apple's log of it is printed.
+2. Read what is in the out folder. Rewrite `release-notes.md` for the people who
+   read it: it is a draft. Try the app from the `.dmg`.
+3. Publish. Only the lead runs this, on the owner's word:
+
+   ```sh
+   bun scripts/release.ts publish --out dist/release
+   ```
+
+   It checks everything again, makes the tag and the release, downloads the
+   file back without a login and compares its SHA-256.
+4. Put the recipe it prints into `Casks/operad.rb` of hisea/homebrew-tap.
+
+To try the steps without Apple, use `--sign - --skip-apple` in place of the
+identity and the profile. What this makes is never published.
+
+The packaging test takes many minutes and no check runs it. To run it alone:
+
+```sh
+OPERAD_PACKAGE_TEST=1 bun test --timeout 30000 test/heavy/desktop-package.test.ts
+```
+
 ## The user manual
 
 `docs/user/` says how operad works, for agents: a bot and a session that leads
