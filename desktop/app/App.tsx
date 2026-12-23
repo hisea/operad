@@ -650,7 +650,6 @@ function Page(props: { readonly client: OperadClient }) {
     untracked(() => topicsReader.request());
   });
   // The route whose rename was ended: a later draw of the same page does not open the field again.
-  let renamed: Route | undefined;
   const go = (next: Route): void => {
     if (next.page !== "chat") streamReconnecting.set(false);
     // A topic's message field names its own chat; a bot's settings go back to the bot's.
