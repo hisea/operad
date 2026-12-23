@@ -34,7 +34,7 @@ const TEXTS = [
 /** What the live mask sends for these pieces. */
 function sent(pieces: readonly string[], secrets: readonly string[]): string {
   const mask = new LiveMask();
-  return pieces.map((piece) => mask.push(piece, secrets)).join("");
+  return pieces.map((piece) => mask.push(piece, secrets).text).join("");
 }
 
 /** What may be sent of a text: what it masks to, less an end that could begin a value. */
@@ -44,7 +44,7 @@ function check(text: string, pieces: readonly string[], secrets: readonly string
   expect(full.startsWith(out)).toBe(true);
   // An end that begins no value is closed by a character none has, and then everything is sent.
   const mask = new LiveMask();
-  const closed = pieces.map((piece) => mask.push(piece, secrets)).join("") + mask.push("|", secrets);
+  const closed = pieces.map((piece) => mask.push(piece, secrets).text).join("") + mask.push("|", secrets).text;
   expect(closed).toBe(whole(`${text}|`, secrets));
   for (const secret of secrets) expect(out).not.toContain(secret);
 }
@@ -66,7 +66,7 @@ describe("a reply cut into pieces", () => {
       const mask = new LiveMask();
       let out = "";
       for (let at = 0; at < text.length; at += 1) {
-        out += mask.push(text.charAt(at), SECRETS);
+        out += mask.push(text.charAt(at), SECRETS).text;
         // Whatever follows, what was sent stays the start of what the whole masks to.
         for (const rest of ["", ...SECRETS.flatMap((secret) => [secret, secret.slice(3)])]) {
           expect(whole(text.slice(0, at + 1) + rest, SECRETS).startsWith(out)).toBe(true);
@@ -82,14 +82,23 @@ describe("a reply cut into pieces", () => {
 
   test("a value added while the reply runs is not sent, also when it began in what was sent", () => {
     const mask = new LiveMask();
-    const first = mask.push("the key is sk-li", []);
-    const later = ["sk-live-0123456789"];
-    const rest = mask.push("ve-0123456789 done", later);
-    expect(first + rest).toBe("the key is sk-li*** done");
+    expect(mask.push("the key is sk-li", [])).toEqual({ again: false, text: "the key is sk-li" });
+    expect(mask.push("ve-0123456789 done", ["sk-live-0123456789"])).toEqual({ again: true, text: "the key is *** done" });
     // Held back when it came: nothing of it goes out.
     const early = new LiveMask();
-    expect(early.push("a sk-li", ["sk-live-0123456789"])).toBe("a ");
-    expect(early.push("ve-0123456789.", ["sk-live-0123456789"])).toBe("***.");
+    const set = ["sk-live-0123456789"];
+    expect(early.push("a sk-li", set).text).toBe("a ");
+    expect(early.push("ve-0123456789.", set).text).toBe("***.");
+  });
+
+  test("a value added however long after it was said is found, around a shorter one that was masked in it", () => {
+    const long = `token-1${"9".repeat(20_000)}`;
+    const mask = new LiveMask();
+    mask.push(`it is ${long}`, ["token-1"]);
+    for (let at = 0; at < 100; at += 1) mask.push("words ".repeat(100), ["token-1"]);
+    const { again, text } = mask.push("", ["token-1", long]);
+    expect(again).toBe(true);
+    expect(text).toBe(`it is ***${"words ".repeat(10_000)}`);
   });
 
   test("only the new piece and a short end are looked at, however long the reply", () => {
@@ -98,7 +107,7 @@ describe("a reply cut into pieces", () => {
       const mask = new LiveMask();
       for (let at = 0; at < pieces; at += 1) {
         mask.push("words and abcd ".repeat(10), SECRETS);
-        const held: unknown = Reflect.get(mask, "text");
+        const held: unknown = Reflect.get(mask, "held");
         longest = Math.max(longest, typeof held === "string" ? held.length : Infinity);
       }
       return longest;
@@ -107,37 +116,79 @@ describe("a reply cut into pieces", () => {
   });
 });
 
+/** A chat whose agent is writing: what a watcher from the start shows, and what one that comes now is given. */
+async function writing(): Promise<{
+  readonly mask: SecretMask;
+  readonly say: (piece: string) => Promise<void>;
+  readonly shown: () => string;
+  readonly late: () => string;
+  readonly end: () => Promise<void>;
+}> {
+  const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
+  const adapter = new FakeAdapter();
+  const mask = new SecretMask();
+  const chats = openChats({ store, adapters: [adapter], mask });
+  const chat = chats.open({ agent: "fake", folder: "/tmp" });
+  let shown = "";
+  let arrived = (): void => undefined;
+  chats.watchOutput(chat.id, (output) => {
+    shown = shown.slice(0, output.from) + output.text;
+    arrived();
+  });
+  const done = chats.sendMessage(chat.id, { text: "go" });
+  while (adapter.lastSession === undefined) await new Promise((resolve) => setImmediate(resolve));
+  const session = adapter.lastSession;
+  return {
+    mask,
+    say: async (piece) => {
+      const told = new Promise<void>((resolve) => (arrived = resolve));
+      session.text(piece);
+      await told;
+    },
+    shown: () => shown,
+    late: () => {
+      let given = "";
+      chats.watchOutput(chat.id, (output) => (given = output.text))();
+      return given;
+    },
+    end: async () => {
+      session.end();
+      await done;
+      store.close();
+    },
+  };
+}
+
 describe("the live output of a chat", () => {
   test("a value that becomes secret after it was sent is told again masked, and a new watcher never gets it", async () => {
-    const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
-    const adapter = new FakeAdapter();
-    const mask = new SecretMask();
-    const chats = openChats({ store, adapters: [adapter], mask });
-    const chat = chats.open({ agent: "fake", folder: "/tmp" });
-    let shown = "";
-    let arrived = (): void => undefined;
-    const next = (): Promise<void> => new Promise((resolve) => (arrived = resolve));
-    chats.watchOutput(chat.id, (output) => {
-      shown = shown.slice(0, output.from) + output.text;
-      arrived();
-    });
-    let told = next();
-    const done = chats.sendMessage(chat.id, { text: "go" });
-    while (adapter.lastSession === undefined) await new Promise((resolve) => setImmediate(resolve));
-    const session = adapter.lastSession;
-    session.text("token-12345678 ");
-    await told;
-    expect(shown).toBe("token-12345678 ");
-    mask.begin("another", ["token-12345678"]);
-    told = next();
-    session.text("and on");
-    await told;
-    expect(shown).toBe("*** and on");
-    let late = "";
-    chats.watchOutput(chat.id, (output) => (late = output.text))();
-    expect(late).toBe("*** and on");
-    session.end();
-    await done;
-    store.close();
+    const reply = await writing();
+    await reply.say("token-12345678 ");
+    expect(reply.shown()).toBe("token-12345678 ");
+    reply.mask.begin("another", ["token-12345678"]);
+    await reply.say("and on");
+    expect(reply.shown()).toBe("*** and on");
+    expect(reply.late()).toBe("*** and on");
+    await reply.end();
+  });
+
+  test("a longer value that begins with one already masked leaves no rest of itself", async () => {
+    const reply = await writing();
+    reply.mask.begin("one", ["token-1"]);
+    await reply.say("it is token-12345678 ");
+    expect(reply.shown()).toBe("it is ***2345678 ");
+    reply.mask.begin("two", ["token-12345678"]);
+    await reply.say("and on");
+    expect(reply.shown()).toBe("it is *** and on");
+    expect(reply.late()).toBe("it is *** and on");
+    await reply.end();
+  });
+
+  test("a value added while the agent says nothing is not given to a new watcher, and the others are told again", async () => {
+    const reply = await writing();
+    await reply.say("token-12345678 ");
+    reply.mask.begin("another", ["token-12345678"]);
+    expect(reply.late()).toBe("*** ");
+    expect(reply.shown()).toBe("*** ");
+    await reply.end();
   });
 });

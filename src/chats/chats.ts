@@ -252,7 +252,7 @@ class ChatService implements Chats {
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   /** What hides the values in each running reply, and the set it last did so with. */
-  private readonly liveMasks = new Map<string, { readonly mask: LiveMask; secrets: readonly string[] }>();
+  private readonly liveMasks = new Map<string, LiveMask>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
   private readonly liveItems = new Map<string, Map<number, ChatLiveItem>>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
@@ -1130,6 +1130,8 @@ class ChatService implements Chats {
       listeners = new Set();
       this.outputListeners.set(chatId, listeners);
     }
+    // A value may have become secret since the last piece: what a new watcher is given is masked with the set of now.
+    if (this.liveMasks.has(chatId)) this.pushOutput(chatId, "");
     listeners.add(listener);
     const sofar = this.outputs.get(chatId);
     if (sofar !== undefined && sofar.length > 0) listener({ from: 0, text: sofar });
@@ -1173,29 +1175,26 @@ class ChatService implements Chats {
 
   // Live output: a value split over pieces is masked too, so the end that could begin one waits for the next piece.
   private pushOutput(chatId: string, piece: string): void {
-    const secrets = this.mask.values();
     let live = this.liveMasks.get(chatId);
     if (live === undefined) {
-      live = { mask: new LiveMask(), secrets };
+      live = new LiveMask();
       this.liveMasks.set(chatId, live);
     }
-    if (live.secrets !== secrets) {
-      live.secrets = secrets;
-      this.remaskOutput(chatId);
-    }
-    const out = live.mask.push(piece, secrets);
-    if (out.length > 0) this.addOutput(chatId, out);
+    const { again, text } = live.push(piece, this.mask.values());
+    if (again) this.tellAgain(chatId, text);
+    else if (text.length > 0) this.addOutput(chatId, text);
   }
 
-  // The set of values changed: what was sent is kept and told again as the new set has it, so that nobody who
-  // starts to watch now is given a value that became secret after it was sent.
-  private remaskOutput(chatId: string): void {
-    const before = this.outputs.get(chatId);
-    if (before === undefined) return;
-    const masked = this.mask.text(before);
-    if (masked === before) return;
-    this.outputs.set(chatId, masked);
-    for (const listener of [...(this.outputListeners.get(chatId) ?? [])]) listener({ from: 0, text: masked });
+  // The set of values changed: `text` is the reply as the new set has it. Where it does not only add to what was
+  // sent, it replaces all of it, so that a value that became secret after it was sent is in no watcher's copy.
+  private tellAgain(chatId: string, text: string): void {
+    const before = this.outputs.get(chatId) ?? "";
+    if (text.startsWith(before)) {
+      if (text.length > before.length) this.addOutput(chatId, text.slice(before.length));
+      return;
+    }
+    this.outputs.set(chatId, text);
+    for (const listener of [...(this.outputListeners.get(chatId) ?? [])]) listener({ from: 0, text });
   }
 
   private addOutput(chatId: string, text: string): void {
