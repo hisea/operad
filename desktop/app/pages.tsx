@@ -1288,21 +1288,33 @@ function InboxTaskSheet(props: {
           () => undefined,
         )
       : undefined;
-  // The folder of the task, from its detail: read again when the task has changed.
+  // The folder of the task, from its detail: cleared when another task is shown or a read fails, and kept while the
+  // same task is only read again.
   const folder = signal<string | undefined>(undefined);
   const readAt = computed(() => {
     const task = currentTask();
     return task === undefined ? undefined : `${task.id}:${task.updatedAt}`;
   });
+  let folderTask: string | undefined;
   effect(() => {
     const at = readAt();
     const task = untracked(currentTask);
-    if (at === undefined || task === undefined) return;
+    if (at === undefined || task === undefined) {
+      folderTask = undefined;
+      folder.set(undefined);
+      return;
+    }
+    if (task.id !== folderTask) {
+      folderTask = task.id;
+      folder.set(undefined);
+    }
     void props.client.readTask(task.id).then(
       (detail) => {
         if (untracked(readAt) === at) folder.set(detail.folder);
       },
-      () => undefined,
+      () => {
+        if (untracked(readAt) === at) folder.set(undefined);
+      },
     );
   });
   const folderNow = (): string | undefined => folder();

@@ -10981,3 +10981,69 @@ test("the sheet beside the Inbox list is an opened task too: it has the button",
   const app = await openOn("inbox", w);
   await app.waitFor("id:editor:t3");
 });
+
+test("the Inbox sheet drops the editor button when the task changes and its new detail names no folder", async () => {
+  const w = running();
+  const first = task("t3", "working", { title: "First", step: "work" });
+  w.inbox = [{ kind: "task", task: first }];
+  w.tasks = [first];
+  w.taskDetails.set("t3", taskDetail(first, { folder: FOLDER }));
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t3") })];
+  const app = await openOn("inbox", w);
+  await app.waitFor("id:editor:t3");
+  const changed = task("t3", "working", { title: "First, changed", step: "work", updatedAt: 2 });
+  w.inbox = [{ kind: "task", task: changed }];
+  w.tasks = [changed];
+  w.taskDetails.set("t3", taskDetail(changed));
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:First, changed");
+  await app.waitFor("id:editor:t3", { state: "gone" });
+  expect(app.shows("id:editor:t3")).toBe(false);
+});
+
+test("the Inbox sheet drops the editor button when the task changes and its new detail read fails", async () => {
+  const w = running();
+  const first = task("t3", "working", { title: "First", step: "work" });
+  w.inbox = [{ kind: "task", task: first }];
+  w.tasks = [first];
+  w.taskDetails.set("t3", taskDetail(first, { folder: FOLDER }));
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t3") })];
+  const app = await openOn("inbox", w);
+  await app.waitFor("id:editor:t3");
+  const changed = task("t3", "working", { title: "First, changed", step: "work", updatedAt: 2 });
+  w.inbox = [{ kind: "task", task: changed }];
+  w.tasks = [changed];
+  w.taskDetailResponses.set("t3", () => ({ status: 503, body: { message: "unavailable" } }));
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:First, changed");
+  await app.waitFor("id:editor:t3", { state: "gone" });
+  expect(app.shows("id:editor:t3")).toBe(false);
+});
+
+test("the Inbox sheet drops the editor button when another task is shown while the first task's read is unanswered", async () => {
+  const w = running();
+  const first = task("t3", "working", { title: "First", step: "work", updatedAt: 1 });
+  const second = task("t4", "working", { title: "Second", step: "work", updatedAt: 1 });
+  const ask = (attached: TaskSummary) => ({ kind: "question" as const, chat: "chat-t3", question: { id: "q1", text: "Which one?", askedAt: 1 }, task: attached });
+  w.inbox = [ask(first)];
+  w.tasks = [first, second];
+  w.taskDetails.set("t3", taskDetail(first, { folder: FOLDER }));
+  w.taskDetails.set("t4", taskDetail(second, { folder: FOLDER }));
+  w.changeStreams = [changesAt({ after: 10_000, event: { type: "question", chat: "chat-t3" } }, { after: 10_000, event: { type: "question", chat: "chat-t3" } })];
+  const app = await openOn("inbox", w);
+  await app.waitFor("id:editor:t3");
+  const changed = task("t3", "working", { title: "First, changed", step: "work", updatedAt: 2 });
+  w.inbox = [ask(changed)];
+  w.taskDetailResponses.set("t3", () => ({ body: "", parts: [{ delay: 60_000, body: JSON.stringify(taskDetail(changed, { folder: FOLDER })) }] }));
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:First, changed");
+  // The same task is only read again: its button stays until the answer.
+  expect(app.shows("id:editor:t3")).toBe(true);
+  // Another task is shown while that read is still unanswered.
+  w.inbox = [ask(second)];
+  w.taskDetailResponses.set("t4", () => ({ body: "", parts: [{ delay: 60_000, body: JSON.stringify(taskDetail(second, { folder: FOLDER })) }] }));
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:Second");
+  expect(app.shows("id:editor:t4")).toBe(false);
+  expect(app.shows("id:editor:t3")).toBe(false);
+});
