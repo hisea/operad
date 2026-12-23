@@ -68,6 +68,25 @@ describe("startServe", () => {
     await serve.stop();
   });
 
+  test("told to, it asks each agent of its settings for its models, behind the start", async () => {
+    const root = await tempRoot();
+    writeFileSync(join(root, "agents.json"), JSON.stringify({ agents: { claude: {}, codex: {} } }));
+    const asked: string[] = [];
+    const both = Promise.withResolvers<void>();
+    const models = {
+      read: (agent: string) => {
+        asked.push(agent);
+        if (asked.length === 2) both.resolve();
+        return { kind: "waiting" } as const;
+      },
+    };
+    await startServe({ home: root, port: 0, ...quiet, models, askModels: true });
+    // Nothing is asked before the start has answered.
+    expect(asked).toEqual([]);
+    await both.promise;
+    expect(asked).toEqual(["claude", "codex"]);
+  });
+
   test("two homes run side by side", async () => {
     const [a, b] = [await tempRoot(), await tempRoot()];
     const one = await startServe({ home: a, port: 0, ...quiet });

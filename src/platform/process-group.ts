@@ -113,6 +113,11 @@ export interface LineRunOptions {
   /** How long the line may write no output before its group is stopped. */
   readonly stallMs?: number | undefined;
   readonly signal: AbortSignal;
+  /**
+   * For a line with nothing to save: when `signal` ends, its group gets SIGKILL
+   * at once, with no SIGTERM, no grace and no wait for the rest of its output.
+   */
+  readonly killOnAbort?: boolean | undefined;
   readonly logger?: StepLogger | undefined;
   readonly clock?: Clock | undefined;
   /**
@@ -722,6 +727,19 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
     platform,
   };
   const stop = createGroupStop(group);
+  // A kill at once also ends the wait for a stop that already runs.
+  let killedAtOnce = false;
+  let openKilled = (): void => {};
+  const killed = new Promise<void>((resolve) => {
+    openKilled = resolve;
+  });
+  const killAtOnce = (): void => {
+    killedAtOnce = true;
+    const pid = child.pid;
+    if (!sentinelExited && pid !== undefined && sendGroup(pid, "SIGKILL") && windowsKill === undefined) sweep(pid, group);
+    openKilled();
+  };
+  const stopped = (): Promise<void> => (killedAtOnce ? Promise.resolve() : Promise.race([stop(), killed]));
 
   let finished = false;
   let timedOut = false;
@@ -784,7 +802,8 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   const onAbort = (): void => {
     if (finished) return;
     cancelled = true;
-    void stop();
+    if (options.killOnAbort === true) killAtOnce();
+    else void stop();
   };
   options.signal.addEventListener("abort", onAbort, { once: true });
 
@@ -813,7 +832,8 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
     const drainLimit = new Promise<void>((resolve) => {
       drainTimer = clock.setTimeout(resolve, DRAIN_GRACE_MS);
     });
-    await Promise.race([drainedOutput, drainLimit]);
+    // A line killed at once is not read to its end.
+    if (!killedAtOnce) await Promise.race([drainedOutput, drainLimit]);
     if (drainTimer !== undefined) clock.clearTimeout(drainTimer);
     if (stdout !== null) stdout.destroy();
     control?.destroy();
@@ -827,7 +847,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
     clearTimeoutTimer();
     clearStall();
     options.signal.removeEventListener("abort", onAbort);
-    await stop();
+    await stopped();
     await Promise.race([exited, failed]);
     const { tail, stallTail } = await finish();
     const spawnError =
@@ -883,7 +903,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   else {
     // A control pipe that closed with the sentinel still alive leaves nothing
     // that would end it: stop the group before waiting for an exit.
-    if (ended.kind === "closed") await stop();
+    if (ended.kind === "closed") await stopped();
     // The shell's exit event can arrive before the end record it wrote has been
     // read. The record holds the line's own status, so read the pipe to its
     // close before settling for the shell's exit: a deliberate nonzero status
@@ -907,7 +927,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
       if (windowsKill === undefined) sweep(pid, group);
     }
   } else {
-    await stop();
+    await stopped();
   }
   await Promise.race([exited, failed]);
   const { tail, stallTail } = await finish();

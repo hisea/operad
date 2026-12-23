@@ -505,10 +505,13 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     const stopChecksWatch = watchCheckQueue(sendQueuesIfChanged);
     const stopNodesWatch = options.watchQueues?.(sendQueuesIfChanged);
     const stopAgentStatus = options.agentStatus?.watch(() => stream.send({ type: "agents" }, options.store.lastSeq()));
+    // An agent's list of models arrived: a form or a menu that was made without it reads its choices again.
+    const stopModels = options.models?.watch?.(() => stream.send({ type: "agents" }, options.store.lastSeq()));
     stream.own(() => {
       stopChecksWatch();
       stopNodesWatch?.();
       stopAgentStatus?.();
+      stopModels?.();
     });
     stream.watchFacts("changes", after, followed, (fact) => {
       const object = fact.object;

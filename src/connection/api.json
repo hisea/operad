@@ -2209,7 +2209,7 @@
       },
       "AgentsChange": {
         "type": "object",
-        "description": "An agent's state or whether git is there changed: read the agents' settings again.",
+        "description": "An agent's state or whether git is there changed, or an agent's list of models arrived: read the agents' settings, or a form's or a chat's choices, again.",
         "properties": { "type": { "type": "string", "enum": ["agents"] } },
         "required": ["type"],
         "additionalProperties": false

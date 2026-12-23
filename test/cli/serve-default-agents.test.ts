@@ -107,3 +107,50 @@ test("an agent there only by default that is not installed or not logged in is a
     process.env.PATH = before;
   }
 });
+
+test("told to ask for models, an agent there only by default is asked once its login is told, with no client reading", async () => {
+  const root = await tempRoot();
+  const status = statusOf({ claude: "checking", pi: "logged-in", codex: "not-installed", grok: "not-installed", agy: "not-installed" });
+  const asked: string[] = [];
+  const first = Promise.withResolvers<void>();
+  const later = Promise.withResolvers<void>();
+  const listeners = new Set<() => void>();
+  const models: ModelCatalog = {
+    watch: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    read: (agent) => {
+      asked.push(agent);
+      if (agent === "pi") first.resolve();
+      if (agent === "claude") later.resolve();
+      return { kind: "waiting" };
+    },
+  };
+  const serve = await startServe({ home: root, port: 0, log: () => undefined, clock: manualClock(), models, askModels: true, agentStatus: status.service, listen: injectableListen().listen });
+  const abort = new AbortController();
+  try {
+    await first.promise;
+    expect(asked).not.toContain("claude");
+    status.set("claude", "logged-in");
+    await later.promise;
+    expect(asked).not.toContain("codex");
+
+    // A list that was read is still told to an open form.
+    const store = openStore({ path: storePath(root) });
+    const { token } = createClientToken(store, { client: "test" });
+    store.close();
+    const api = operadClient({ baseUrl: serve.url.replace(/\/mcp$/, ""), token });
+    const changes = readEvents<ChangeEvent>(await api.changeEvents(undefined, abort.signal));
+    for (const listener of [...listeners]) listener();
+    let type = "";
+    while (type !== "agents") {
+      const next = await changes.next();
+      if (next.done === true) throw new Error("the stream ended");
+      type = next.value.data.type;
+    }
+  } finally {
+    abort.abort();
+    await serve.stop();
+  }
+});

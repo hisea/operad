@@ -3,6 +3,7 @@
 // manual: a wait moves it, no test waits in real time.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 import { bot } from "../test/fixtures";
+import { FIRST_PAGE_LIMIT_MS } from "../src/logic/keeprunning";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -37,6 +38,8 @@ interface World {
   git: { installed: boolean; installCommand?: string };
   /** The read of the agents fails with this status. */
   agentsStatus?: number;
+  /** How long the read of the agents takes, on the app's clock. */
+  agentsDelay?: number;
   agentReads: number;
   bots: unknown[];
   projects: unknown[];
@@ -76,7 +79,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/settings/agents/usage`]: () => ({ body: { usage: [] } }),
     [`GET ${origin}/v1/settings/agents`]: () => {
       w.agentReads += 1;
-      return w.agentsStatus === undefined ? { body: { agents: w.agents, git: w.git } } : { status: w.agentsStatus, body: { message: "no" } };
+      const delay = w.agentsDelay ?? 0;
+      return w.agentsStatus === undefined ? { delay, body: { agents: w.agents, git: w.git } } : { status: w.agentsStatus, delay, body: { message: "no" } };
     },
     [`GET ${origin}/v1/terminals`]: () => ({ body: { terminals: w.terminals } }),
     [`POST ${origin}/v1/terminals`]: (request) => {
@@ -134,7 +138,6 @@ async function launch(w: World, options: Launch = {}) {
         "Keychain.set": () => undefined,
         "Keychain.delete": () => undefined,
       },
-      "nsh/base": { "AlertDialog.show": () => ({ action: "yes" }) },
       "nsh/desktop": { "Tray.set": () => undefined, "Menu.popup": () => Promise.resolve() },
     },
   });
@@ -390,3 +393,28 @@ test("Settings has the section Agents with the same card, and Log in from it ope
   await app.press("id:agent:codex:log-in");
   await app.waitFor("id:screen:x1");
 });
+
+// A home the app was never opened on: it asks first, and after the yes stays until Get started can be shown.
+for (const read of [
+  { what: "the agents are read", status: undefined, delay: 2_000, setup: true },
+  { what: "the limit, when the agents cannot be read", status: 500, delay: 0, setup: false },
+]) {
+  test(`after Yes on the first open the dialog stays until ${read.what}`, async () => {
+    const w = world();
+    w.files.delete(SETTINGS);
+    w.files.delete(SERVE);
+    w.agentsDelay = read.delay;
+    if (read.status !== undefined) w.agentsStatus = read.status;
+    const app = await launch(w);
+    await app.press("id:keep-yes");
+    // The install has answered; the server it started is written now.
+    w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+    await app.wait(50);
+    await app.waitFor("id:nav:inbox");
+    // Connected, and still busy shortly before what ends it.
+    await app.wait((read.setup ? read.delay : FIRST_PAGE_LIMIT_MS) - 1_000);
+    expect(app.shows("id:keep-dot")).toBe(true);
+    await app.waitUntil(() => !app.shows("id:keep-running"));
+    expect(app.shows("id:setup")).toBe(read.setup);
+  });
+}

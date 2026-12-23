@@ -3153,6 +3153,21 @@ test("a long list of models scrolls in the menu at its greatest height and keeps
   expect(shown.length).toBeLessThanOrEqual(10);
 });
 
+test("a list of models that arrives while the menu is open is shown in it, without opening it again", async () => {
+  const settings = (models: readonly string[]) => ({ ...SETTINGS, model: { value: "anthropic/opus", isDefault: false }, options: { models, typed: false, efforts: ["low"], access: ["plan", "edits", "full"] } });
+  const w = menuWorld({}, settings(["anthropic/opus"]));
+  const { app } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.press("id:menu:model");
+  await app.waitFor("id:choice:model:default");
+  expect(app.shows("id:choice:model:anthropic/sonnet")).toBe(false);
+  w.read = menuWorld({}, settings(["anthropic/opus", "anthropic/sonnet"])).read;
+  await app.host.send("models", null);
+  await app.waitFor("id:choice:model:anthropic/sonnet");
+  expect(app.shows("id:choice:model:default")).toBe(true);
+});
+
 test("a short list of models in the menu keeps the agent's order, the chosen model first in its group", async () => {
   const w = menuWorld({}, { ...SETTINGS, model: { value: "anthropic/sonnet", isDefault: false } });
   const { app } = await openChat(w);

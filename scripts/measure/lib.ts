@@ -1,7 +1,7 @@
 /** Shared helpers for the measurement scripts: temporary homes, a serve process, ps samples and MCP calls. */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -319,6 +319,12 @@ export function spawnServe(
   bunArgs: readonly string[] = [],
 ): ServeChild {
   installHandlers();
+  // A home with no agents of its own gets one with no model question: a server started to be
+  // measured asks no agent program of this computer.
+  if (!existsSync(join(home, "agents.json"))) {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { radian: {} } }));
+  }
   const marker = `${process.pid}-${nextServerId}`;
   nextServerId += 1;
   const env = childEnv(userHome, extraEnv);

@@ -98,6 +98,14 @@ export function showsSetup(facts: SetupFacts): boolean {
   return facts.done === false && facts.bots === 0 && facts.projects === 0 && (facts.rows?.length ?? 0) > 0;
 }
 
+/** Whether it is decided what stands where the inbox would: the first run's page, or the inbox itself. */
+export function setupKnown(facts: SetupFacts): boolean {
+  if (facts.done === undefined) return false;
+  if (facts.done) return true;
+  if (facts.bots === undefined || facts.projects === undefined) return false;
+  return endsSetup(facts) || facts.rows !== undefined;
+}
+
 /** Whether the home now has what ends the page for good. */
 export function endsSetup(facts: Pick<SetupFacts, "bots" | "projects">): boolean {
   return (facts.bots ?? 0) > 0 || (facts.projects ?? 0) > 0;
