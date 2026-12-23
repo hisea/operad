@@ -65,8 +65,14 @@ function TerminalScreenView(props: { readonly terminals: Terminals; readonly id:
   );
 }
 
-export function TerminalPage(props: { readonly terminals: () => Terminals; readonly version: () => number; readonly client: OperadClient }) {
-  const chosen = signal<string | undefined>(undefined);
+export function TerminalPage(props: {
+  readonly terminals: () => Terminals;
+  readonly version: () => number;
+  readonly client: OperadClient;
+  /** The terminal shown first: the one a Log in just started. */
+  readonly open?: string | undefined;
+}) {
+  const chosen = signal<string | undefined>(props.open);
   const where = signal("");
   const command = signal("");
   // The popover of a new terminal: a login shell or a command, and the folder it starts in.

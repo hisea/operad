@@ -429,6 +429,20 @@ const en = {
   notificationsLine: "Show a notification when something waits for you.",
   notificationsRefused: "Notifications are off in System Settings.",
   moreWaiting: (count: number): string => (count === 1 ? "1 more is waiting for you" : `${count} more are waiting for you`),
+  // The first run's page and the section Agents of Settings (ADR 0002 D2, 261222-qat2; boards Setup* and SettingsAgents).
+  getStarted: "Get started",
+  skip: "Skip",
+  agents: "Agents",
+  loggedIn: "Logged in",
+  agentNotInstalled: "Not installed",
+  checkingAgent: "Checking",
+  comesWithOperad: "Comes with operad",
+  ownLogin: "operad uses each agent's own login. It keeps no password and no key.",
+  runInTerminal: "Run this in Terminal, then come back.",
+  macosTools: "macOS offers to install its command line tools when you run this.",
+  botIsAChat: "A bot is a chat with an agent that keeps its memory.",
+  askForProject: "Then ask the bot to add a project: give it the folder.",
+  logInFirst: "Log in to one agent first.",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -755,6 +769,19 @@ const zhHans: Words = {
   notificationsLine: "有事情等你处理时弹出通知。",
   notificationsRefused: "系统设置里关闭了通知。",
   moreWaiting: (count) => `还有 ${count} 件事在等你`,
+  getStarted: "开始使用",
+  skip: "跳过",
+  agents: "Agent",
+  loggedIn: "已登录",
+  agentNotInstalled: "未安装",
+  checkingAgent: "正在检查",
+  comesWithOperad: "随 operad 自带",
+  ownLogin: "operad 用的是各个 Agent 自己的登录，不保存密码，也不保存 key。",
+  runInTerminal: "在终端里运行这条命令，然后回到这里。",
+  macosTools: "运行这条命令时，macOS 会提示安装命令行工具。",
+  botIsAChat: "Bot 是和一个 Agent 的对话，它会保留记忆。",
+  askForProject: "然后让 Bot 添加一个项目：把文件夹告诉它。",
+  logInFirst: "请先登录一个 Agent。",
 };
 
 /** The words of each language, for a test or a table to read whole. */

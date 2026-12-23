@@ -28,6 +28,8 @@ import {
   scaleOf,
   settingsFileIn,
   settingsFolderOf,
+  setupDoneOf,
+  withSetupDone,
   sidebarClosedOf,
   transparencyOf,
   withAppIcon,
@@ -152,6 +154,16 @@ async function local(ask: boolean, keep: KeepToken): Promise<LocalResult> {
 /** Whether the app may ask about this computer's server on its first open. */
 export async function mayAsk(): Promise<boolean> {
   return !askedOf(await readSettings());
+}
+
+/** Whether `desktop.json` says the first run's page has ended for `server`. */
+export async function readSetupDone(server: string): Promise<boolean> {
+  return setupDoneOf(await readSettings(), server);
+}
+
+/** Ends the first run's page for `server`. */
+export async function writeSetupDone(server: string): Promise<void> {
+  await updateSettings((current) => withSetupDone(current, server));
 }
 
 /** Whether the sidebar is saved as closed in `desktop.json`. */

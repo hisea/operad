@@ -113,6 +113,6 @@ describe("what the manual names in the apps", () => {
     const sections = names((manualPage("desktop.md")?.text ?? "").split("## Settings of the app\n")[1]?.split("\n## ")[0] ?? "")
       .map(({ name }) => name)
       .filter((name) => name !== WORDS.settings);
-    expect(sections).toEqual(listedSections(true, true, true, true).map((section) => SECTION_WORDS[section]));
+    expect(sections).toEqual(listedSections(true, true, true, true, true).map((section) => SECTION_WORDS[section]));
   });
 });

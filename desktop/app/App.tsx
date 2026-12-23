@@ -11,7 +11,7 @@ import type { JSX } from "nsh/types";
 import { FILL } from "./motion";
 import { Button as BaseButton } from "nsh/base";
 import { focusedWindow, Window } from "nsh/desktop";
-import type { Bot, Inbox, OperadClient, Owner, Project, Topic } from "../src/api/operad-api";
+import type { AgentSettingsList, Bot, Inbox, OperadClient, Owner, Project, Topic } from "../src/api/operad-api";
 import type { OpenTarget, PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
@@ -21,6 +21,7 @@ import { GROUP_ORDER, INITIAL_GROUPS, loadedGroups, toggledGroup, type GroupKey 
 import { questionItemKey, taskIsAsking } from "../src/logic/tasks";
 import { HeldInbox, readInbox } from "../src/logic/heldinbox";
 import { computerOf } from "../src/logic/tailnetpage";
+import { AgentList, agentRows, endsSetup, missingGit, serverPlace, setupRows, setupServer, showsSetup, type AgentRow, type ServerPlace } from "../src/logic/setup";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -35,8 +36,9 @@ import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, ProjectPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
-import { mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSidebarClosed } from "./ports";
+import { mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
+import { SetupPage } from "./setup";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
 import { BotShell } from "./botshell";
 import { waitingBots } from "../src/logic/botpage";
@@ -67,6 +69,18 @@ const terminals = signal<Terminals | undefined>(undefined);
 const terminalsVersion = signal(0);
 const projects = signal<readonly Project[]>([]);
 const bots = signal<readonly Bot[]>([]);
+/** How many projects and bots the server in use has, undefined until it has said. */
+const projectCount = signal<number | undefined>(undefined);
+const botCount = signal<number | undefined>(undefined);
+/** Whether the first run's page has ended for the server in use, undefined until `desktop.json` was read. */
+const setupDone = signal<boolean | undefined>(undefined);
+/** The name `desktop.json` keeps the server in use under. */
+let setupFor: string | undefined;
+/** The agents of the server in use, read only on a first run. */
+const agents = signal<AgentSettingsList | undefined>(undefined);
+const agentList = signal<AgentList | undefined>(undefined);
+/** The terminal a Log in started, which the Terminal page opens on. */
+const loginTerminal = signal<string | undefined>(undefined);
 /** Remembered wide-window sidebar choice from `desktop.json`; temporary open override resets whenever narrow changes. */
 const savedSidebarClosed = signal(false);
 const narrowSidebarOpen = linkedSignal(() => {
@@ -179,7 +193,8 @@ const updates = startUpdates({
  * reads the inbox itself and tells the app (`onRead`), so this reads only for the other pages.
  */
 const heldRead = new CoalescedRead(async () => {
-  if (route().page === "inbox") return;
+  // The first run's page stands where the inbox page would read it.
+  if (route().page === "inbox" && !setupShown()) return;
   const now = client();
   if (now === undefined) return;
   try {
@@ -194,12 +209,63 @@ const heldRead = new CoalescedRead(async () => {
 const botAnswers = new Answers();
 const projectAnswers = new Answers();
 
+/** Ends the first run's page for the server in use, for good. */
+function endSetup(): void {
+  if (setupFor === undefined || untracked(setupDone) !== false) return;
+  setupDone.set(true);
+  void writeSetupDone(setupFor).catch(() => undefined);
+}
+
+/** A server with a bot or a project never shows the page again. */
+function endSetupWhenUsed(): void {
+  if (endsSetup({ bots: untracked(botCount), projects: untracked(projectCount) })) endSetup();
+}
+
+/** Whether nothing is in the way of the first run's page: nothing was made and it was not skipped. */
+const firstRun = computed(() => setupDone() === false && botCount() === 0 && projectCount() === 0);
+
+/** Where the server in use runs; with none, nowhere a Log in could. */
+function placeOf(state: ServerState | undefined): ServerPlace {
+  return state?.state === "running" ? serverPlace(state) : "elsewhere";
+}
+
+const setupAgentRows = computed((): readonly AgentRow[] | undefined => {
+  const list = agents();
+  const state = server();
+  return list === undefined ? undefined : setupRows(agentRows(list, placeOf(state)));
+});
+
+/** Whether the first run's page stands in place of the empty inbox. */
+const setupShown = computed(
+  () => showsSetup({ done: setupDone(), bots: botCount(), projects: projectCount(), rows: setupAgentRows() }) && (inboxView()?.items.length ?? 0) === 0,
+);
+
+let loggingIn = false;
+
+/** Opens the Terminal page on a new terminal running the agent's own login command. */
+async function logIn(command: string): Promise<void> {
+  const page = terminals();
+  if (page === undefined || loggingIn) return;
+  loggingIn = true;
+  try {
+    const started = await page.start({ command });
+    loginTerminal.set(started?.id);
+    // A refused start is said on the Terminal page.
+    openPage({ page: "terminal" });
+  } finally {
+    loggingIn = false;
+  }
+}
+
 async function readBots(): Promise<void> {
   const now = client();
   if (now === undefined) return;
   const ticket = botAnswers.ticket();
   const list = await now.listBots();
-  if (botAnswers.accept(ticket)) bots.set(list.bots);
+  if (!botAnswers.accept(ticket)) return;
+  bots.set(list.bots);
+  botCount.set(list.bots.length);
+  endSetupWhenUsed();
 }
 
 async function readProjects(): Promise<void> {
@@ -207,7 +273,10 @@ async function readProjects(): Promise<void> {
   if (now === undefined) return;
   const ticket = projectAnswers.ticket();
   const list = await now.listProjects();
-  if (projectAnswers.accept(ticket)) projects.set(list.projects);
+  if (!projectAnswers.accept(ticket)) return;
+  projects.set(list.projects);
+  projectCount.set(list.projects.length);
+  endSetupWhenUsed();
 }
 
 const projectsRead = new CoalescedRead(async () => {
@@ -370,10 +439,25 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
     bots.set([]);
     projects.set([]);
     topicsRead.set(undefined);
+    botCount.set(undefined);
+    projectCount.set(undefined);
+    setupDone.set(undefined);
+    setupFor = undefined;
+    agents.set(undefined);
+    loginTerminal.set(undefined);
     forgetTasks();
   }
+  agentList.set(now === undefined ? undefined : new AgentList(now, (list) => agents.set(list)));
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);
+  const key = setupServer(state);
+  setupFor = key;
+  void readSetupDone(key).then((done) => {
+    // Another server since, or a page ended here meanwhile: that stands.
+    if (setupFor !== key || untracked(setupDone) === true) return;
+    setupDone.set(done);
+    endSetupWhenUsed();
+  });
   readProjects().catch(() => undefined);
   readBots().catch(() => undefined);
   // The menu bar's first read is the inbox's first read: it goes through the held inbox and shows everywhere.
@@ -649,6 +733,12 @@ function Page(props: { readonly client: OperadClient }) {
     if (bot === undefined) return;
     untracked(() => topicsReader.request());
   });
+  // The agents are read and watched only while the first run's page can be seen: the server asks them again then.
+  effect(() => {
+    const list = agentList();
+    if (list === undefined || !firstRun() || route().page !== "inbox" || lifecycle() === "background") return undefined;
+    return untracked(() => list.follow());
+  });
   // The route whose rename was ended: a later draw of the same page does not open the field again.
   const go = (next: Route): void => {
     if (next.page !== "chat") streamReconnecting.set(false);
@@ -707,6 +797,20 @@ function Page(props: { readonly client: OperadClient }) {
   function other(): JSX.Element {
         const now = route();
         if (botOfRoute(now) !== undefined) return <View />;
+        if (now.page === "inbox" && setupShown()) {
+          return (
+            <SetupPage
+              rows={() => setupAgentRows() ?? []}
+              git={() => {
+                const list = agents();
+                return list === undefined ? undefined : missingGit(list);
+              }}
+              onLogIn={(command) => void logIn(command)}
+              onSkip={endSetup}
+              onNewBot={openNewBot}
+            />
+          );
+        }
         if (now.page === "inbox") {
           return (
             <InboxPage
@@ -792,12 +896,20 @@ function Page(props: { readonly client: OperadClient }) {
           );
         }
         if (now.page === "wiki") return <WikiPage client={props.client} reset={pageReset} sidebarClosed={isSidebarClosed} saveListWidth={common.saveListWidth} />;
-        if (now.page === "settings") return <SettingsPage client={props.client} computer={() => computerOf(server())} reset={pageReset} />;
+        if (now.page === "settings") return (
+          <SettingsPage
+            client={props.client}
+            computer={() => computerOf(server())}
+            place={() => placeOf(server())}
+            onLogIn={(command) => void logIn(command)}
+            reset={pageReset}
+          />
+        );
         const page = terminals();
         if (now.page === "terminal" && page !== undefined) {
           return (
             <Sheet>
-              <TerminalPage terminals={() => page} version={terminalsVersion} client={props.client} />
+              <TerminalPage terminals={() => page} version={terminalsVersion} client={props.client} open={untracked(loginTerminal)} />
             </Sheet>
           );
         }

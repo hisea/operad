@@ -8,7 +8,7 @@ Tasks and bots run in the server and go on while the app is closed.
 
 The sidebar has these, from the top:
 
-- **Inbox**: what waits for the person: a task that needs an answer, a question an agent asks, a Tailscale login. With nothing waiting it lists the tasks that are working.
+- **Inbox**: what waits for the person: a task that needs an answer, a question an agent asks, a Tailscale login. With nothing waiting it lists the tasks that are working. Before the first bot or project, its place shows **Get started**: see [Install operad](quickstart.md).
 - **Tasks**: every task, under four filters: **Active**, **Done**, **Closed** and **Scheduled**. The last one, for [scheduled tasks](scheduled.md), is not there with a server too old to have them.
 - **Terminal**: a shell or a command on this computer.
 - **Wiki**: the notes of [the wiki](wiki.md), read only.
@@ -54,6 +54,7 @@ The **Settings** page has these sections:
 - **Fonts**.
 - **Notifications**, on a Mac: see [Notifications](notifications.md).
 - **Tailnet**, when the server can have a Tailnet node: see [Pair a phone or another computer](pairing.md).
+- **Agents**: each coding agent of the server, whether it is installed and logged in, with a button to log in. See [Install operad](quickstart.md).
 - **Worker nodes**, once one has joined: see [Worker nodes](worker-nodes.md).
 
 What the first five change is in `desktop.json`: see [Desktop app settings](settings-desktop.md).

@@ -34,6 +34,9 @@ export const EXCEPTIONS: readonly Allowed[] = [
   allow("sidebargroup.tsx", u("mt", 1), BRANCH),
   allow("chat.tsx", "-ml-px", BRANCH),
 
+  allow("setup.tsx", u("pt", 40), "the Setup board: the first run's page starts 40 under the sheet's top"),
+  allow("agentcard.tsx", u("ml", 44), `${ICON}: the SetupNarrow board: a row's state starts under its name, after the 32 mark and the 12 gap`),
+
   allow("App.tsx", u("ml", -4), `${ICON}: the operad mark's drawing starts 4 inside its box`),
   allow("chain.tsx", u("pl", 26), `${ICON}: "All runs" starts after the 16 chevron slot and the 10 gap`),
   allow("pages.tsx", u("pl", 22), `${ICON}: a check's log starts under its reason, after the 14 icon and the 8 gap`),

@@ -411,7 +411,21 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 | Notifications are off in System Settings. | 系统设置里关闭了通知。 |
 | 1 more is waiting for you (1) | 还有 1 件事在等你 |
 | 4 more are waiting for you (4) | 还有 4 件事在等你 |
+| Get started | 开始使用 |
+| Skip | 跳过 |
+| Agents | Agent |
+| Logged in | 已登录 |
+| Not installed | 未安装 |
+| Checking | 正在检查 |
+| Comes with operad | 随 operad 自带 |
+| operad uses each agent's own login. It keeps no password and no key. | operad 用的是各个 Agent 自己的登录，不保存密码，也不保存 key。 |
+| Run this in Terminal, then come back. | 在终端里运行这条命令，然后回到这里。 |
+| macOS offers to install its command line tools when you run this. | 运行这条命令时，macOS 会提示安装命令行工具。 |
+| A bot is a chat with an agent that keeps its memory. | Bot 是和一个 Agent 的对话，它会保留记忆。 |
+| Then ask the bot to add a project: give it the folder. | 然后让 Bot 添加一个项目：把文件夹告诉它。 |
+| Log in to one agent first. | 请先登录一个 Agent。 |
 
+- The first run's page and the section Agents of the desktop's Settings (task 261222-qat2; boards `Setup*` and `SettingsAgents`; owner, 2026-12-22): "Get started" (开始使用), "Skip" (跳过), "Logged in" (已登录), "Not installed" (未安装), "Checking" (正在检查), "Comes with operad" (随 operad 自带), and the lines about the agents' own logins, running a command in Terminal, the command line tools of macOS, what a bot is, adding a project and logging in to one agent first, all in the table above. "Agents" (Agent), the name of the section and of the card, is the word of those boards.
 - The line of `operad doctor` for an agents file that still has `sessions` (task 261222-fsp4), waiting for the owner: `valid; "sessions" has no effect, so it can be removed (claude, pi)` (有效；“sessions” 已不起作用，可以删掉（claude、pi）). `doctor` itself speaks English only.
 - The new lines of the doctor (task 261222-t5ce; owner accepts the design, these words wait for the owner's agreement): `version <version>, since <time> (<duration>)` (版本 <version>，自 <time> 起（<duration>）), `version <version>, running` (版本 <version>，正在运行), `version <version>, not running` (版本 <version>，未运行), `the version could not be told in time` (无法及时确定版本), `store <size>, logs <size>, work trees <size>; <size> free` (存储 <size>，日志 <size>，保留的工作树 <size>；可用 <size>), `the disk cannot be read: <reason>` (无法读取磁盘：<reason>), `the service could not be checked in time` (无法及时检查服务) and `this server cannot check itself` (这台服务器无法检查自己). The labels of the new checks are `server` (服务器, the existing word) and `disk` (磁盘); `store` is 存储, `logs` is 日志, `work trees` is 工作树 and `free` is 可用.
 - The server's lines in Simplified Chinese (界面语言, zh-Hans; 261221-qhd6): the server sends each waiting reason and each line it writes in a chat as a code with its data and the English text (the `ServerLine` of the HTTP interface); an app shows the sentence below for a code it knows in the language in use, and the server's English for a code it does not know. The codes and data are in `src/connection/lines.ts` and their Chinese in `desktop/src/logic/serverlines.ts`. The server's tasks' step names are the codes already in `TaskStep` (prepare, work, check, merge, review), which the apps word in the language in use. The Chinese of the task's feed lines and of the built-in kinds of waiting for approval below was approved by the owner on 2026-12-22 (approved in advance that night). These are new sentences, for the owner to accept:

@@ -21,6 +21,7 @@ What changes each setting:
 - Hiding the sidebar, or closing its groups: `sidebarClosed` and `sidebarGroups`
 - **Pair** and **This computer**, on the page of the server at the foot of the sidebar: `address`
 - The question at the first start: `askedService`
+- **Skip** on **Get started**, or a first bot or project: `setupDone`
 
 The Tailnet node and the worker nodes are on the **Settings** page too, but belong to the server: see [Server settings](settings-server.md).
 
@@ -31,6 +32,7 @@ The token is not in this file. It is in the system's keychain.
 - `$schema` (text; no default): The address of this file's JSON Schema, for an editor. It changes nothing in operad.
 - `address` (text; no default): The paired server's address; without it, this computer's server.
 - `askedService` (true or false; no default): The app asked once whether to keep the server running on this computer.
+- `setupDone` (list of text; no default): The servers whose Get started page has ended: it was skipped, or the server had a bot or a project. This computer's server is local, another one its address.
 - `sidebarClosed` (true or false; default `false`): Whether the sidebar is closed to the 72px icon rail.
 - `sidebarGroups` (group; no default): Whether the sidebar's Bots and Projects groups are open. Both are open at first; a missing or unknown value is open. Other keys are kept as they are.
 - `sidebarGroups.bots` (true or false; default `true`): Whether the Bots group is open.
