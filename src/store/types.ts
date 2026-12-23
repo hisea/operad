@@ -79,6 +79,10 @@ export interface ReadOptions {
   readonly object?: ObjectRef | undefined;
   /** Only facts of these kinds. */
   readonly kinds?: readonly string[] | undefined;
+  /** Only the last this many of them, given newest first, so the end of a long history is read without the rest. */
+  readonly newest?: number | undefined;
+  /** Only facts with a sequence below this one: the page before the one `newest` gave. */
+  readonly before?: number | undefined;
 }
 
 /** Options for watching new facts for a live stream. */

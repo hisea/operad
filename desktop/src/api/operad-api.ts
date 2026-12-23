@@ -255,6 +255,47 @@ export interface Topic {
   readonly closed: boolean;
 }
 
+export interface BotPage {
+  readonly main: BotPageMain;
+  /** The open topics, the most recently used first. */
+  readonly topics: readonly BotPageTopic[];
+  readonly closedTopics: number;
+  /**
+   * The bot's tasks that are not done or closed, not repeating and not runs of a repeating
+   * one.
+   */
+  readonly tasks: readonly BotPageTask[];
+  /** The bot's repeating tasks that go on, oldest first. */
+  readonly scheduled: readonly BotPageScheduled[];
+}
+
+export interface BotPageMain {
+  /** The first line of the last thing said in the bot's own chat. Absent when nothing was. */
+  readonly lastLine?: string;
+  readonly lastAt?: number;
+  readonly working: boolean;
+  /** A question of the chat waits for the person. */
+  readonly waiting: boolean;
+}
+
+export interface BotPageTopic {
+  readonly topic: Topic;
+  readonly working: boolean;
+  readonly waiting: boolean;
+}
+
+export interface BotPageTask {
+  readonly task: TaskSummary;
+  /** A question of the task waits for the person. */
+  readonly asking: boolean;
+}
+
+export interface BotPageScheduled {
+  readonly scheduled: Scheduled;
+  /** The latest run that waits for the person, or the task itself while it waits. */
+  readonly waiting?: TaskSummary;
+}
+
 export interface TopicList {
   readonly topics: readonly Topic[];
 }
@@ -1371,7 +1412,7 @@ export interface ProjectsChange {
 
 /**
  * A bot's topics changed: one was made, renamed, closed or opened again, or a message came
- * in one. Read the bot's topics again.
+ * in one or in the bot's own chat. Read the bot's topics, or its page, again.
  */
 export interface TopicsChange {
   readonly type: "topics";
@@ -1983,6 +2024,13 @@ export interface OperadClient {
    */
   readBotOptions(signal?: AbortSignal): Promise<BotOptions>;
   /**
+   * What a bot's page lists, in one read: its own chat, its open topics the most recently used
+   * first with whether each works or waits for the person, how many are closed, its open
+   * one-off tasks, and its repeating tasks with a run that waits for the person. Read it again
+   * on a topics, task or question event.
+   */
+  readBotPage(bot: string, signal?: AbortSignal): Promise<BotPage>;
+  /**
    * One chat of a project, a bot or a task: its messages and questions, and the event id to
    * follow it from.
    */
@@ -2301,6 +2349,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Bot>(send("GET", `/v1/bots/${segment(bot)}`, undefined, {}, signal)),
     readBotOptions: (signal) =>
       json<BotOptions>(send("GET", "/v1/bots/options", undefined, {}, signal)),
+    readBotPage: (bot, signal) =>
+      json<BotPage>(send("GET", `/v1/bots/${segment(bot)}/page`, undefined, {}, signal)),
     readChat: (chat, signal) =>
       json<Chat>(send("GET", `/v1/chats/${segment(chat)}`, undefined, {}, signal)),
     readChatTools: (chat, signal) =>

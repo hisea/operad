@@ -10,6 +10,7 @@
 // While a question is open, it docks at the chat's foot in place of the message field.
 // A task with a chain lists its links under its title (./chain.tsx) and shows one of
 // them: its own chat, the chat of the task that ran the link, or what is not a chat.
+import type { Crumb } from "./botshell";
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { AgentCircle } from "./agentmark";
 import { FILL, fadeIn, openClose, revealed, rules } from "./motion";
@@ -80,7 +81,8 @@ import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
 import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
-import { Button, Icon, IconButton, LoadFailed, Notice, Problem, StateMark, Steps, Title, Toolbar, Weak } from "./ui";
+import {
+  isNarrow, Button, Icon, IconButton, LoadFailed, Notice, Problem, StateMark, Steps, Title, Toolbar, Weak } from "./ui";
 import { BotField, ContextRing } from "./composer";
 import { collapseMessageBox, MessageCard } from "./messagefield";
 import { SentFiles } from "./sentfiles";
@@ -96,6 +98,8 @@ export interface ChatPageProps {
   readonly opensFrom?: ChatOrigin;
   readonly backLabel?: string;
   readonly onBack?: () => void;
+  /** Inside a bot's sheet: the bot's name in the toolbar stands for the way back, which the keys still take. */
+  readonly crumb?: Crumb | undefined;
   readonly initialRisk?: RiskKind;
   readonly onConnectionChange?: (state: FollowState) => void;
   readonly onRefusal?: (message: string) => void;
@@ -1641,7 +1645,8 @@ export function ChatPage(props: ChatPageProps) {
                 }}
               </View>}
           >
-            {props.onBack === undefined ? null : <BackButton edge label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
+            {props.onBack === undefined || props.crumb !== undefined ? null : <BackButton edge label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
+            {isScrolled && props.crumb !== undefined && isNarrow() ? props.crumb() : null}
             {isScrolled ? (
               <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
                 <Text testID="toolbar-title" class="min-w-0 shrink-[100] text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink line-clamp-1">
@@ -1661,8 +1666,12 @@ export function ChatPage(props: ChatPageProps) {
               </View>
             ) : (
               <>
-                {props.onBack !== undefined && task !== undefined ? <View class="w-2.5" /> : null}
-                {task === undefined ? null : <TaskBreadcrumb owner={ownerLabel(task.owner)} id={task.id} />}
+                {props.onBack !== undefined && props.crumb === undefined && task !== undefined ? <View class="w-2.5" /> : null}
+                {task === undefined ? null : props.crumb === undefined ? (
+                  <TaskBreadcrumb owner={ownerLabel(task.owner)} id={task.id} />
+                ) : (
+                  props.crumb({ element: () => <TaskId id={task.id} slot={`toolbar:${task.id}`} /> })
+                )}
               </>
             )}
           </Toolbar>

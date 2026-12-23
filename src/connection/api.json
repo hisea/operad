@@ -66,6 +66,17 @@
         }
       }
     },
+    "/v1/bots/{bot}/page": {
+      "get": {
+        "operationId": "readBotPage",
+        "summary": "What a bot's page lists, in one read: its own chat, its open topics the most recently used first with whether each works or waits for the person, how many are closed, its open one-off tasks, and its repeating tasks with a run that waits for the person. Read it again on a topics, task or question event.",
+        "parameters": [{ "$ref": "#/components/parameters/bot" }],
+        "responses": {
+          "200": { "description": "The page's lists.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BotPage" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/bots/{bot}/topics": {
       "get": {
         "operationId": "listTopics",
@@ -1069,6 +1080,11 @@
         "required": ["chat", "bot", "lastAt", "fromTelegram", "closed"],
         "additionalProperties": false
       },
+      "BotPage": {"type": "object", "properties": {"main": {"$ref": "#/components/schemas/BotPageMain"}, "topics": {"type": "array", "items": {"$ref": "#/components/schemas/BotPageTopic"}, "description": "The open topics, the most recently used first."}, "closedTopics": {"type": "integer"}, "tasks": {"type": "array", "items": {"$ref": "#/components/schemas/BotPageTask"}, "description": "The bot's tasks that are not done or closed, not repeating and not runs of a repeating one."}, "scheduled": {"type": "array", "items": {"$ref": "#/components/schemas/BotPageScheduled"}, "description": "The bot's repeating tasks that go on, oldest first."}}, "required": ["main", "topics", "closedTopics", "tasks", "scheduled"], "additionalProperties": false},
+      "BotPageMain": {"type": "object", "properties": {"lastLine": {"type": "string", "description": "The first line of the last thing said in the bot's own chat. Absent when nothing was."}, "lastAt": {"type": "integer"}, "working": {"type": "boolean"}, "waiting": {"type": "boolean", "description": "A question of the chat waits for the person."}}, "required": ["working", "waiting"], "additionalProperties": false},
+      "BotPageTopic": {"type": "object", "properties": {"topic": {"$ref": "#/components/schemas/Topic"}, "working": {"type": "boolean"}, "waiting": {"type": "boolean"}}, "required": ["topic", "working", "waiting"], "additionalProperties": false},
+      "BotPageTask": {"type": "object", "properties": {"task": {"$ref": "#/components/schemas/TaskSummary"}, "asking": {"type": "boolean", "description": "A question of the task waits for the person."}}, "required": ["task", "asking"], "additionalProperties": false},
+      "BotPageScheduled": {"type": "object", "properties": {"scheduled": {"$ref": "#/components/schemas/Scheduled"}, "waiting": {"$ref": "#/components/schemas/TaskSummary", "description": "The latest run that waits for the person, or the task itself while it waits."}}, "required": ["scheduled"], "additionalProperties": false},
       "TopicList": {
         "type": "object",
         "properties": { "topics": { "type": "array", "items": { "$ref": "#/components/schemas/Topic" } } },
@@ -2152,7 +2168,7 @@
       },
       "TopicsChange": {
         "type": "object",
-        "description": "A bot's topics changed: one was made, renamed, closed or opened again, or a message came in one. Read the bot's topics again.",
+        "description": "A bot's topics changed: one was made, renamed, closed or opened again, or a message came in one or in the bot's own chat. Read the bot's topics, or its page, again.",
         "properties": { "type": { "type": "string", "enum": ["topics"] }, "bot": { "type": "string" } },
         "required": ["type", "bot"],
         "additionalProperties": false
