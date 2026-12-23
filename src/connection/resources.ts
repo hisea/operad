@@ -71,7 +71,7 @@ import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { offeredMessages, replyToTask } from "../tasks/reply.ts";
 import { noteLine, scheduleZone, taskReasonLineFor } from "./lines.ts";
-import type { DoctorAnswer } from "../cli/doctor.ts";
+import type { DoctorAnswer } from "./doctor.ts";
 import { queueStatus } from "./queues.ts";
 import { localZone, readStart } from "../tasks/schedule.ts";
 import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";

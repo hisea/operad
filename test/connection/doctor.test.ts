@@ -88,7 +88,7 @@ describe("the doctor over HTTP and as a tool", () => {
       pid: process.pid,
       text: `${serverPort} is held by this serve (pid ${process.pid})`,
     });
-    expect(byCode.get("service")).toMatchObject({ state: "off", installed: false, running: true });
+    expect(byCode.get("service")).toMatchObject({ state: "off", installed: false, running: false });
     expect(byCode.get("server")).toMatchObject({
       state: "ok",
       version: "abcdef1234567890",

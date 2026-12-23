@@ -39,7 +39,7 @@ import type { InputSchema, PropertySchema } from "./arguments.ts";
 import { queueStatus } from "./queues.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
 import type { NodeState } from "./node-link.ts";
-import type { DoctorAnswer } from "../cli/doctor.ts";
+import type { DoctorAnswer } from "./doctor.ts";
 
 /** One project this server serves, under the id its tasks and tokens name. */
 export interface ServedProject {

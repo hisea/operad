@@ -102,7 +102,7 @@ describe("reading the home's bots settings", () => {
     ]);
   });
 
-  test("serve at start and doctor refuse the same bad file with the same line", async () => {
+  test("serve at start and doctor refuse the same bad file, with the path shown as ~ by doctor", async () => {
     const home = await homeWith(
       JSON.stringify({ bots: { helper: { folder: "", agent: "fake" } } }),
     );
@@ -116,7 +116,7 @@ describe("reading the home's bots settings", () => {
     expect(lines.find((line) => line.check === "bots settings")).toEqual({
       ok: false,
       check: "bots settings",
-      detail: expected.message,
+      detail: expected.message.replace(join(home, "bots.json"), "~/bots.json"),
     });
   });
 
@@ -126,7 +126,7 @@ describe("reading the home's bots settings", () => {
     expect(lines.find((line) => line.check === "bots settings")).toEqual({
       ok: false,
       check: "bots settings",
-      detail: `${join(home, "bots.json")} knowledgeBase.writable[0]: must name a folder inside the knowledge base`,
+      detail: "~/bots.json knowledgeBase.writable[0]: must name a folder inside the knowledge base",
     });
   });
 

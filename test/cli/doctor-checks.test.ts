@@ -256,6 +256,30 @@ describe("the doctor's checks and their states", () => {
     });
   }
 
+  test("settings failure messages show paths under the home as ~", async () => {
+    const home = await baseHome();
+    writeFileSync(join(home, "agents.json"), "{");
+    writeFileSync(join(home, "projects.json"), "{");
+    writeFileSync(join(home, "listen.json"), "[]");
+    writeFileSync(join(home, "bots.json"), "[]");
+    writeFileSync(join(home, "telegram.json"), "[]");
+    writeFileSync(join(home, "tailnet.json"), "[]");
+    const checks = await runDoctorChecks(baseOptions(home));
+    const byCode = new Map(checks.map((item) => [item.code, item]));
+    for (const [code, file] of [
+      ["agents-settings", "agents.json"],
+      ["projects-settings", "projects.json"],
+      ["listen-settings", "listen.json"],
+      ["bots-settings", "bots.json"],
+      ["telegram", "telegram.json"],
+      ["tailnet", "tailnet.json"],
+    ] as const) {
+      const text = byCode.get(code)?.text ?? "";
+      expect(text, code).toContain(`~/${file}`);
+      expect(text, code).not.toContain(home);
+    }
+  });
+
   test("a hidden setting's made secret never appears in a check's answer", async () => {
     const home = await baseHome();
     const secret = "made-secret-value-261222-abcdef";
@@ -303,6 +327,35 @@ describe("the doctor never blocks the server", () => {
     const server = checks.find((item) => item.code === "server");
     expect(service).toMatchObject({ state: "failed", text: "the service could not be checked in time" });
     expect(server).toMatchObject({ state: "failed", text: "the version could not be told in time" });
+  });
+
+  test("inside the server the service check still asks the service host", async () => {
+    const home = await baseHome();
+    const self = { pid: process.pid, port: 8766, startedAt: 1_000, version: "abcdef1234567890" };
+    const running = await runDoctorChecks(
+      baseOptions(home, {
+        self,
+        host: hostWith({ exists: () => true, run: () => Promise.resolve({ code: 0, out: "active\n" }) }),
+      }),
+    );
+    expect(running.find((item) => item.code === "service")).toMatchObject({
+      state: "ok",
+      installed: true,
+      running: true,
+      text: "installed, running",
+    });
+    const absent = await runDoctorChecks(
+      baseOptions(home, {
+        self,
+        host: hostWith({ exists: () => false, run: () => Promise.resolve({ code: 3, out: "inactive\n" }) }),
+      }),
+    );
+    expect(absent.find((item) => item.code === "service")).toMatchObject({
+      state: "off",
+      installed: false,
+      running: false,
+      text: "not installed, not running",
+    });
   });
 
   test("the last answer is kept with its age, two requests share one run, and sizes stay cached", async () => {

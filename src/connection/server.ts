@@ -34,8 +34,8 @@ import {
   type DoctorAnswer,
   type DoctorService,
   type DoctorSizes,
-} from "../cli/doctor.ts";
-import type { ServiceHost, ServiceSpec } from "../cli/service.ts";
+} from "./doctor.ts";
+import type { ServiceHost, ServiceSpec } from "../platform/service.ts";
 import type { Clock } from "../platform/process-group.ts";
 
 export const MCP_PATH = "/mcp";
