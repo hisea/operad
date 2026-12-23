@@ -14,7 +14,7 @@ To connect it, run `operad pair` on the computer with the server and scan the co
 - **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
 - **Bots**: each bot's page: its chat, tasks, topics and scheduled tasks (see A bot's page in [bots](bots.md)). The book button opens the **Wiki**.
 - **Projects**: each project's **Chat** and **Tasks**.
-- **Settings**: the server in use, the theme, the app's icon, the text size, the Tailnet node and **Unpair**.
+- **Settings**: the server in use, the language, the theme, the app's icon, the text size, the Tailnet node and **Unpair**.
 
 Further than a screen above the end of a chat, a round button with a down arrow takes you to the latest; a dot on it says something new came below.
 
@@ -28,10 +28,9 @@ Make or remove a bot, change a bot's settings other than **Memory**, close a sch
 
 They have no file: the phone keeps them. Each counts at once.
 
+- **Language**: **Follow the system** (the default), **English** or Simplified Chinese. It counts on every page at once and stays chosen after a restart. With **Follow the system** the phone's language decides: Simplified Chinese or English for every other language.
 - **Theme**: Light, Dark, Paper or Paper dark.
 - **App icon**: Light, Dark, Paper or Paper dark; Dark unless another is chosen, whatever the theme. iOS shows a message of its own after each change. If iOS refuses, the earlier one stays chosen.
 - **Size**, under **Fonts**: smaller or larger text. Until one is chosen, the text follows the size set in iOS; **Follow the system** goes back to that.
 - **Tailnet node**: reach the server from anywhere through Tailscale, without the Tailscale app. It stops when the app goes to the background and starts again on return. Switch it on and press **Log in** once.
 - **Unpair**: leave this server. The app deletes the token.
-
-The language is the phone's: Simplified Chinese, or English for every other language.

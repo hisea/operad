@@ -1,5 +1,5 @@
-// Settings (board Settings): the server in use, the theme as four swatches, the app's icon as four pictures in the
-// same row, and leaving the server. A group is a
+// Settings (board Settings): the server in use, the language choice, the theme as four swatches, the app's icon as four
+// pictures in the same row, and leaving the server. A group is a
 // `well` of radius 20 with a hairline between rows that starts at the row's text. The tailnet node's group (the
 // switch, its state, the login link while Tailscale waits for one, Log out and a caption) goes between the theme and
 // Unpair. The theme is kept on the phone and drawn at once.
@@ -7,10 +7,13 @@ import { computed, Image, Text, token, View, Scroll, network } from "nsh";
 import { Button as BaseButton, Switch } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { APP_ICONS, appIconName } from "../../desktop/src/logic/appicon";
+import { LANGUAGE_CHOICES, type LanguageChoice } from "../../desktop/src/logic/language";
+import { iconSource } from "../../desktop/src/logic/icons";
 import { type BuiltInId } from "../../desktop/src/logic/theme";
 import { WORDS } from "../../desktop/src/logic/words";
 import { APP_ICON_PICTURES, appIcon, appIconRefused, chooseAppIcon, readAppIcon } from "./appicon";
 import type { Connection } from "./connection";
+import { chooseLanguage, languageChoice } from "./language";
 import { leaveLogin, nodeEnabled, nodeLoggedIn, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
 import { chosenScale, keepScale, stepScale } from "./textscale";
 import { keepTheme, chosenTheme, themeSwatches } from "./theme";
@@ -81,6 +84,46 @@ function Swatches() {
           );
         })
       }
+    </View>
+  );
+}
+
+/** A language's name is written in itself, in both languages, as on the desktop. */
+function languageName(choice: LanguageChoice): string {
+  if (choice === "system") return WORDS.followSystem;
+  return choice === "en" ? WORDS.english : WORDS.simplifiedChinese;
+}
+
+/** The Language section: the desktop's three choices, in its order, as rows of one well; the chosen one has a check of `now`. */
+function LanguageSection() {
+  return (
+    <View testID="section:language">
+      <GroupHeading text={WORDS.language} testID="heading:language" below="mb-2" />
+      <Block testID="well:language">
+        <View role="radiogroup" accessibilityLabel={WORDS.language} testID="language-rows">
+          {() =>
+            LANGUAGE_CHOICES.map((choice, at) => {
+              const on = (): boolean => languageChoice() === choice;
+              return (
+                <View>
+                  {at === 0 ? null : <Hairline />}
+                  <BaseButton
+                    testID={`language:${choice}`}
+                    role="radio"
+                    accessibilityState={{ checked: on() }}
+                    accessibilityLabel={languageName(choice)}
+                    onPress={() => void chooseLanguage(choice)}
+                    class="min-h-[52px] w-full flex-row items-center gap-3 px-4 focus-visible:ring-2 focus-visible:ring-now"
+                  >
+                    <Text class="flex-1 text-base text-ink">{languageName(choice)}</Text>
+                    {() => (on() ? <Image testID={`language-check:${choice}`} src={iconSource("check", token("now"))} class="size-5" /> : null)}
+                  </BaseButton>
+                </View>
+              );
+            })
+          }
+        </View>
+      </Block>
     </View>
   );
 }
@@ -309,6 +352,9 @@ export function SettingsPage(props: { readonly connection: Connection }) {
               }
             />
           </Block>
+        </View>
+        <View>
+          <LanguageSection />
         </View>
         <View>
           <GroupHeading text={WORDS.theme} testID="heading:theme" below="mb-2" />
