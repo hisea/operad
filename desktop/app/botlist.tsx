@@ -141,12 +141,12 @@ function Heading(props: { readonly testID: string; readonly title: string; reado
   );
 }
 
-/** The row behind which the rest stand, and All topics: a short row with an arrow. */
-function ShortRow(props: { readonly testID: string; readonly label: string; readonly onPress: () => void; readonly on?: () => boolean; readonly opens?: boolean }) {
+/** The row behind which the rest stand, and All topics: a short row with an arrow. `named` is what a screen reader says of a row that shows only a number. */
+function ShortRow(props: { readonly testID: string; readonly label: string; readonly named?: string; readonly onPress: () => void; readonly on?: () => boolean; readonly opens?: boolean }) {
   return (
     <BaseButton
       testID={props.testID}
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.named ?? props.label}
       selected={props.on?.() ?? false}
       {...(props.opens === true ? { expanded: false } : {})}
       onPress={props.onPress}
@@ -184,7 +184,7 @@ export function BotListView(props: BotListProps): JSX.Element {
               </View>
             </ListRow>
           ))}
-          {list.tasks.more === 0 ? null : <ShortRow testID="bot-row:more" label={WORDS.moreTasks(list.tasks.more)} opens onPress={props.onMoreTasks} />}
+          {list.tasks.more === 0 ? null : <ShortRow testID="bot-row:more" label={`+${list.tasks.more}`} named={`${WORDS.tasks} +${list.tasks.more}`} opens onPress={props.onMoreTasks} />}
         </View>
       )}
       <View class="gap-0.5">

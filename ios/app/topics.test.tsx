@@ -294,7 +294,7 @@ test("the open tasks stand over the topics, three of them with those that wait f
   chatOf(w, "chat-c", [says("m9", "person", "Go", 50)]);
   const app = await openList(w);
   await app.waitFor("id:more-tasks");
-  expect(app.accessibility("id:more-tasks")?.label).toBe("2 more");
+  expect(app.accessibility("id:more-tasks")?.label).toBe("Tasks +2");
   expect(top(app, "id:topic-row:main")).toBeLessThan(top(app, "id:task-row:c"));
   expect(top(app, "id:task-row:c")).toBeLessThan(top(app, "id:task-row:a"));
   expect(top(app, "id:task-row:a")).toBeLessThan(top(app, "id:task-row:b"));

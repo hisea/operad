@@ -97,7 +97,6 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["2", words.queuedCount(2)],
     ],
     topicLine: [["Research", words.topicLine("Research")]],
-    moreTasks: [["2", words.moreTasks(2)]],
     lastSeen: [["5 minutes", words.lastSeen(words.spanText({ minutes: 5 }))]],
     notesCount: [
       ["1", words.notesCount(1)],

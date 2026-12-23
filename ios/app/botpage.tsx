@@ -226,12 +226,12 @@ export function BotPage(props: {
                   {shown.tasks.more === 0 ? null : (
                     <BaseButton
                       testID="more-tasks"
-                      accessibilityLabel={WORDS.moreTasks(shown.tasks.more)}
+                      accessibilityLabel={`${WORDS.tasks} +${shown.tasks.more}`}
                       onPress={() => expanded.set(true)}
                       class="h-11 w-full flex-row items-center gap-1 border-t border-ink/9 focus-visible:ring-2 focus-visible:ring-now"
                     >
                       <Icon name="right" color={token("weak")} size={14} />
-                      <Text class="text-sm font-medium text-mid">{WORDS.moreTasks(shown.tasks.more)}</Text>
+                      <Text class="text-sm font-medium text-mid">{`+${shown.tasks.more}`}</Text>
                     </BaseButton>
                   )}
                 </View>

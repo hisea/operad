@@ -9509,7 +9509,7 @@ test("three tasks are shown, the ones that wait for the person first, and the re
   const own = (id: string, state: TaskState, at: number) => task(id, state, { title: `task ${id}`, updatedAt: at, owner: { type: "bot", id: "b1" } });
   w.tasks = [own("a", "working", 5), own("b", "queued", 4), own("c", "pending", 1), own("d", "working", 3), own("e", "working", 2), own("f", "done", 9)];
   const app = await openOn("bot:b1", w);
-  await app.waitFor("id:bot-row:more >> text:2 more");
+  await app.waitFor("id:bot-row:more >> text:+2");
   expectInOrder(app, ["bot-row:task:c", "bot-row:task:a", "bot-row:task:b", "bot-row:more", "group:topics"]);
   expect(app.shows("id:bot-row:task:d")).toBe(false);
   expect(app.shows("id:bot-row:task:f")).toBe(false);
