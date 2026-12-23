@@ -21,7 +21,7 @@ import {
   botOfApartChat,
   botProtectedFolders,
   getBot,
-  linkedSkillTargetsOf,
+  linkedProtectedTargetsOf,
   listBots,
   memoryDirectory,
   sharedProfilePath,
@@ -38,9 +38,9 @@ import { chatOfStoredTask } from "./bot-session.ts";
 /** Most files one fingerprint reads: a folder with more is not followed further. */
 const MOST_FILES = 5000;
 
-/** The folders whose files a bot's round is watched through: its protected folders and where its linked skill folders lead. */
+/** The folders whose files a bot's round is watched through: its protected folders and where its linked protected folders lead. */
 function watchedFoldersOf(bot: Bot): readonly string[] {
-  return [...new Set([...botProtectedFolders(bot), ...linkedSkillTargetsOf(bot)].map((folder) => resolve(folder)))];
+  return [...new Set([...botProtectedFolders(bot), ...linkedProtectedTargetsOf(bot)].map((folder) => resolve(folder)))];
 }
 
 /** Every file under the watched folders, by absolute path, with the hash of its text. Links are not followed. */

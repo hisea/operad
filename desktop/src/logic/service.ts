@@ -146,12 +146,10 @@ async function withToken(ports: ServicePorts, url: string, keep: KeepToken | und
   if (expired()) return stopped();
   try {
     if (keep !== undefined) await keep(url, token);
-    else {
-      await ports.keychain.set(url, token);
-      if (expired()) {
-        await ports.keychain.delete(url).catch(() => undefined);
-        return stopped();
-      }
+    else await ports.keychain.set(url, token);
+    if (expired()) {
+      await ports.keychain.delete(url).catch(() => undefined);
+      return stopped();
     }
   } catch (error) {
     return { state: "failed", message: messageOf(error) };
