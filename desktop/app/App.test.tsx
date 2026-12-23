@@ -357,8 +357,9 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       w.toolReads = (w.toolReads ?? 0) + 1;
       return w.skills === undefined ? { status: 404, body: { message: "no such call" } } : { body: { skills: w.skills, toolServers: w.toolServers ?? [] } };
     }),
-    [`GET ${origin}/v1/chats/*`]: guard((request) => {
-      const id = request.url.split("/").at(-1) ?? "";
+    // The read of a chat, whole or a part of it (`?limit=`).
+    ...Object.fromEntries(["*", "*?*"].map((path) => [`GET ${origin}/v1/chats/${path}`, guard((request) => {
+      const id = new URL(request.url).pathname.split("/").at(-1) ?? "";
       const response = w.chatResponses.get(id);
       if (response !== undefined) return response();
       const custom = w.chats.get(id);
@@ -386,7 +387,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
           lastEventId: "1",
         }),
       };
-    }),
+    })])),
     [`GET ${origin}/v1/settings/agents/usage`]: guard(() => {
       w.usageReads += 1;
       return { body: { usage: w.usage } };
@@ -648,7 +649,9 @@ test("on first open with no server, asks once, registers the service and waits f
   ]);
   expect(w.ran.some((args) => args.length === 2 && args[1] === "serve")).toBe(false);
   expect(w.items.get(LOCAL)).toBe("t-local");
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
+  // The server has a bot and a project: once they are read, the app notes that its first run needs no page.
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").setupDone !== undefined);
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"], askedService: true });
   await app.waitUntil(() => w.trays.at(-1) === "2");
 });
 

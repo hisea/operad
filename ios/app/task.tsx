@@ -21,7 +21,7 @@ import { jumping } from "../../desktop/app/jumping";
 import { AT_END, newestOfChat } from "../../desktop/src/logic/jump";
 import { JumpButton } from "./jump";
 import { asksSomething, currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
-import { chatRows, instructionMessages, reuseRows, withOffered, type ChatRow } from "../../desktop/src/logic/chatpage";
+import { chatRows, instructionMessages, messageSize, reuseRows, withOffered, type ChatRow } from "../../desktop/src/logic/chatpage";
 import type { ChatView } from "../../desktop/src/logic/chatstate";
 import type { Schedule } from "../../desktop/src/logic/frames";
 import { chooseRun, chooseStep, fieldShown, nameCut, shownStep, stepContent, stepTabs, type Chosen, type StepTab } from "../../desktop/src/logic/phonesteps";
@@ -53,6 +53,9 @@ export interface ProjectTabs {
   readonly tab: Signal<"chat" | "tasks">;
   readonly tasks: () => JSX.Element;
 }
+
+/** How many rows the page made, for a check of the page to count. */
+export const builds = { rows: 0 };
 
 /** The chat's own messages once it has any; before it begins, the task's instructions as the chat will show them once it starts. */
 function visibleMessages(view: ChatView, loaded: DetailLoad): readonly Message[] {
@@ -329,7 +332,7 @@ function TaskBody(props: {
     { equals: sameJson },
   );
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
-  const ordered = computed((): readonly TaskRow[] => placeRecords([...rows()].reverse(), reports(), result()));
+  const ordered = computed((): readonly TaskRow[] => placeRecords([...rows()].reverse(), reports(), result(), view()?.earlier === true));
   const blank = computed(() => topicChat && rows().length === 0);
   // What the card of a pending task shows, as a value that changes only when the card does.
   const card = computed(
@@ -508,6 +511,7 @@ function TaskBody(props: {
         if (current.kind === "result") return <ResultRow text={current.text} folds={folds} env={chipEnv} />;
         const context = rowContext();
         if (context === undefined) return null;
+        builds.rows += 1;
         if (current.kind === "message") {
           const taskDetail = current.first ? detailValue() : undefined;
           return (
@@ -656,6 +660,9 @@ function TaskBody(props: {
                 el?.scrollToEnd({ animated: false });
               }}
               testID="messages"
+              // From the chat's own words, once: with nsh's 50 a list of long replies makes many rows far above the screen.
+              estimatedItemSize={untracked(() => messageSize(view()?.messages ?? []))}
+              onLoadMoreAtStart={() => void session.readEarlier()}
               class="min-h-0 flex-1"
               contentClass="gap-4 px-5 pt-[6px] pb-3"
               maintainVisibleContentPosition={{ autoscrollToBottomThreshold: AT_END }}

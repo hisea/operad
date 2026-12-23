@@ -7,6 +7,8 @@ logic in `desktop/src/logic` and the generated API in
 ## What is here
 
 - `app/`: the app and its headless and simulator tests.
+- `chat-measure/`: how long a made chat of 30 and of 300 messages takes to open on the task page; prints, asserts
+  nothing, run by hand.
 - `native/`: its own modules for what nsh lacks on iOS: `nsh-tailnet`, the
   app's tailnet node, and `nsh-qr`, the pairing page's camera. The keychain
   module is the desktop's (`desktop/native/nsh-keychain`).

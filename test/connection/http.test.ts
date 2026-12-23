@@ -611,6 +611,26 @@ describe("the stream", () => {
     await f.stop();
   });
 
+  test("a chat is read whole, or its newest messages and the ones before them", async () => {
+    const f = await httpFixture();
+    await f.api.sendMessage("project-alpha", { text: "hello" });
+    await f.adapter.session();
+    f.adapter.lastSession?.text("Hello");
+    f.adapter.lastSession?.end();
+    await chatEvent(f, "project-alpha", "message", 2);
+    const whole = await f.api.readChat("project-alpha");
+    expect(whole.earlier).toBeUndefined();
+    const newest = await f.api.readChat("project-alpha", { limit: "1" });
+    expect(newest.messages.map((message) => message.text)).toEqual(["Hello"]);
+    expect(newest.earlier).toBe(true);
+    const rest = await f.api.readChat("project-alpha", { limit: "5", before: newest.messages[0]?.id ?? "" });
+    expect(rest.messages.map((message) => message.text)).toEqual(["hello"]);
+    expect(rest.earlier).toBeUndefined();
+    expect((await refusedWith(f.api.readChat("project-alpha", { limit: "0" }))).status).toBe(400);
+    expect((await refusedWith(f.api.readChat("project-alpha", { before: "nobody" }))).status).toBe(400);
+    await f.stop();
+  });
+
   test("a question says which message it follows, in its event, as open and as answered when the chat is read", async () => {
     const f = await httpFixture();
     const stream = await follow(f, "project-alpha");

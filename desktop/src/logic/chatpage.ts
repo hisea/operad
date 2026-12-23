@@ -297,14 +297,31 @@ export function speakerOf(message: Message, view: ChatView): string {
 }
 
 /**
+ * About how tall one of these messages is, in points: what a list takes a row it has not made yet to be. It comes
+ * from the length of their words. An estimate far above the rows of a chat of short lines makes the list's height
+ * jump as they are measured; one far below makes it build rows nobody sees.
+ */
+export function messageSize(messages: readonly { readonly text: string }[]): number {
+  if (messages.length === 0) return MESSAGE_SIZE_LEAST;
+  const mean = messages.reduce((sum, message) => sum + 40 + message.text.length * 0.4, 0) / messages.length;
+  return Math.round(Math.min(Math.max(mean, MESSAGE_SIZE_LEAST), MESSAGE_SIZE_MOST));
+}
+
+const MESSAGE_SIZE_LEAST = 50;
+const MESSAGE_SIZE_MOST = 800;
+
+/**
  * The rows in reading order (the messages, the reply being written, the
  * questions that ended) given newest first: item 0 is the bottom of an
  * inverted list. Open questions dock at the chat's foot instead.
  */
 export function chatRows(view: ChatView, options: { readonly turn?: boolean } = {}): readonly ChatRow[] {
-  const firstPersonIndex = view.messages.findIndex((message) => message.from === "person");
+  // The chat's first message of a person is known only when nothing older is left out.
+  const firstPersonIndex = view.earlier === true ? -1 : view.messages.findIndex((message) => message.from === "person");
+  const base = view.base ?? 0;
   const begin = (after: string): ChatRow => ({ kind: "begin", key: `begin:${after}` });
   const rows: ChatRow[] = [];
+  const settled = new Set(view.settled);
   // A question that ended stays where it was asked: after the message before it. One whose place is not known (an older server, a message not in the chat) comes last.
   const known = new Set(["", ...view.messages.map((message) => message.id)]);
   const endedRow = (ended: EndedQuestion): ChatRow => ({ kind: "ended", key: `ended:${ended.id}`, ended });
@@ -316,9 +333,9 @@ export function chatRows(view: ChatView, options: { readonly turn?: boolean } = 
       kind: "message",
       key: `message:${message.id}`,
       message,
-      index,
-      continued: sameSenderRun(view.messages[index - 1], message),
-      first: index === firstPersonIndex,
+      index: base + index,
+      continued: !settled.has(message.id) && sameSenderRun(view.messages[index - 1], message),
+      first: index === firstPersonIndex && !settled.has(message.id),
     });
     rows.push(...endedAfter(message.id));
     // A new session began after this message, or begins with the next one.
@@ -327,7 +344,7 @@ export function chatRows(view: ChatView, options: { readonly turn?: boolean } = 
   if (view.fresh === true && view.messages.length === 0) rows.push(begin(""));
   // The reply being written: its words so far and the steps it has taken, even before any words.
   if (view.output !== "" || view.steps.length > 0) {
-    rows.push({ kind: "output", key: "output", text: view.output, index: view.messages.length, pieces: livePieces(view.steps, view.output) });
+    rows.push({ kind: "output", key: "output", text: view.output, index: base + view.messages.length, pieces: livePieces(view.steps, view.output) });
   }
   for (const ended of view.ended) if (ended.after === undefined || !known.has(ended.after)) rows.push(endedRow(ended));
   // A running task whose words are not arriving ends with the working line (the caret stands for it otherwise).
