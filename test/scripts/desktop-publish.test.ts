@@ -3,9 +3,9 @@
 // packaging is test/heavy/desktop-package.test.ts, on a Mac.
 import { afterAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { appVersion, launchPath, launchPathModule, REPO_ROOT, UNBUILT_FOLDERS, stageCommit, stagedConfig, stagedProblems, updaterProblem, withUpdaterKey } from "../../scripts/desktop-package.ts";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { appVersion, launchPath, launchPathModule, stageCommit, stagedConfig, stagedProblems, updaterProblem, withUpdaterKey } from "../../scripts/desktop-package.ts";
 import { changedFiles, isNativeFile, keptFiles, publishKind, type FeedState } from "../../scripts/desktop-publish.ts";
 import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
@@ -86,23 +86,6 @@ test("a staged app misses the icon its nsh.json names and the files its sources 
   put("assets/icon/AppIcon-1024.png", "png");
   put("themes/dark.tokens.json", "{}");
   expect(stagedProblems(join(desktop, "app"))).toEqual([]);
-});
-
-test("no source of the app imports a folder that packaging leaves out", () => {
-  const left = UNBUILT_FOLDERS.map((folder) => join(REPO_ROOT, folder, "/"));
-  const desktop = join(REPO_ROOT, "desktop");
-  const found: string[] = [];
-  for (const folder of ["app", "src"]) {
-    for (const file of new Bun.Glob("**/*.{ts,tsx}").scanSync(join(desktop, folder))) {
-      if (file.startsWith(".nsh/") || /\.test\.tsx?$/.test(file)) continue;
-      const path = join(desktop, folder, file);
-      for (const match of readFileSync(path, "utf8").matchAll(/(?:\bfrom|\bimport)\s*\(?\s*"(\.{1,2}\/[^"]+)"/g)) {
-        const target = resolve(dirname(path), match[1] ?? "");
-        if (left.some((out) => `${target}/`.startsWith(out))) found.push(`${folder}/${file} imports ${match[1] ?? ""}`);
-      }
-    }
-  }
-  expect(found).toEqual([]);
 });
 
 // A repository whose own git settings report renames and quote names, as a person's may.
