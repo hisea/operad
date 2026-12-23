@@ -15,7 +15,7 @@ import { scaled, TOOLBAR_SIDE } from "../src/logic/toolbaredge";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { pulseOpacity } from "./pulse";
 import { interfaceScale } from "./scale";
-import { shadow } from "./raised";
+import { shadow, updateOutline } from "./raised";
 import { IdLine } from "./taskid";
 import { codeStyle, readStyle } from "./typeface";
 
@@ -293,6 +293,63 @@ export function SidebarItem(props: {
               {props.label}
             </Text>
             {hasCount ? <Text class="text-xs font-medium tabular-nums text-ink">{String(props.count)}</Text> : null}
+          </BaseButton>
+        );
+      }}
+    </View>
+  );
+}
+
+/**
+ * The waiting update's row (boards SidebarUpdateOutlined*): outlined in `ok` above Settings, with the arrow up in a
+ * circle. Closed to 72px it is the icon alone, 40 by 34, in the same fill and line.
+ */
+export function UpdateRow(props: {
+  readonly label: string;
+  readonly testID: string;
+  readonly rail: boolean;
+  readonly hint?: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <View>
+      {() => {
+        const look = updateOutline();
+        const line = (
+          <View
+            testID={`${props.testID}:line`}
+            style={{ boxShadow: look.line, pointerEvents: "none" }}
+            class="absolute top-0 right-0 bottom-0 left-0 rounded-(--radius-8)"
+          />
+        );
+        if (props.rail === true) {
+          return (
+            <BaseButton
+              testID={props.testID}
+              accessibilityLabel={props.label}
+              {...(props.hint === true ? { tooltip: <Text class="text-xs text-ink">{props.label}</Text> } : {})}
+              onPress={props.onPress}
+              style={FILL}
+              class="relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) bg-ok/14 hover:bg-ok/24 focus-visible:ring-2 focus-visible:ring-now"
+            >
+              {line}
+              <Icon name="update" size={17} color={token("ok")} />
+            </BaseButton>
+          );
+        }
+        return (
+          <BaseButton
+            testID={props.testID}
+            accessibilityLabel={props.label}
+            onPress={props.onPress}
+            style={FILL}
+            class="relative mb-px h-(--size-control) w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) bg-ok/14 px-[calc(var(--u)*10)] hover:bg-ok/24 focus-visible:ring-2 focus-visible:ring-now"
+          >
+            {line}
+            <Icon name="update" color={token("ok")} />
+            <Text style={{ color: look.label }} class="line-clamp-1 flex-1 text-(length:--fs-ui-13) font-medium">
+              {props.label}
+            </Text>
           </BaseButton>
         );
       }}

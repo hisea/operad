@@ -13,9 +13,9 @@ import { serverFetch, type Fetch } from "./request";
 /** The name of the token this app makes for itself on this computer's server. */
 export const LOCAL_CLIENT = "operad desktop";
 
-/** How often, and how far apart, a started server is asked whether it answers. */
-export const START_TRIES = 50;
-export const START_GAP_MS = 200;
+/** How often, and how far apart, a started server is asked whether it answers: 10 seconds in all. */
+export const START_TRIES = 200;
+export const START_GAP_MS = 50;
 
 /** The origin the home's running server answers on, from its `serve.json`. */
 export function runFileOrigin(text: string | undefined): string | undefined {
@@ -57,6 +57,8 @@ export interface ServicePorts {
   readonly operad: (args: readonly string[]) => Promise<CommandResult | undefined>;
   /** Asks the person whether to register the server here; true for yes. */
   readonly ask: () => Promise<boolean>;
+  /** The person said yes: the server is being registered and waited for. */
+  readonly starting?: () => void;
   readonly keychain: Keychain;
   readonly fetch: Fetch;
   /** Waits `ms` on the app's clock. */
@@ -120,7 +122,12 @@ export async function ensureService(ports: ServicePorts, options: { readonly ask
   }
   if (url === undefined) {
     // A service that runs from somewhere else is never replaced by the app's.
-    if (here?.service === "other" || !options.ask || !(await ports.ask())) return { state: "declined" };
+    if (here?.service === "other" || !options.ask) return { state: "declined" };
+    // The system checks a new program the first time it runs, which takes most of a second: the copy's Bun is run
+    // once beside the question, with a command line that only says how it is used.
+    if (here !== undefined) void ports.operad([]).catch(() => undefined);
+    if (!(await ports.ask())) return { state: "declined" };
+    ports.starting?.();
     let installed: CommandResult | undefined;
     try {
       installed = await ports.operad(["serve", "install"]);

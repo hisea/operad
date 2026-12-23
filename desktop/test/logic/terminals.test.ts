@@ -40,6 +40,12 @@ function changes() {
   };
 }
 
+test("a terminal of pi's login is named by the short command", () => {
+  const command = "/a/bun /a/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js auth login xai";
+  const terminal = { id: "x", folder: "/a", command, cols: 80, rows: 24, state: "running" as const, startedAt: 1 };
+  expect(terminalName(terminal)).toBe("pi auth login xai · Home folder");
+});
+
 describe("the Terminal page's state", () => {
   test("shows the output from the server's stream and sends what is typed, in order", async () => {
     const stream = fakeStream<TerminalEvent>();

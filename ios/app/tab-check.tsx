@@ -2,7 +2,7 @@
 // press on the system's tab bar does (a headless run has no system tab bar).
 import { mount, View } from "nsh";
 import { Button } from "nsh/base";
-import { PHONE_TABS, type PhoneTab } from "../../desktop/src/logic/phonetabs";
+import { PHONE_TABS, tabTitle, type PhoneTab } from "../../desktop/src/logic/phonetabs";
 import { Root } from "./root";
 
 function Check() {
@@ -14,7 +14,7 @@ function Check() {
       </View>
       <View class="shrink-0 flex-row">
         {PHONE_TABS.map((entry) => (
-          <Button testID={`go:${entry.tab}`} onPress={() => choose?.(entry.tab)} class="size-1" />
+          <Button testID={`go:${entry.tab}`} accessibilityLabel={tabTitle(entry.tab)} onPress={() => choose?.(entry.tab)} class="size-1" />
         ))}
       </View>
     </View>

@@ -9,6 +9,7 @@
  */
 import { OperadStreamTooLargeError, readEvents, type OperadClient, type StartTerminal, type Terminal, type TerminalEvent } from "../api/operad-api";
 import { messageOf } from "./host";
+import { shownCommand } from "./setup";
 import { WORDS } from "./words";
 
 /** The size a terminal starts at before its view is laid out. */
@@ -31,7 +32,7 @@ export interface TerminalScreen {
 
 /** A terminal's name in the list: its command, or the login shell, and where it runs. */
 export function terminalName(terminal: Terminal): string {
-  const what = terminal.command === "" ? WORDS.shell : terminal.command;
+  const what = terminal.command === "" ? WORDS.shell : shownCommand(terminal.command);
   const where = terminal.project ?? WORDS.home;
   const end =
     terminal.state === "ended" ? ` · ${WORDS.endedLine(terminal.exitCode)}` : "";

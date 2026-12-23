@@ -4,7 +4,7 @@
 // is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, open, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
-import { OTHER_SERVER, SERVER, TOKEN, chatIn, event, makeStandIn, routes, type StandIn } from "./stand-in";
+import { OTHER_SERVER, SERVER, TOKEN, event, makeStandIn, routes, type StandIn } from "./stand-in";
 import { bot, chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 import type { AnsweredQuestion, LinkProgress, Message, Question, TaskDetail, TaskState, TaskSummary } from "../../desktop/src/api/operad-api";
 

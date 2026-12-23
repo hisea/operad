@@ -23,7 +23,7 @@ import { Button, edgeOn, Icon, IconButton, Problem, Title, Toolbar } from "./ui"
 
 /** One choice of a topic's "⋯" menu. */
 export interface TopicMenuItem {
-  readonly id: "rename" | "close" | "tasks";
+  readonly id: "rename" | "close" | "tasks" | "new";
   readonly label: string;
   readonly onSelect: () => void;
 }

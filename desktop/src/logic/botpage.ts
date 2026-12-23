@@ -2,7 +2,7 @@
 // and the phone's PhoneBotList): what its list holds, in what order, and what each row says. One logic for the desktop
 // app and the phone; desktop/app/botlist.tsx and ios/app/botpage.tsx draw it. The server's one read gives the facts
 // (`readBotPage`); the order, the limit and the words are here.
-import type { BotPage, Inbox, Scheduled, TaskSummary } from "../api/operad-api";
+import { OperadApiError, type BotPage, type Inbox, type Scheduled, type TaskSummary } from "../api/operad-api";
 import { chainRows } from "./chain";
 import { recentLine, runDay, timeOfDay, whenLine, type Reading } from "./scheduled";
 import { namedStateIcon, stateIcon, type StateIcon } from "./stateicon";
@@ -13,6 +13,15 @@ import { STATE_WORDS, WORDS } from "./words";
 
 /** How many tasks the list shows before the rest go behind one row. */
 export const TASKS_SHOWN = 3;
+
+/**
+ * Whether a failed read of a bot's page means the server does not have the read:
+ * a 404 whose answer is the one of an address the server does not know. A missing
+ * bot is also a 404, with its own line, and is not this.
+ */
+export function cannotGiveBotPage(error: unknown): boolean {
+  return error instanceof OperadApiError && error.status === 404 && error.message === "there is nothing at this address";
+}
 
 /** The second line of Main and of a topic: the last words, or that it works, or that it waits for the person. */
 export type ChatLine = { readonly kind: "text"; readonly text: string } | { readonly kind: "working" } | { readonly kind: "waiting"; readonly icon: StateIcon };
