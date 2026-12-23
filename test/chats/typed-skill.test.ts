@@ -104,9 +104,15 @@ describe("a skill typed by name", () => {
     const plain = await setup("pi", { typed: false });
     expect(await plain.given("/tea for two")).toBe("/tea for two");
     plain.store.close();
-    const codex = await setup("codex");
-    expect(await codex.given("/tea for two")).toBe("/tea for two");
-    codex.store.close();
+    const radian = await setup("radian");
+    expect(await radian.given("/tea for two")).toBe("/tea for two");
+    radian.store.close();
+  });
+
+  test.each(["codex", "grok", "agy"])("an agent that is told the list of skills is given a typed one too: %s", async (agent) => {
+    const f = await setup(agent);
+    expect(await f.given("/tea for two")).toBe(`The skill "tea" (SKILL.md at ${f.file("tea")}) follows.\n\nBrew for three minutes.\n\nfor two`);
+    f.store.close();
   });
 
   test("a message of the person's sent while a reply runs uses the skill too", async () => {

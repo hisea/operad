@@ -15,6 +15,7 @@ import type { watchDirectory } from "../../platform/watch.ts";
 import { watchLevel } from "../runtime/level-watch.ts";
 import { acpMcpServersOf, mcpServersOf } from "../runtime/mcp.ts";
 import { SessionRuntime } from "../runtime/session.ts";
+import { sessionPrompt } from "../worker/skills.ts";
 import type { AcpEnd } from "../acp/acp.ts";
 import {
   acpEndOf,
@@ -166,6 +167,7 @@ export class GrokAdapter extends AcpAdapter<GrokAdapterOptions> {
     };
     return {
       ...shared,
+      prompt: sessionPrompt(request, resumeSession),
       profile,
       program,
       args: [...words, ...grokGlobalArgs(deny), "agent", "--no-leader", "stdio"],

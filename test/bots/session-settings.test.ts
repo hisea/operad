@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   agentCapabilities,
@@ -304,18 +304,29 @@ describe("a skills change", () => {
     expect(h.adapters["claude"]?.resumes).toHaveLength(1);
   });
 
-  test("keeps the session of an agent that cannot take skills, and the log says so once", async () => {
+  test("starts a new session for an agent that is told the list, with the changed folders", async () => {
     const h = await openHome();
-    expect(agentCapabilities("codex").skills).toBe(false);
-    const given = skillFolder(h.root, "given");
-    const made = await createBotInHome(h.ctx, { name: "Deaf", agent: "codex", access: "full", skillPaths: [given] });
+    const made = await createBotInHome(h.ctx, { name: "Listener", agent: "codex", access: "full" });
     await say(h, made, "codex", "one");
+    const given = skillFolder(h.root, "given");
+    const changed = await changeBotInHome(h.ctx, made.id, { skillPaths: [given] });
+    await say(h, changed, "codex", "two");
+    expect(h.adapters["codex"]?.starts).toHaveLength(2);
+    expect(h.adapters["codex"]?.starts[1]?.skills).toEqual([given]);
+  });
+
+  test("keeps the session of an agent that cannot take skills, and the log says so once", async () => {
+    const h = await openHome(["radian"]);
+    expect(agentCapabilities("radian").skills).toBe(false);
+    const given = skillFolder(h.root, "given");
+    const made = await createBotInHome(h.ctx, { name: "Deaf", agent: "radian", access: "full", skillPaths: [given] });
+    await say(h, made, "radian", "one");
     const other = skillFolder(h.root, "other");
     const changed = await changeBotInHome(h.ctx, made.id, { skillPaths: [given, other] });
-    await say(h, changed, "codex", "two");
-    expect(h.adapters["codex"]?.resumes).toHaveLength(1);
+    await say(h, changed, "radian", "two");
+    expect(h.adapters["radian"]?.resumes).toHaveLength(1);
     const lines = h.logged.filter((line) => line.includes("cannot take skills"));
-    expect(lines).toEqual(["bot deaf: codex cannot take skills, so the skills of this bot are not used"]);
+    expect(lines).toEqual(["bot deaf: radian cannot take skills, so the skills of this bot are not used"]);
   });
 });
 
@@ -498,16 +509,16 @@ describe("a bot's access level", () => {
 
 describe("the line about skills an agent cannot take", () => {
   test("counts the skills of the bot's own folder too, also one added later, once", async () => {
-    const h = await openHome();
-    const made = await createBotInHome(h.ctx, { name: "Quiet", agent: "codex", access: "full" });
-    await say(h, made, "codex", "one");
+    const h = await openHome(["radian"]);
+    const made = await createBotInHome(h.ctx, { name: "Quiet", agent: "radian", access: "full" });
+    await say(h, made, "radian", "one");
     const mentions = (): string[] => h.logged.filter((line) => line.includes("cannot take skills"));
     expect(mentions()).toEqual([]);
     ownSkill(made, "later");
-    await say(h, made, "codex", "two");
-    expect(mentions()).toEqual(["bot quiet: codex cannot take skills, so the skills of this bot are not used"]);
+    await say(h, made, "radian", "two");
+    expect(mentions()).toEqual(["bot quiet: radian cannot take skills, so the skills of this bot are not used"]);
     ownSkill(made, "another");
-    await say(h, made, "codex", "three");
+    await say(h, made, "radian", "three");
     expect(mentions()).toHaveLength(1);
   });
 });
@@ -570,6 +581,21 @@ describe("a bot's skill and memory folders", () => {
       });
     }
   }
+});
+
+describe("a skill folder that is a symbolic link", () => {
+  test("is read under both of its paths and written under neither", async () => {
+    const root = await tempRoot();
+    const real = skillFolder(root, "pdf");
+    const link = join(root, "linked-pdf");
+    symlinkSync(real, link);
+    const bot: Bot = { id: "reader", name: "reader", folder: join(root, "reader"), ownFolder: join(root, "reader"), agent: "codex", access: "full", skillPaths: [link], createdAt: 0, updatedAt: 0 };
+    const profile = botAccessProfile(bot, false);
+    for (const folder of [link, realpathSync(real)]) {
+      expect(match(profile, { tool: "read", input: { path: join(folder, "SKILL.md") }, cwd: bot.folder }).allow).toBe(true);
+      expect(match(profile, { tool: "write", input: { path: join(folder, "SKILL.md") }, cwd: bot.folder }).allow).toBe(false);
+    }
+  });
 });
 
 describe("a bot's memory is kept safe when a session starts", () => {

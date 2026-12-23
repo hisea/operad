@@ -4,10 +4,9 @@
  * effort and skill folders each of its sessions starts with.
  */
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
 import { agentCapabilities } from "../agents/capabilities.ts";
-import { promptDescription, readGivenSkills, skillDescription } from "../agents/worker/skills.ts";
+import { listedSkills } from "../agents/worker/skills.ts";
 import { withAccessLevel, defaultAccess, match, type AccessProfile } from "../agents/index.ts";
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
 import { botAccess, type Bot } from "./bots.ts";
@@ -29,6 +28,17 @@ export function botSkillFolders(bot: Bot): readonly string[] {
  */
 export function botProtectedFolders(bot: Bot): readonly string[] {
   return [memoryDirectory(bot.ownFolder), ...botSkillFolders(bot)];
+}
+
+/** Where the skill folders that are symbolic links really are: an agent can name a file there by that path too. */
+function linkedSkillTargets(bot: Bot, bots: readonly Bot[]): readonly string[] {
+  return [bot, ...bots.filter((other) => other.id !== bot.id)].flatMap(botSkillFolders).flatMap((folder) => {
+    try {
+      return lstatSync(folder).isSymbolicLink() ? [realpathSync(folder)] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /**
@@ -67,16 +77,7 @@ export interface BotSkill {
 /** The skills the bot's sessions have, read now; none for an agent that takes no skills. */
 export function botSkillList(bot: Bot): readonly BotSkill[] {
   if (!agentCapabilities(bot.agent).skills) return [];
-  return readGivenSkills(botSkills(bot)).skills.map((skill) => {
-    let description: string | undefined;
-    try {
-      description = skillDescription(readFileSync(join(skill.path, "SKILL.md"), "utf8"));
-    } catch {
-      description = undefined;
-    }
-    const line = description === undefined ? "" : promptDescription(description);
-    return { name: skill.name, ...(line === "" ? {} : { description: line }) };
-  });
+  return listedSkills(botSkills(bot)).map(({ name, description }) => ({ name, ...(description === undefined ? {} : { description }) }));
 }
 
 /** The effort and skills a bot's sessions start with. */
@@ -106,7 +107,7 @@ export function botAccessProfile(
   home?: string | undefined,
   bots: readonly Bot[] = [],
 ): AccessProfile {
-  const folders = everyBotProtectedFolders(bot, bots);
+  const folders = [...everyBotProtectedFolders(bot, bots), ...linkedSkillTargets(bot, bots)];
   // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
   // (a bot reads neither: the list of bots is not offered to it as it is to a task or a project's chat)
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;

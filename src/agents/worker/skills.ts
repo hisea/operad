@@ -1,11 +1,11 @@
 /**
- * The skill directories a harness step is given. Both reference harnesses read
- * the same `SKILL.md` format (ADR 0011 D2), so they read the name here the same
- * way: a skill without a readable file or a name is skipped by both.
+ * The skill directories a session is given. Every agent reads the same
+ * `SKILL.md` format, so the name is read here the same way for each: a skill
+ * without a readable file or a name is skipped.
  *
- * A harness that cannot load skills itself gets a short list of them in its
- * prompt instead: name, description and the path of each `SKILL.md`, never its
- * body (ADR 0022 D9).
+ * An agent that cannot load skill folders itself (codex, grok, agy) gets a short
+ * list of them at the start of its prompt instead (`sessionPrompt`): name,
+ * description and the path of each `SKILL.md`, never its body.
  */
 
 import { readFileSync, statSync } from "node:fs";
@@ -190,4 +190,60 @@ export function promptDescription(description: string): string {
   const oneLine = description.replace(/\s+/g, " ").trim();
   if (oneLine.length <= MAX_PROMPT_DESCRIPTION_CHARS) return oneLine;
   return `${oneLine.slice(0, MAX_PROMPT_DESCRIPTION_CHARS).trimEnd()}...`;
+}
+
+/** One skill as a list names it. */
+export interface ListedSkill {
+  readonly name: string;
+  /** The description from its `SKILL.md`, on one line and cut short. */
+  readonly description?: string | undefined;
+  /** The absolute path of its `SKILL.md`. */
+  readonly file: string;
+}
+
+/** The skills in these folders, each with what a list says of it. */
+export function listedSkills(folders: readonly string[]): readonly ListedSkill[] {
+  return readGivenSkills(folders).skills.map((skill) => {
+    const file = join(skill.path, "SKILL.md");
+    let description: string | undefined;
+    try {
+      description = skillDescription(readFileSync(file, "utf8"));
+    } catch {
+      description = undefined;
+    }
+    const line = description === undefined ? "" : promptDescription(description);
+    return { name: skill.name, ...(line === "" ? {} : { description: line }), file };
+  });
+}
+
+/** What the list says of itself, before its lines. */
+export const SKILL_LIST_HEAD =
+  "You have these skills. Read a skill's SKILL.md only when the person's request fits its description or names the skill, and then follow it.";
+
+/**
+ * The list a session is told, one line for each skill; undefined when no folder
+ * is a skill. A description is cut at `MAX_PROMPT_DESCRIPTION_CHARS`, so a line
+ * is at most that, its name (64), its path and 9 characters more: thirty skills
+ * with 20-character names and 70-character paths come to less than 9,000
+ * characters.
+ */
+export function skillList(folders: readonly string[]): string | undefined {
+  const lines = listedSkills(folders).map(
+    (skill) => `- ${skill.name}: ${skill.description === undefined ? "" : `${skill.description} `}(${skill.file})`,
+  );
+  return lines.length === 0 ? undefined : [SKILL_LIST_HEAD, ...lines].join("\n");
+}
+
+/**
+ * The prompt of a session of an agent that is told the list: the list comes
+ * first in a new session, and again when the request says the session lost it.
+ * A session that goes on otherwise has it already.
+ */
+export function sessionPrompt(
+  request: { readonly prompt: string; readonly skills?: readonly string[] | undefined; readonly skillsAgain?: boolean | undefined },
+  resumeSession: string | undefined,
+): string {
+  if (resumeSession !== undefined && request.skillsAgain !== true) return request.prompt;
+  const list = skillList(request.skills ?? []);
+  return list === undefined ? request.prompt : `${list}\n\n${request.prompt}`;
 }

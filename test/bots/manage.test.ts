@@ -687,7 +687,7 @@ describe("what a form needs", () => {
       name: "codex",
       access: ["full"],
       efforts: ["minimal", "low", "medium", "high", "xhigh"],
-      skills: false,
+      skills: true,
       models: [],
       modelOptions: [],
       typed: true,
