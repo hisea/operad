@@ -41,7 +41,7 @@ export function topicIds(options: ResourcesOptions, botId: string): string[] {
   const ids: string[] = [];
   let cursor: string | undefined;
   for (;;) {
-    const page = options.store.list(CHAT_OBJECT_TYPE, { ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
+    const page = options.store.list(CHAT_OBJECT_TYPE, { prefix, ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
     for (const stored of page.objects) if (stored.id.startsWith(prefix) && botOfChat(stored.id) === botId) ids.push(stored.id);
     if (page.next === undefined) return ids;
     cursor = page.next;
@@ -91,16 +91,16 @@ export function topicFields(chat: ChatHead, botId: string, lastLine: string | un
 
 /** Every topic of a bot, open and closed, the most recently used first. */
 export async function listTopics(options: ResourcesOptions, bot: Bot): Promise<Record<string, unknown>> {
-  const chats: Chat[] = [];
+  const shown: { readonly at: number; readonly chat: string; readonly json: Record<string, unknown> }[] = [];
   for (const id of topicIds(options, bot.id)) {
-    const chat = await options.chats.get(id);
-    if (chat !== undefined) chats.push(chat);
+    const said = await options.chats.latestMessage(id);
+    const head = options.chats.head(id);
+    if (head === undefined) continue;
+    const at = said?.time ?? head.createdAt;
+    shown.push({ at, chat: id, json: topicFields(head, bot.id, said === undefined ? undefined : lastLineOf(said.text), at) });
   }
-  const shown = chats
-    .map((chat) => ({ chat, at: lastOf(chat).at }))
-    .sort((left, right) => right.at - left.at || (left.chat.id < right.chat.id ? 1 : -1))
-    .map(({ chat }) => topicJson(chat, bot.id));
-  return { topics: shown };
+  shown.sort((left, right) => right.at - left.at || (left.chat < right.chat ? 1 : -1));
+  return { topics: shown.map((topic) => topic.json) };
 }
 
 /** The next free `bot-<bot>.topic-<n>`. */

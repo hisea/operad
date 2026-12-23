@@ -68,9 +68,9 @@ function store(api: FakeApi, fileId: string, path: string, text: string, size?: 
 }
 
 async function onlyChat(w: TelegramTestWorld) {
-  const chats = await w.chats.list();
-  expect(chats).toHaveLength(1);
-  const chat = chats[0];
+  const ids = w.chats.ids();
+  expect(ids).toHaveLength(1);
+  const chat = await w.chats.get(ids[0] ?? "");
   if (chat === undefined) throw new Error("no chat was opened");
   return chat;
 }
@@ -276,7 +276,7 @@ describe("a file in a private message", () => {
     api.updates = [messageUpdate(100, { document: document("big", "huge.zip", FILE_LIMIT_BYTES + 1) })];
     await source(w, api).poll();
     expect(api.getFileCalls).toHaveLength(0);
-    expect(await w.chats.list()).toHaveLength(0);
+    expect(w.chats.ids()).toHaveLength(0);
     expect(api.sent.map((sent) => sent.text)).toEqual([
       "huge.zip is larger than the 20 MB limit; it was not downloaded.",
     ]);
@@ -316,7 +316,7 @@ describe("a file in a private message", () => {
     await source(w, api).poll();
     expect(api.getFileCalls).toHaveLength(0);
     expect(api.downloadCalls).toHaveLength(0);
-    expect(await w.chats.list()).toHaveLength(0);
+    expect(w.chats.ids()).toHaveLength(0);
     w.close();
   });
 

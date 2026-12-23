@@ -666,6 +666,19 @@ class SqliteStore implements Store {
     return new Map(rows.map((row) => [row.id, row.seq]));
   }
 
+  changedIds(type: string, after: number): readonly string[] {
+    assertName(type, "object type");
+    assertPosition(after, "after");
+    this.assertOpen();
+    // Read by sequence: the index by object would be read for every fact of the type there ever was.
+    const sql = "SELECT DISTINCT object_id AS id FROM facts NOT INDEXED WHERE seq > ? AND object_type = ?";
+    this.onQuery?.(sql);
+    return this.database
+      .query<{ readonly id: string }, [number, string]>(sql)
+      .all(after, type)
+      .map((row) => row.id);
+  }
+
   changeStamp(type: string): string {
     assertName(type, "object type");
     this.assertOpen();
@@ -876,8 +889,10 @@ class SqliteStore implements Store {
       params.push(before);
     }
     if (newest !== undefined) params.push(newest);
+    // Left to choose, SQLite reads one kind of one object by the kind: every object's facts of that kind, up to this one's.
+    const table = object === undefined ? "facts" : "facts INDEXED BY facts_by_object";
     const sql =
-      "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts WHERE " +
+      `SELECT seq, kind, object_type, object_id, payload, cause, time FROM ${table} WHERE ` +
       where.join(" AND ") +
       (newest === undefined ? " ORDER BY seq" : " ORDER BY seq DESC LIMIT ?");
     this.onQuery?.(sql);

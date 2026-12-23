@@ -7,7 +7,6 @@
 
 import { findBot, listBots, syncBotChat } from "../../bots/index.ts";
 import { MissingAgentError, type AttachmentInput, type ChatMessageSender, type Chats, type SendMessageInput } from "../../chats/index.ts";
-import { unansweredMessages } from "../../chats/persistence.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import { type BotApi, type TelegramMessage, type TelegramUpdate } from "./api.ts";
@@ -438,11 +437,11 @@ export class TelegramSource {
    * again by Telegram, and its writer waits for the reply: it is answered now.
    */
   private async answerLeft(): Promise<void> {
-    for (const chat of await this.chats.list()) {
-      const left = unansweredMessages(chat.messages).some(
+    for (const id of this.chats.ids()) {
+      const left = (await this.chats.unanswered(id)).some(
         (message) => message.sender?.type === "person" && message.sender.telegram !== undefined,
       );
-      if (left) this.answer(chat.id);
+      if (left) this.answer(id);
     }
   }
 

@@ -4,6 +4,7 @@
  * given, stores what they return and stops what the event ends.
  */
 
+import type { TaskView } from "./task-index.ts";
 import { chainMayBeAccepted, checksFailedOn, mergeCheckDecides, replyReturn } from "./chain-run.ts";
 import { MergeCancelledError, TaskAuthorisationError, TaskClosedError, TaskStateError } from "./errors.ts";
 import { replyLinks } from "./links.ts";
@@ -27,7 +28,7 @@ import type {
 } from "./types.ts";
 import { WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 
-type Tasks = () => ReadonlyMap<string, Task>;
+type Tasks = () => TaskView;
 
 /**
  * What stands for a task's result when its agent said nothing. A review has

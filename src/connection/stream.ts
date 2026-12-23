@@ -31,6 +31,7 @@
  * `Last-Event-ID`.
  */
 
+import { readOnce } from "../agents/index.ts";
 import { CHAT_OBJECT_TYPE, MESSAGE_FACT, type ChatMessage } from "../chats/index.ts";
 import { botOfChat } from "../bots/index.ts";
 import { chatEventOfFact } from "../chats/persistence.ts";
@@ -443,9 +444,10 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     // After a resume the gap may hold changes, so each task is sent once at its first fact.
     const seen = new Map<string, string>();
     const owners = new Map<string, Task["owner"]>();
+    const atStart = readOnce(options.models);
     for (const { task, tasks } of allTasks(options)) {
       owners.set(task.id, task.owner);
-      if (!resumed) seen.set(task.id, seenOf(tasks, task, options.bots, options.models));
+      if (!resumed) seen.set(task.id, seenOf(tasks, task, options.bots, atStart));
     }
     // A login already waiting is not a change; after a resume it may have come during the gap.
     // What the bot list answers show of each bot when the stream began; a stored change that shows the same is not

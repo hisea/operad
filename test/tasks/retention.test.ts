@@ -602,12 +602,21 @@ describe("a removal and what happens beside it", () => {
               return Reflect.get(target, field, receiver);
             },
           });
-        const list = f.runner.tasks.list.bind(f.runner.tasks);
+        // The pass asks the index: each task it is given there is counted.
+        const view = f.runner.tasks.view.bind(f.runner.tasks);
         const get = f.runner.tasks.get.bind(f.runner.tasks);
-        f.runner.tasks.list = (filter) => list(filter).map(counted);
-        f.runner.tasks.get = (id) => {
-          const found = get(id);
-          return found === undefined ? undefined : counted(found);
+        const found = (task: Task | undefined): Task | undefined => (task === undefined ? undefined : counted(task));
+        f.runner.tasks.view = () => {
+          const real = view();
+          return new Proxy(real, {
+            get: (target, field): unknown => {
+              if (field === "get") return (id: string) => found(target.get(id));
+              if (field === "latestRun") return (id: string) => found(target.latestRun(id));
+              if (field === "namersOf") return (id: string) => target.namersOf(id).map(counted);
+              if (field === "keys") return () => target.keys();
+              throw new Error(`the pass asked the index for ${String(field)}: count it here`);
+            },
+          });
         };
         f.now.value = START + 8 * DAY;
         await f.runner.expireRuns();

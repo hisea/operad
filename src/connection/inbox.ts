@@ -5,7 +5,7 @@
  */
 
 import { botOfChat, type Bots } from "../bots/index.ts";
-import type { ModelCatalog } from "../agents/index.ts";
+import { readOnce, type ModelCatalog } from "../agents/index.ts";
 import type { Chats } from "../chats/index.ts";
 import { tailnetLoginItem } from "./tailnet/index.ts";
 import type { Store } from "../store/index.ts";
@@ -60,18 +60,16 @@ function byTimeThenKey(leftTime: number, leftKey: string, rightTime: number, rig
   return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
 }
 
-function ownChatIds(sources: InboxSources): string[] {
-  const bots = (sources.bots?.list() ?? []).map((bot) => botChatId(bot.id));
-  // The chats a bot has beside its own (one per Telegram topic).
-  const beside = sources.chats
-    .ids()
-    .filter(
-      (id) =>
-        id.startsWith(BOT_CHAT_PREFIX) &&
-        id.includes(".") &&
-        bots.includes(botChatId(botOfChat(id) ?? "")),
-    );
-  return [...sources.projects.map((project) => projectChatId(project.id)), ...bots, ...beside];
+/** Of these chats, those that are not a task's: the projects', the bots' and the ones a bot has beside its own (one per Telegram topic). */
+function ownChatIds(sources: InboxSources, ids: Iterable<string>): string[] {
+  const bots = new Set((sources.bots?.list() ?? []).map((bot) => botChatId(bot.id)));
+  const projects = new Set(sources.projects.map((project) => projectChatId(project.id)));
+  return [...ids].filter(
+    (id) =>
+      projects.has(id) ||
+      bots.has(id) ||
+      (id.startsWith(BOT_CHAT_PREFIX) && id.includes(".") && bots.has(botChatId(botOfChat(id) ?? ""))),
+  );
 }
 
 /** The pending and working tasks of the served projects and the bots, read from their rows only. */
@@ -96,13 +94,14 @@ function activeTasks(sources: InboxSources): readonly InboxTaskFound[] {
 export async function inboxRead(sources: InboxSources): Promise<InboxRead> {
   const active = activeTasks(sources);
   const open = await sources.chats.openQuestions();
+  const models = readOnce(sources.models);
   const entries: InboxEntry[] = [];
   for (const { task, tasks, project } of active) {
     if (task.state === "pending") {
       entries.push({
         time: task.updatedAt,
         key: task.id,
-        item: { kind: "task", task: taskSummary(tasks, task, sources.bots, sources.models) },
+        item: { kind: "task", task: taskSummary(tasks, task, sources.bots, models) },
         ...(project === undefined ? {} : { project: project.id }),
         task,
       });
@@ -115,7 +114,7 @@ export async function inboxRead(sources: InboxSources): Promise<InboxRead> {
             kind: "question",
             chat: task.id,
             question: questionJson(question),
-            task: taskSummary(tasks, task, sources.bots, sources.models),
+            task: taskSummary(tasks, task, sources.bots, models),
           },
           ...(project === undefined ? {} : { project: project.id }),
           task,
@@ -123,7 +122,7 @@ export async function inboxRead(sources: InboxSources): Promise<InboxRead> {
       }
     }
   }
-  for (const id of ownChatIds(sources)) {
+  for (const id of ownChatIds(sources, open.keys())) {
     const project = id.startsWith(PROJECT_CHAT_PREFIX) ? id.slice(PROJECT_CHAT_PREFIX.length) : undefined;
     for (const question of open.get(id) ?? []) {
       entries.push({
