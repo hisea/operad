@@ -2,7 +2,7 @@
 
 Answers: what happened today in each project, what waits for the person now, and which tasks a check or a review sent back.
 
-A chat has the command `/today`: it shows the day as a card and asks no agent. The server reads it as `GET /v1/today`; a bot or a session that leads tasks reads the same answer with the read-only tool `today`, under the same rights as `list_tasks`. It is also for a report in the morning or evening.
+The server reads the day as `GET /v1/today`; a bot or a session that leads tasks reads the same answer with the read-only tool `today`, under the same rights as `list_tasks`. It is also for a report in the morning or evening.
 
 `GET /v1/today` takes an optional `project` and an optional `zone`, an IANA time zone name such as Europe/Paris; without one it uses this computer's. A day starts at local midnight and ends now, also on a day the clock changes. A zone it does not know is refused.
 

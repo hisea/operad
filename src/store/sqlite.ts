@@ -719,12 +719,14 @@ class SqliteStore implements Store {
       params.push(...clause.params);
     }
     for (const [field, range] of Object.entries(ranges)) {
+      const path = `$.${field}`;
+      clauses.push(`json_type(data, '${path}') IN ('integer', 'real')`);
       if (range.from !== undefined) {
-        clauses.push(`json_extract(data, '$.${field}') >= ?`);
+        clauses.push(`json_extract(data, '${path}') >= ?`);
         params.push(range.from);
       }
       if (range.to !== undefined) {
-        clauses.push(`json_extract(data, '$.${field}') <= ?`);
+        clauses.push(`json_extract(data, '${path}') <= ?`);
         params.push(range.to);
       }
     }

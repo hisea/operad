@@ -806,10 +806,7 @@ class TaskService implements Tasks {
       return current;
     }
     if (workTreeLink(current) !== undefined) {
-      return this.moveChain(id, "tasks:exec-ended", (at, time, limit) => {
-        const ended = execLinkEnded(at, result, time, limit);
-        return ended.state === "pending" ? ended : withSentBack(ended, time, "check");
-      });
+      return this.moveChain(id, "tasks:exec-ended", (at, time, limit) => execLinkEnded(at, result, time, limit));
     }
     if (result.passed) return this.applyCheckPassed(current, result.changed, result.commit);
     if (result.waitForPerson === true) {
@@ -1220,13 +1217,12 @@ class TaskService implements Tasks {
     });
     const waits = `check failed ${fails} times: ${failure}`;
     if (task.chainRun !== undefined) {
-      return this.moveChain(task.id, "tasks:check-failed", (_at, time, limit) => {
-        const moved = chainFailed(base, { reason: waits, commit }, time, limit);
-        return moved.state === "pending" ? moved : withSentBack(moved, time, "check");
-      });
+      return this.moveChain(task.id, "tasks:check-failed", (_at, time, limit) =>
+        chainFailed(base, { reason: waits, commit, sentBackBy: "check" }, time, limit),
+      );
     }
     const move = afterCheckFailed(task, base, waits, now, this.maxCheckFailures);
-    const returning = move.kind === "wait" ? move.task : withSentBack(move.task, now, "check");
+    const returning = move.task;
     if (move.kind === "requeue") {
       const map = taskMap(this.store);
       map.set(task.id, returning);

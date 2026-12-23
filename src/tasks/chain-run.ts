@@ -29,7 +29,7 @@ import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { ChainRun, OpenTaskInput, Task, WorkResult } from "./types.ts";
 import { WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
-import { doneWith, inReview, NO_AGENT, pendingWith, queuedAgain } from "./task-moves.ts";
+import { doneWith, inReview, NO_AGENT, pendingWith, queuedAgain, withSentBack } from "./task-moves.ts";
 
 const NO_PLACE = { ...NO_AGENT, mergingRevision: undefined } as const;
 
@@ -220,6 +220,8 @@ export interface ChainFailure {
   /** The line the task waits with when it does not return. */
   readonly reason: string;
   readonly commit?: string | undefined;
+  /** When the failure sent the task back, which check or review did it. */
+  readonly sentBackBy?: "check" | "review" | undefined;
 }
 
 /**
@@ -267,7 +269,8 @@ export function chainFailed(
       chainRun: { ...run, rounds },
     };
   }
-  return goBack(told, { position: target, rounds, news: run.news }, "failure", now);
+  const back = goBack(told, { position: target, rounds, news: run.news }, "failure", now);
+  return failure.sentBackBy === undefined ? back : withSentBack(back, now, failure.sentBackBy);
 }
 
 /**

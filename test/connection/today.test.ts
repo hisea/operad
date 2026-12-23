@@ -315,6 +315,71 @@ describe("the lists and counts of a day", () => {
     }
   });
 
+  test("an exec link that passed is not sent back; a failing one that goes back is, and one that waits is not", async () => {
+    async function run(maxCheckFailures: number, result: { readonly passed: boolean; readonly reason?: string }) {
+      const root = await tempRoot();
+      const now = Date.parse("2026-06-15T12:00:00Z");
+      const store = openStore({ path: join(root, "store.sqlite"), clock: () => now, follow: false });
+      try {
+        const tasks = openTasks({
+          store,
+          clock: () => now,
+          maxCheckFailures,
+          projectSettings: validateProjectSettings({
+            remote: null,
+            defaultQueue: "code",
+            queues: {
+              code: { agents: ["fake"], places: 10 },
+              build: { places: 10 },
+            },
+            checks: [],
+            defaultKind: "code",
+            kinds: {
+              code: { queue: "code", brief: "work.md", then: "package" },
+              package: { queue: "build", run: ["package it"] },
+            },
+          }),
+          agents: AGENTS,
+          checks: { run: () => result },
+        });
+        tasks.open({
+          id: "t",
+          title: "Exec link",
+          owner: { type: "project", id: "p1" },
+          opener: OPENER,
+          message: "do it",
+          rules: { queue: "code", checks: [], doneBy: "accept" },
+        });
+        tasks.start("t");
+        tasks.finishWork("t", { changed: true });
+        expect(tasks.get("t")).toMatchObject({ state: "working", step: "check" });
+        await tasks.runChecks("t");
+        const project = { id: "p1", projects: { tasks } } as unknown as ServedProject;
+        const chats = { openQuestions: () => Promise.resolve(new Map()), ids: () => [] } as unknown as Chats;
+        const read = (await todayStatus({ served: [project], store, chats, now, zone: "UTC" })) as unknown as TodayAnswer;
+        return { task: tasks.get("t"), read };
+      } finally {
+        store.close();
+      }
+    }
+
+    const passed = await run(3, { passed: true });
+    expect(passed.task?.sentBack).toBeUndefined();
+    expect(passed.read.projects[0]?.sentBackCount).toBe(0);
+
+    const back = await run(3, { passed: false, reason: "package failed" });
+    expect(back.task).toMatchObject({ state: "queued" });
+    expect(back.task?.sentBack).toEqual([{ at: Date.parse("2026-06-15T12:00:00Z"), by: "check" }]);
+    expect(back.read.projects[0]?.sentBack).toEqual([
+      { id: "t", title: "Exec link", times: 1, by: { check: 1, review: 0 } },
+    ]);
+
+    const waits = await run(1, { passed: false, reason: "package failed" });
+    expect(waits.task).toMatchObject({ state: "pending" });
+    expect(waits.task?.sentBack).toBeUndefined();
+    expect(waits.read.projects[0]?.sentBackCount).toBe(0);
+  });
+
   test("sent back twice by a check, and once by a review, most often first", async () => {
     const w = await world();
     try {
