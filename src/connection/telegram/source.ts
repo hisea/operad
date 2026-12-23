@@ -70,7 +70,7 @@ export interface TelegramSourceOptions {
   readonly updateRetry?: UpdateRetryPolicy | undefined;
   readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
   readonly pending?: PendingResponder | undefined;
-  /** Answers /queues, /today and /doctor (`commands.ts`); without it they are messages to the bot like any other. */
+  /** Answers /queues, /today, /doctor and /usage (`commands.ts`); without it they are messages to the bot like any other. */
   readonly answerCommand?: ((command: TelegramCommand) => Promise<string>) | undefined;
   /** Shows the bot as typing in the chat an accepted message went to. */
   readonly typing?: TypingSender | undefined;

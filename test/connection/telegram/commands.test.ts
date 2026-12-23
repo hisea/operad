@@ -1,7 +1,7 @@
-/** /queues, /today and /doctor typed in Telegram: who is answered, what the text says and that no chat stores it. */
+/** /queues, /today, /doctor and /usage typed in Telegram: who is answered, what the text says and that no chat stores it. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { commandAnswers, doctorText, messagesOf, queuesText, telegramCommandOf, todayText, type TelegramCommand, type QueuesRead, type TodayRead } from "../../../src/connection/telegram/commands.ts";
+import { commandAnswers, doctorText, messagesOf, queuesText, telegramCommandOf, todayText, usageText, type TelegramCommand, type QueuesRead, type TodayRead } from "../../../src/connection/telegram/commands.ts";
 import { taskReasonLine } from "../../../src/connection/lines.ts";
 import type { DoctorCheck } from "../../../src/connection/doctor.ts";
 import { cleanupTempRoots } from "../../support.ts";
@@ -30,7 +30,9 @@ describe("the command a message is", () => {
     ["/doctor@test_bot", "doctor"],
     ["/queues now", undefined],
     ["show /queues", undefined],
-    ["/usage", undefined],
+    ["/usage", "usage"],
+    ["/usage@test_bot", "usage"],
+    ["/usage now", undefined],
     ["/Queues", undefined],
   ];
   for (const [text, command] of rows) {
@@ -203,6 +205,48 @@ describe("what the answers say", () => {
     ]);
   });
 
+  test("/usage: the tightest current window beside the command, every plan and window, old numbers and none", () => {
+    const usage = [
+      {
+        id: "claude",
+        title: "Claude max",
+        plan: "max",
+        windows: [
+          { label: "5h", leftPercent: 60, resetsAt: NOW + 125 * MINUTE },
+          { label: "7d", group: "Opus", leftPercent: 12 },
+        ],
+        stale: false,
+      },
+      { id: "codex", title: "Codex", windows: [{ label: "7d", leftPercent: 30, limited: true }], stale: false },
+      { id: "agy", title: "Antigravity", windows: [{ label: "5h", leftPercent: 2 }], stale: true, error: "timed out", checkedAt: NOW - 12 * MINUTE },
+      { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
+      { id: "opencode-go", title: "OpenCode Go", windows: [], stale: false },
+    ];
+    expect(usageText(usage, NOW).split("\n")).toEqual([
+      "/usage — Codex 7d limit reached",
+      "",
+      "Claude · max",
+      "5h: 60% left · resets in 2h 5m",
+      "7d Opus: 12% left",
+      "",
+      "Codex",
+      "7d: Limit reached",
+      "",
+      "Antigravity",
+      "Not current, read 12m ago",
+      "5h: 2% left",
+      "",
+      "Grok",
+      "Not current: grok is not logged in",
+      "",
+      "OpenCode Go",
+      "no numbers yet",
+    ]);
+    // Without the used up plan the old 2% still does not count.
+    expect(usageText(usage.filter((row) => row.id !== "codex"), NOW).split("\n")[0]).toBe("/usage — Claude 7d Opus 12% left");
+    expect(usageText([], NOW)).toBe("/usage\n\nNothing here");
+  });
+
   test("a long answer is cut between lines into messages Telegram takes", () => {
     expect(messagesOf("aaaa\nbbbb\ncccc", 9)).toEqual(["aaaa\nbbbb", "cccc"]);
     expect(messagesOf("abcdefghij\nk", 4)).toEqual(["abcd", "efgh", "ij\nk"]);
@@ -261,6 +305,7 @@ describe("who is answered", () => {
     });
     expect(await answer("queues")).toBe("/queues\nClaude 0\n\nNothing here");
     expect(await answer("today")).toBe("/today\n\nNothing here");
+    await expect(answer("usage")).rejects.toThrow("no usage");
     w.close();
   });
 });

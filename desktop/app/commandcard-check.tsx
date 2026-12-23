@@ -3,7 +3,7 @@
 // what the server says, tell the change stream and fail the next reads. What was asked and sent is written in `calls`.
 import { host, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { OperadApiError, type Chat, type DoctorAnswer, type DoctorCheck, type Message, type OperadClient, type QueuesAnswer, type QueueTask, type TodayAnswer } from "../src/api/operad-api";
+import { OperadApiError, type Chat, type DoctorAnswer, type DoctorCheck, type Message, type OperadClient, type QueuesAnswer, type QueueTask, type TodayAnswer, type Usage } from "../src/api/operad-api";
 import { fakeClient, followScale } from "./check-harness";
 import { message } from "../test/fixtures";
 import { changes } from "./changes";
@@ -114,6 +114,35 @@ function today(project: string | undefined): TodayAnswer {
   return { projects: [operad, atlas].filter((one) => project === undefined || one.project === project) } as TodayAnswer;
 }
 
+let holding = false;
+let release = (): void => undefined;
+let claudeLeft = 62;
+
+/** What is left of each plan: by the example, the states of the board CommandUsage. */
+function plans(): readonly Usage[] {
+  const hour = 60 * MINUTE;
+  const window = (label: string, leftPercent: number, resets: number, group?: string) => ({ label, leftPercent, resetsAt: now + resets, ...(group === undefined ? {} : { group }) });
+  const claude = (windows: Usage["windows"]): Usage => ({ id: "claude", title: "Claude Max 20x", plan: "Max 20x", windows, stale: false });
+  if (example === "limit") {
+    return [
+      claude([window("5h", 12, 45 * MINUTE), window("7d", 38, 76 * hour)]),
+      { id: "codex", title: "Codex", plan: "Pro", windows: [window("5h", 88, 250 * MINUTE), window("7d", 0, 30 * hour)], stale: false },
+    ];
+  }
+  if (example === "old") {
+    return [
+      { ...claude([window("5h", 60, 2 * hour)]), stale: true, error: "timed out", checkedAt: now - 12 * MINUTE },
+      { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
+      { id: "opencode-go", title: "OpenCode Go", windows: [], stale: false },
+    ];
+  }
+  if (example === "eight") return [claude(Array.from({ length: 8 }, (_, at) => window(`w${at}`, at === 6 ? 18 : 90 - at, 2 * hour)))];
+  return [
+    claude([window("5h", claudeLeft, 2 * hour + 5 * MINUTE), window("7d", 74, 76 * hour), window("7d", 71, 76 * hour, "Opus")]),
+    { id: "codex", title: "Codex", plan: "Pro", windows: [window("5h", 41, 250 * MINUTE)], stale: false },
+  ];
+}
+
 const check = (code: string, extra: Partial<DoctorCheck> = {}): DoctorCheck => ({ code, state: "ok", check: code, text: `${code} text`, line: `ok ${code}: ${code} text`, ...extra });
 
 function doctor(): DoctorAnswer {
@@ -183,7 +212,13 @@ const client: OperadClient = fakeClient({
   listQueues: (query: { readonly project?: string }) => read("queues", query.project, () => queues(query.project)),
   listToday: (query: { readonly project?: string }) => read("today", query.project, () => today(query.project)),
   readDoctor: () => read("doctor", undefined, doctor),
-  readAgentUsage: () => Promise.resolve({ usage: [{ id: "claude", title: "Claude", windows: [{ label: "5h", leftPercent: 62 }], tightest: { label: "5h", leftPercent: 62 }, stale: false }] }),
+  readAgentUsage: () => {
+    note("usage:all");
+    if (failing) return Promise.reject(new Error("the server does not answer"));
+    const said = { usage: plans() };
+    // Held until the control lets it go, so that what stands before it can be read.
+    return holding ? new Promise((done) => (release = () => done(said))) : Promise.resolve(said);
+  },
 });
 
 const control = (testID: string, onPress: () => void) => (
@@ -202,6 +237,9 @@ mount(() => (
         <View class="flex-1 flex-col bg-sheet">
           <View class="shrink-0 flex-row flex-wrap gap-2">
             {control("ctl:fail", () => void (failing = true))}
+            {control("ctl:hold", () => void (holding = true))}
+            {control("ctl:release", () => release())}
+            {control("ctl:used", () => void (claudeLeft = 33))}
             {control("ctl:older", () => older())}
             {control("ctl:mend", () => void (failing = false))}
             {control("ctl:places", () => void (places = 4))}

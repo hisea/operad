@@ -85,7 +85,7 @@ async function openChat(w: StandIn, languages?: string[], width?: number): Promi
   return app;
 }
 
-async function command(app: App, name: "/queues" | "/today" | "/doctor"): Promise<void> {
+async function command(app: App, name: "/queues" | "/today" | "/doctor" | "/usage"): Promise<void> {
   await app.type("id:draft", name);
   await app.waitFor(`id:command:${name}`);
   await app.press(`id:command:${name}`);
@@ -94,13 +94,14 @@ async function command(app: App, name: "/queues" | "/today" | "/doctor"): Promis
 
 const sent = (w: StandIn): string[] => w.posts.filter((post) => post.path.endsWith("/messages")).map((post) => post.body);
 
-test("\"/\" in a task's chat lists the three commands, each with its line; choosing one sends nothing", async () => {
+test("\"/\" in a task's chat lists the four commands, each with its line; choosing one sends nothing", async () => {
   const w = world();
   const app = await openChat(w);
   await app.type("id:draft", "/");
   await app.waitFor("id:command:/doctor");
   expect(app.accessibility("id:command:/queues")?.label).toBe("/queues, Show the queues and what waits in them");
   expect(app.shows("id:command:/today")).toBe(true);
+  expect(app.accessibility("id:command:/usage")?.label).toBe("/usage, Show what is left of each plan");
   await app.press("id:command:/queues");
   await app.waitFor("id:command-card");
   expect(app.value("id:draft")).toBe("");
@@ -568,4 +569,53 @@ test("in a chat that shows only its newest messages \"/\" and the card work, and
   const last = app.layout("id:message:m99");
   expect(card?.y ?? 0).toBeGreaterThanOrEqual((last?.y ?? 0) + (last?.height ?? 0));
   expect(app.texts().filter((text) => text === "Only you see this")).toHaveLength(1);
+});
+
+// ---------------------------------------------------------------- /usage (boards PhoneUsage)
+
+const plans = [
+  {
+    id: "claude",
+    title: "Claude Max 20x",
+    plan: "Max 20x",
+    windows: [
+      { label: "5h", leftPercent: 12, resetsAt: NOW + 45 * MINUTE },
+      { label: "7d", leftPercent: 0, resetsAt: NOW + 30 * 60 * MINUTE },
+      { label: "30d", leftPercent: 90 },
+    ],
+    stale: false,
+  },
+  { id: "codex", title: "Codex", windows: [{ label: "7d", leftPercent: 74 }], stale: true, error: "timed out", checkedAt: NOW - 12 * MINUTE },
+  { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
+];
+
+test("/usage: each plan with its windows, the state in words and colour, old and unreadable ones, and no line beside the command", async () => {
+  const w = world();
+  w.card["/v1/settings/agents/usage"] = () => ({ body: { usage: plans } });
+  const app = await openChat(w);
+  await command(app, "/usage");
+  await app.waitFor("id:usage:grok");
+  for (const text of ["Claude", "Max 20x", "5h", "12% left", "resets in 45m", "7d", "Limit reached", "resets in 1d 6h", "Codex", "74% left", "Not current, read 12m ago", "Not current: grok is not logged in"]) expect(app.texts()).toContain(text);
+  expect(app.shows("id:card-head")).toBe(false);
+  expect(app.accessibility("id:usage-row:claude:1")?.label).toBe("7d, Limit reached, resets in 1d 6h");
+  const bar = app.layout("id:usage-bar:claude:0");
+  expect(bar?.height).toBe(6);
+  expect(Math.round(((app.layout("id:usage-fill:claude:0")?.width ?? 0) / (bar?.width ?? 1)) * 100)).toBe(12);
+  expect(app.layout("id:usage-fill:claude:1")?.width ?? 0).toBe(0);
+  // Low is in the colour of a warning, used up in that of an error, and neither is the plain colour.
+  const colour = (text: string) => app.spanStyle(`text:${text}`)?.color;
+  expect(new Set([colour("12% left"), colour("Limit reached"), colour("90% left")]).size).toBe(3);
+  // The reset stands under the share, on the bar's line.
+  expect(app.layout("id:usage-bar:claude:0")?.y ?? 0).toBeGreaterThan(app.layout("id:usage-share:claude:0")?.y ?? 9999);
+  expect(sent(w)).toEqual([]);
+});
+
+test("/usage in Chinese, with eight windows", async () => {
+  const w = world();
+  w.card["/v1/settings/agents/usage"] = () => ({ body: { usage: [{ id: "claude", title: "Claude", windows: Array.from({ length: 8 }, (_, at) => ({ label: `w${at}`, leftPercent: at === 7 ? 0 : 50 })), stale: false }] } });
+  const app = await openChat(w, ["zh-CN"]);
+  await command(app, "/usage");
+  await app.waitFor("id:usage-row:claude:7");
+  expect(app.texts()).toContain("已到上限");
+  expect(app.texts()).toContain("剩余 50%");
 });

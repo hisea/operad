@@ -35,7 +35,7 @@ export interface TelegramStartOptions {
   readonly clock?: (() => number) | undefined;
   readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
   readonly retry?: RetryPolicy | undefined;
-  /** Answers /queues, /today and /doctor (`commands.ts`). */
+  /** Answers /queues, /today, /doctor and /usage (`commands.ts`). */
   readonly answerCommand?: ((command: TelegramCommand) => Promise<string>) | undefined;
 }
 

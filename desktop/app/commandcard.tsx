@@ -1,5 +1,5 @@
-// The card of /queues, /today and /doctor (boards CommandCard, CommandQueues, CommandToday, CommandDoctor and their
-// dark ones): the last thing in the chat, above the message field. It scrolls with the chat and has no scroll of its
+// The card of /queues, /today, /doctor and /usage (boards CommandCard, CommandQueues, CommandToday, CommandDoctor,
+// CommandUsage and their dark ones): the last thing in the chat, above the message field. It scrolls with the chat and has no scroll of its
 // own. What it says is worked out by ../src/logic/commandcard.ts; this draws it.
 import { computed, token, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
@@ -23,6 +23,7 @@ import {
   type TodaySection,
 } from "../src/logic/commandcard";
 import { lineParts } from "../src/logic/taskid";
+import { usageView, type UsageView } from "../src/logic/usage";
 import { WORDS } from "../src/logic/words";
 import { liveClock } from "./liveclock";
 import { FILL, type jumpPresence } from "./motion";
@@ -30,14 +31,20 @@ import { shadow } from "./raised";
 import { TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, StateMark, Weak } from "./ui";
+import { UsageCard } from "./usagecard";
 
-type Body = { readonly name: "/queues"; readonly view: QueuesView } | { readonly name: "/today"; readonly view: readonly TodayGroup[] } | { readonly name: "/doctor"; readonly view: DoctorView };
+type Body =
+  | { readonly name: "/queues"; readonly view: QueuesView }
+  | { readonly name: "/today"; readonly view: readonly TodayGroup[] }
+  | { readonly name: "/doctor"; readonly view: DoctorView }
+  | { readonly name: "/usage"; readonly view: UsageView };
 
 function bodyOf(state: CardState, scope: CardScope, opened: ReadonlySet<string>, now: number): Body | undefined {
   const data = state.data;
   if (data === undefined) return undefined;
   if (data.name === "/queues") return { name: data.name, view: queuesView(data.answer, data.usage, scope, opened, now) };
   if (data.name === "/today") return { name: data.name, view: todayView(data.answer, scope) };
+  if (data.name === "/usage") return { name: data.name, view: usageView(data.usage, now) };
   return { name: data.name, view: doctorView(data.answer, now) };
 }
 
@@ -268,6 +275,8 @@ function Doctor(props: { readonly view: DoctorView }) {
   );
 }
 
+const HEAD_TONE = { plain: "text-mid", low: "font-medium text-warn", limit: "font-medium text-err" } as const;
+
 /**
  * The card of one chat. `presence` is the page's, so that a cell of the list that is made again does not come in again;
  * it keeps what it showed while it goes.
@@ -299,9 +308,11 @@ export function CommandCard(props: {
   );
   const name = computed(() => state()?.name ?? "/queues");
   const failure = computed(() => state()?.failure);
-  const head = computed((): { readonly text: string; readonly bad: boolean } | undefined => {
+  const head = computed((): { readonly text: string; readonly tone: string } | undefined => {
     const shown = body();
-    return shown?.name === "/doctor" ? { text: shown.view.head, bad: shown.view.bad } : undefined;
+    if (shown?.name === "/doctor") return { text: shown.view.head, tone: shown.view.bad ? "font-medium text-err" : "text-mid" };
+    if (shown?.name !== "/usage" || shown.view.head === undefined) return undefined;
+    return { text: shown.view.head.text, tone: HEAD_TONE[shown.view.head.state] };
   });
   return (
     <View
@@ -318,13 +329,13 @@ export function CommandCard(props: {
         {() => {
           const shown = head();
           return shown === undefined ? null : (
-            <Text testID="card-head" class={`text-(length:--fs-ui-13) ${shown.bad ? "font-medium text-err" : "text-mid"}`}>
+            <Text testID="card-head" class={`min-w-0 shrink text-(length:--fs-ui-13) line-clamp-1 ${shown.tone}`}>
               {shown.text}
             </Text>
           );
         }}
         <View class="flex-1" />
-        <Text class="text-xs text-weak">{WORDS.onlyYouSeeThis}</Text>
+        <Text class="shrink-0 text-xs text-weak">{WORDS.onlyYouSeeThis}</Text>
         <IconButton icon="x" label={WORDS.close} testID="card-close" onPress={() => props.cards.close()} />
       </View>
       <View class="px-[calc(var(--u)*16)] pb-[calc(var(--u)*12)]">
@@ -341,6 +352,7 @@ export function CommandCard(props: {
           if (shown === undefined) return failure() === undefined ? <Weak text="…" /> : null;
           if (shown.name === "/queues") return <Queues view={shown.view} now={now} onOpen={props.onOpen} onMore={(queue) => props.cards.more(queue)} />;
           if (shown.name === "/today") return <Today groups={shown.view} onOpen={props.onOpen} />;
+          if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} />;
           return <Doctor view={shown.view} />;
         }}
       </View>

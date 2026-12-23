@@ -1,5 +1,5 @@
-// The card of /queues, /today and /doctor on the phone (boards PhoneQueues, PhoneToday, PhoneDoctor and their dark
-// ones): the last thing in the chat, above the message field, with no scroll of its own. A line of a task is two lines
+// The card of /queues, /today, /doctor and /usage on the phone (boards PhoneQueues, PhoneToday, PhoneDoctor,
+// PhoneUsage and their dark ones): the last thing in the chat, above the message field, with no scroll of its own. A line of a task is two lines
 // high and every target at least 44. What it says is worked out by ../../desktop/src/logic/commandcard.ts, as on the
 // desktop; this draws it.
 import { computed, Text, token, View } from "nsh";
@@ -30,16 +30,23 @@ import {
   type TodaySection,
 } from "../../desktop/src/logic/commandcard";
 import { lineParts } from "../../desktop/src/logic/taskid";
+import { usageView, type UsageView } from "../../desktop/src/logic/usage";
 import { WORDS } from "../../desktop/src/logic/words";
 import { ActionButton, RoundButton } from "./ui";
+import { UsageCard } from "./usagecard";
 
-type Body = { readonly name: "/queues"; readonly view: QueuesView } | { readonly name: "/today"; readonly view: readonly TodayGroup[] } | { readonly name: "/doctor"; readonly view: DoctorView };
+type Body =
+  | { readonly name: "/queues"; readonly view: QueuesView }
+  | { readonly name: "/today"; readonly view: readonly TodayGroup[] }
+  | { readonly name: "/doctor"; readonly view: DoctorView }
+  | { readonly name: "/usage"; readonly view: UsageView };
 
 function bodyOf(state: CardState, scope: CardScope, opened: ReadonlySet<string>, now: number): Body | undefined {
   const data = state.data;
   if (data === undefined) return undefined;
   if (data.name === "/queues") return { name: data.name, view: queuesView(data.answer, data.usage, scope, opened, now) };
   if (data.name === "/today") return { name: data.name, view: todayView(data.answer, scope) };
+  if (data.name === "/usage") return { name: data.name, view: usageView(data.usage, now) };
   return { name: data.name, view: doctorView(data.answer, now) };
 }
 
@@ -351,6 +358,7 @@ export function CommandCard(props: {
           if (shown === undefined) return failure() === undefined ? <Text class={SECOND}>…</Text> : null;
           if (shown.name === "/queues") return <Queues view={shown.view} now={now} onOpen={props.onOpen} onMore={(queue) => props.cards.more(queue)} />;
           if (shown.name === "/today") return <Today groups={shown.view} onOpen={props.onOpen} />;
+          if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} />;
           return <Doctor view={shown.view} />;
         }}
       </View>

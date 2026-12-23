@@ -2911,7 +2911,7 @@ test("the arrows move the mark and Return confirms it: /effort opens the menu at
   await app.keyboard.press("up");
   await app.waitUntil(() => app.accessibility("id:command:/model")?.selected === true);
   await app.keyboard.press("up");
-  await app.waitUntil(() => app.accessibility("id:command:/doctor")?.selected === true);
+  await app.waitUntil(() => app.accessibility("id:command:/usage")?.selected === true);
   await app.keyboard.press("down");
   await app.keyboard.press("down");
   await app.waitUntil(() => app.accessibility("id:command:/effort")?.selected === true);

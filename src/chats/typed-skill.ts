@@ -11,7 +11,7 @@ import { readGivenSkills, skillBody } from "../agents/worker/skills.ts";
 import type { ChatMessage } from "./types.ts";
 
 /** The names of the message field's own commands: a skill of the same name is not typed. */
-export const FIELD_COMMANDS: readonly string[] = ["model", "effort", "new", "reflect", "queues", "today", "doctor"];
+export const FIELD_COMMANDS: readonly string[] = ["model", "effort", "new", "reflect", "queues", "today", "doctor", "usage"];
 
 /** What of a message says whose it is, and its words. */
 export type TypedMessage = Pick<ChatMessage, "role" | "text" | "sender" | "saveMemory">;

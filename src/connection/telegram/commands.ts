@@ -1,22 +1,22 @@
 /**
- * /queues, /today and /doctor typed in Telegram: the same reads as the card the apps show for these commands, as text.
+ * /queues, /today, /doctor and /usage typed in Telegram: the same reads as the card the apps show for these commands, as text.
  * Nothing of it goes to a bot or is stored in a chat. The words are the ones the apps show (ADR 0002 D2), in English,
  * as everything the server says is.
  */
 
-import type { SubscriptionUsage } from "../../agents/index.ts";
+import type { SubscriptionUsage, SubscriptionUsageWindow } from "../../agents/index.ts";
 import { queueStatus, type QueueStatusOptions } from "../queues.ts";
 import { todayStatus, type TodayOptions } from "../today.ts";
 import type { TaskState, TaskStep } from "../../tasks/index.ts";
 import type { DoctorAnswer, DoctorCheck } from "../doctor.ts";
 
-export type TelegramCommand = "queues" | "today" | "doctor";
+export type TelegramCommand = "queues" | "today" | "doctor" | "usage";
 
 /** The command a whole message is, with or without the bot's name after it; undefined for any other text. */
 export function telegramCommandOf(text: string): TelegramCommand | undefined {
-  const found = /^\/(queues|today|doctor)(?:@\w+)?$/.exec(text.trim());
+  const found = /^\/(queues|today|doctor|usage)(?:@\w+)?$/.exec(text.trim());
   const name = found?.[1];
-  return name === "queues" || name === "today" || name === "doctor" ? name : undefined;
+  return name === "queues" || name === "today" || name === "doctor" || name === "usage" ? name : undefined;
 }
 
 /** What `queueStatus` says, as far as the text uses it. */
@@ -268,6 +268,56 @@ export function doctorText(answer: DoctorAnswer, now: number): string {
   return lines.join("\n");
 }
 
+const windowName = (window: SubscriptionUsageWindow): string => (window.group === undefined ? window.label : `${window.label} ${window.group}`);
+const atLimit = (window: SubscriptionUsageWindow): boolean => window.limited === true || window.leftPercent <= 0;
+const percentLeft = (window: SubscriptionUsageWindow): number => Math.round(Math.min(100, Math.max(0, window.leftPercent)));
+/** A time to or since, to the nearest minute, as the apps' rows say it. */
+const nearest = (ms: number): string => span(Math.round(Math.max(0, ms) / 60_000) * 60_000);
+/** The subscription's name, without the plan the server put at the end of its title. */
+const planless = (row: SubscriptionUsage): string =>
+  row.plan !== undefined && row.title.endsWith(` ${row.plan}`) ? row.title.slice(0, -row.plan.length - 1) : row.title;
+const isOld = (row: SubscriptionUsage): boolean => row.stale || row.error !== undefined;
+
+/** The line beside the command: the tightest window of all whose numbers are current; the first of equals. */
+function tightestLine(usage: readonly SubscriptionUsage[]): string | undefined {
+  let found: { readonly row: SubscriptionUsage; readonly window: SubscriptionUsageWindow; readonly left: number } | undefined;
+  for (const row of usage) {
+    if (isOld(row)) continue;
+    for (const window of row.windows) {
+      const left = atLimit(window) ? 0 : window.leftPercent;
+      if (found === undefined || left < found.left) found = { row, window, left };
+    }
+  }
+  if (found === undefined) return undefined;
+  const what = `${planless(found.row)} ${windowName(found.window)}`;
+  return atLimit(found.window) ? `${what} limit reached` : `${what} ${percentLeft(found.window)}% left`;
+}
+
+/** Why a plan's numbers are old or missing, as the card's line says it. */
+function usageNote(row: SubscriptionUsage, now: number): string | undefined {
+  if (row.windows.length > 0 && isOld(row) && row.checkedAt !== undefined) return `Not current, read ${nearest(now - row.checkedAt)} ago`;
+  if (row.error !== undefined) return `Not current: ${row.error}`;
+  return row.windows.length === 0 ? "no numbers yet" : undefined;
+}
+
+/** /usage as text: every plan and every one of its windows; the state is in the words. */
+export function usageText(usage: readonly SubscriptionUsage[], now: number): string {
+  const head = tightestLine(usage);
+  const lines: string[] = [head === undefined ? "/usage" : `/usage — ${head}`];
+  if (usage.length === 0) lines.push("", EMPTY);
+  for (const row of usage) {
+    lines.push("", row.plan === undefined ? planless(row) : `${planless(row)} · ${row.plan}`);
+    const note = usageNote(row, now);
+    if (note !== undefined) lines.push(note);
+    for (const window of row.windows) {
+      const left = atLimit(window) ? "Limit reached" : `${percentLeft(window)}% left`;
+      const reset = window.resetsAt === undefined ? "" : ` · resets in ${nearest(window.resetsAt - now)}`;
+      lines.push(`${windowName(window)}: ${left}${reset}`);
+    }
+  }
+  return lines.join("\n");
+}
+
 /** The reads the answers come from: the ones the HTTP routes of the same names use, asked at each command. */
 export interface CommandReads {
   readonly queues: () => QueueStatusOptions;
@@ -285,6 +335,7 @@ export function commandAnswers(reads: CommandReads): (command: TelegramCommand) 
       const usage = await reads.usage().catch(() => []);
       return queuesText(queueStatus(reads.queues()) as unknown as QueuesRead, usage, reads.now());
     }
+    if (command === "usage") return usageText(await reads.usage(), reads.now());
     if (command === "today") return todayText((await todayStatus({ ...reads.today(), now: reads.now() })) as unknown as TodayRead);
     return doctorText(await reads.doctor(), reads.now());
   };

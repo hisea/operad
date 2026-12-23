@@ -18,7 +18,7 @@ To connect it, run `operad pair` on the computer with the server and scan the co
 
 Further than a screen above the end of a chat, a round button with a down arrow takes you to the latest; a dot on it says something new came below.
 
-A bot's chat takes files. The ring beside **Add a file** opens the model, the effort and the access for this chat only; a chevron stands there when the agent does not say how much of its room is used. `/` lists the commands `/model`, `/effort`, `/new` and `/reflect`, which starts [reflecting](memory.md). **Settings** in the `⋯` menu of a bot's own chat has its **Memory**: **Reflect automatically**, **Dreaming** and the buttons that start each now.
+A bot's chat takes files. The ring beside **Add a file** opens the model, the effort and the access for this chat only; a chevron stands there when the agent does not say how much of its room is used. `/` lists the commands `/model`, `/effort`, `/new` and `/reflect`, which starts [reflecting](memory.md). `/usage`, in any chat, shows what is left of each plan, window by window, and when each resets; only you see the card, and nothing is sent. **Settings** in the `⋯` menu of a bot's own chat has its **Memory**: **Reflect automatically**, **Dreaming** and the buttons that start each now.
 
 ## Only in the desktop app
 

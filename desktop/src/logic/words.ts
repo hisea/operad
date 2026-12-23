@@ -31,6 +31,9 @@ export interface DurationParts {
   readonly seconds?: number;
 }
 
+const resetsInEn = (span: string): string => `resets in ${span}`;
+const resetsInZh = (span: string): string => `${span}后重置`;
+
 const en = {
   // A task's five states (D2).
   states: { queued: "Queued", working: "Working", pending: "Pending", done: "Done", closed: "Closed" } satisfies Record<TaskState, string>,
@@ -89,7 +92,9 @@ const en = {
   // ADR 0002 D2: the menu bar's usage rows.
   /** `5h 60% left · resets in 2h 5m`: the window's name, its share left and, when known, the time to its reset. */
   usageLine: (name: string, percent: number, reset: string | undefined): string =>
-    `${name} ${percent}% left${reset === undefined ? "" : ` · resets in ${reset}`}`,
+    `${name} ${percent}% left${reset === undefined ? "" : ` · ${resetsInEn(reset)}`}`,
+  /** `resets in 2h 5m`: the same words alone. */
+  resetsInLine: resetsInEn,
   /** The heading row over the usage rows. */
   resetsIn: "resets in",
   /** `Not current, read 5m ago`: a row whose numbers are old. */
@@ -403,6 +408,11 @@ const en = {
   queuesCommandLine: "Show the queues and what waits in them",
   todayCommandLine: "Show what happened today",
   doctorCommandLine: "Check the server and what it connects to",
+  // ADR 0002 D2: the card of /usage (owner, 2026-12-22, boards CommandUsage and PhoneUsage).
+  usageCommandLine: "Show what is left of each plan",
+  limitReached: "Limit reached",
+  /** `Codex Weekly limit reached`, beside the command: the plan and its window. */
+  limitReachedNamed: (window: string): string => `${window} limit reached`,
   onlyYouSeeThis: "Only you see this",
   /** `2 of 3 places taken`: what a screen reader says of a queue's squares. */
   placesTaken: (used: number, places: number): string => `${used} of ${places} places taken`,
@@ -538,7 +548,8 @@ const zhHans: Words = {
   active: "进行中",
   you: "你",
 
-  usageLine: (name, percent, reset) => `${name} 剩余 ${percent}%${reset === undefined ? "" : ` · ${reset}后重置`}`,
+  usageLine: (name, percent, reset) => `${name} 剩余 ${percent}%${reset === undefined ? "" : ` · ${resetsInZh(reset)}`}`,
+  resetsInLine: resetsInZh,
   resetsIn: "重置时间",
   notCurrentRead: (span) => `数据不是最新，${span}前读取`,
   agoLine: (span) => `${span}前`,
@@ -788,9 +799,12 @@ const zhHans: Words = {
   dreaming: "梦境整理",
   dreamingLine: "每天凌晨 3:30 看一遍 Bot 的记忆，提议怎么整理。",
   dreamNow: "立即整理",
-  queuesCommandLine: "查看队列和在其中等待的任务",
+  queuesCommandLine: "查看队列和排队的任务",
   todayCommandLine: "查看今天发生了什么",
-  doctorCommandLine: "看看服务器和它连接的东西是否正常",
+  doctorCommandLine: "检查服务器和各项连接",
+  usageCommandLine: "显示每个订阅还剩多少",
+  limitReached: "已到上限",
+  limitReachedNamed: (window) => `${window} 已到上限`,
   onlyYouSeeThis: "只有你能看到",
   placesTaken: (used, places) => `共 ${places} 个位置，已占 ${used} 个`,
   moreRows: (count) => `还有 ${count} 个`,

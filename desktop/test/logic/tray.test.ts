@@ -19,7 +19,6 @@ import {
   panelAgent,
   panelItem,
   placePanel,
-  span,
   toggleOpen,
   scrollMax,
   topFor,
@@ -31,6 +30,7 @@ import {
   type TrayEntry,
 } from "../../src/logic/tray";
 import type { OpenTarget } from "../../src/logic/host";
+import { span } from "../../src/logic/steps";
 import { setWordsLanguage } from "../../src/logic/words";
 
 afterEach(() => setWordsLanguage("en"));

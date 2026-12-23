@@ -27,6 +27,7 @@ A private chat with the Telegram bot is the same chat as the operad bot's chat i
 
 - Messages from the listed users go to the bot. Everyone else and every group is ignored.
 - Files go with the message, up to 20 MB each.
+- `/queues`, `/today`, `/doctor` and `/usage` are answered by the server as text, in your own chat only; they go to no bot. `/usage` says what is left of each plan and when each resets.
 - What waits in the inbox comes as a message. A question with choices has a button for each; a reply to the message answers in words.
 - When topics are turned on for the Telegram bot, each one is [a topic of the operad bot](bots.md). A topic made in the app appears in Telegram too. Closing one in the app does not close it there.
 

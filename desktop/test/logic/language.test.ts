@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { isLanguageChoice, isSimplifiedChinese, languageOf, systemLanguage } from "../../src/logic/language";
 import { languageChoiceOf, withLanguageChoice } from "../../src/logic/settings";
-import { panelAgent, span, windowLine } from "../../src/logic/tray";
+import { span } from "../../src/logic/steps";
+import { panelAgent, windowLine } from "../../src/logic/tray";
 import { formatTook, formatTokens } from "../../src/logic/chatpage";
 import { notUsedLine } from "../../src/logic/settingspage";
 import { ago, formatDuration } from "../../src/logic/steps";
