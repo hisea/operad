@@ -166,7 +166,7 @@ The values (`w` is 255,255,255 in dark and 255,240,220 in paper dark; `k` is 20,
 
 ## A bot's topics (261220-n8mf, 2026-12-20)
 
-`PhoneBotList` (in place of `BotTopics`), `BotTopic`, `BotTopicMenu`, `BotTopicNew` and `BotTopicsClosed`; built in
+`PhoneBotList` (in place of `BotTopics`, removed 2026-12-23; its row after three tasks says "+2" after a chevron), `BotTopic`, `BotTopicMenu`, `BotTopicNew` and `BotTopicsClosed`; built in
 `ios/app/botpage.tsx` and `ios/app/topics.tsx`. What a row says and the order are `desktop/src/logic/botpage.ts`,
 shared with the desktop. Where the boards draw nothing:
 
@@ -225,3 +225,9 @@ with only this section, nor Dreaming:
 - **Dreaming** follows those rows: its switch, its line and "Dream now". A refusal stands under its own row.
 - **Not built:** the files, topics and backups of `BotMemory`, and the other rows of `BotSettings`; they are on the desktop
   or have no page yet.
+
+## The versions at the bottom of Settings (2026-12-23)
+
+`SettingsVersion`: under Unpair, centred, one button of two weak lines, 12 on 16 and at least 44 high: "operad 0.7.2790"
+and "This computer 0.7.2792". A press copies both lines as one text. No new word. The desktop's boards are
+`desktop/design/boards/SettingsVersion*`.
