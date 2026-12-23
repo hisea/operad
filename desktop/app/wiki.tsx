@@ -32,7 +32,7 @@ import {
 import { WORDS } from "../src/logic/words";
 import { FILL, popupPresence } from "./motion";
 import { ListAndSheet, ListColumn, load, type Loaded } from "./pages";
-import { shadow } from "./raised";
+import { Finder } from "./finder";
 import { headingStyle, readStyle } from "./typeface";
 import { Button, Column, Icon, IconButton, LoadFailed, Sheet, Toolbar } from "./ui";
 
@@ -42,11 +42,18 @@ type Shown =
   | { readonly kind: "note"; readonly path: string }
   | { readonly kind: "missing"; readonly name: string; readonly from: { readonly path: string; readonly name: string } };
 
+export type WikiAsk = { readonly kind: "find" } | { readonly kind: "note"; readonly path: string };
+
 export function WikiPage(props: {
   readonly client: OperadClient;
   readonly sidebarClosed?: () => boolean;
   readonly saveListWidth?: (width: number) => void;
   readonly reset?: () => number;
+  // What the list of commands asks of this page: a note, or Find a note.
+  readonly ask?: () => WikiAsk | undefined;
+  readonly onAsked?: () => void;
+  // Whether the list of commands lies over the page: Find a note does not open under it, and closes.
+  readonly covered?: () => boolean;
 }) {
   const { loaded, reload } = load(async () => (await props.client.listWikiNotes()).notes);
   const notes = computed((): readonly WikiEntry[] => {
@@ -105,7 +112,26 @@ export function WikiPage(props: {
     );
   };
 
-  keymap.bind("mod+p", () => finding.set(true), { when: "always" });
+  effect(() => {
+    const ask = props.ask?.();
+    if (ask === undefined) return;
+    untracked(() => {
+      if (ask.kind === "note") openNote(ask.path);
+      else finding.set(true);
+      props.onAsked?.();
+    });
+  });
+  effect(() => {
+    if (props.covered?.() === true) finding.set(false);
+  });
+
+  keymap.bind(
+    "mod+p",
+    () => {
+      if (props.covered?.() !== true) finding.set(true);
+    },
+    { when: "always" },
+  );
   // Find a note comes and goes as a menu does.
   const presence = popupPresence(finding);
 
@@ -452,59 +478,43 @@ function FindNote(props: {
     { when: "always" },
   );
   return (
-    <View class="absolute inset-0">
-      <BaseButton testID="find-scrim" accessibilityLabel={WORDS.close} onPress={props.onClose} style={FILL} class="absolute inset-0 bg-black/18" />
-      <View
-        testID="find-dialog"
-        role="dialog"
-        accessibilityLabel={WORDS.findANote}
-        style={{ boxShadow: shadow("pop"), ...props.presence.style() }}
-        class="absolute top-24 w-[560px] self-center rounded-2xl bg-menu p-1.5"
-      >
-        <View class="mb-1.5 h-11 flex-row items-center gap-2.5 border-b border-edge px-3">
-          <Icon name="search" color={token("weak")} />
-          <View class="min-w-0 flex-1">
-            <Input
-              testID="find-input"
-              autoFocus
-              accessibilityLabel={WORDS.findANote}
-              value={query()}
-              onChange={({ value }) => {
-                query.set(value);
-                ask(value);
-              }}
-              onSubmit={open}
-              class="text-(length:--fs-ui-15) text-ink"
-            />
-          </View>
-          <Text class="text-xs text-weak">{WORDS.findANote}</Text>
-        </View>
-        <View role="listbox" accessibilityLabel={WORDS.findANote}>
-          {found().map((note, index) => (
-            <BaseButton
-              testID={`found:${note.path}`}
-              role="option"
-              selected={active() === index}
-              onPress={() => props.onOpen(note.path)}
-              style={FILL}
-              class={`h-9 flex-row items-center gap-3 rounded-(--radius-10) px-3 ${active() === index ? "bg-fill" : "hover:bg-fill"}`}
-            >
-              <Text class="shrink-0 text-(length:--fs-ui-13) font-medium text-ink">
-                {markedName(note.name, note.marks).map((part) =>
-                  part.marked ? <Text class="font-semibold text-now">{part.text}</Text> : part.text,
-                )}
-              </Text>
-              <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{folderLine(note.path)}</Text>
-            </BaseButton>
-          ))}
-        </View>
-        <View class="mt-1.5 flex-row gap-4 border-t border-edge px-3 pt-2 pb-1">
+    <Finder
+      testID="find"
+      presence={props.presence}
+      label={WORDS.findANote}
+      fieldLabel={WORDS.findANote}
+      value={query()}
+      onChange={(value) => {
+        query.set(value);
+        ask(value);
+      }}
+      onSubmit={open}
+      onClose={props.onClose}
+      hint={WORDS.findANote}
+      foot={
+        <View class="flex-row gap-4">
           <Text class="text-xs text-weak">{`↵ ${WORDS.openNote}`}</Text>
           <Text class="text-xs text-weak">{`⇥ ${WORDS.searchTheText}`}</Text>
-          <View class="flex-1" />
-          <Text class="text-xs text-weak">esc</Text>
         </View>
-      </View>
-    </View>
+      }
+    >
+      {found().map((note, index) => (
+        <BaseButton
+          testID={`found:${note.path}`}
+          role="option"
+          selected={active() === index}
+          onPress={() => props.onOpen(note.path)}
+          style={FILL}
+          class={`h-9 flex-row items-center gap-3 rounded-(--radius-10) px-3 ${active() === index ? "bg-fill" : "hover:bg-fill"}`}
+        >
+          <Text class="shrink-0 text-(length:--fs-ui-13) font-medium text-ink">
+            {markedName(note.name, note.marks).map((part) =>
+              part.marked ? <Text class="font-semibold text-now">{part.text}</Text> : part.text,
+            )}
+          </Text>
+          <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{folderLine(note.path)}</Text>
+        </BaseButton>
+      ))}
+    </Finder>
   );
 }

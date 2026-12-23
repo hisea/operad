@@ -8,6 +8,7 @@ import process from "process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { AlertDialog } from "nsh/base";
+import { holdAsking } from "./asking";
 import { Keychain as NativeKeychain } from "nsh-keychain";
 import type { AppIconLook } from "../src/logic/appicon";
 import type { Choice } from "../src/logic/host";
@@ -104,6 +105,7 @@ export async function prepareBundledServer(): Promise<void> {
 
 /** The one question about this computer's server (the FirstOpen board). */
 async function askToRegister(): Promise<boolean> {
+  const answered = holdAsking();
   const answer = await AlertDialog.show({
     title: WORDS.keepRunning,
     description: WORDS.keepRunningDetail,
@@ -111,7 +113,7 @@ async function askToRegister(): Promise<boolean> {
       { id: "no", label: WORDS.no, role: "cancel" },
       { id: "yes", label: WORDS.yes, role: "default" },
     ],
-  });
+  }).finally(answered);
   return answer.action === "yes";
 }
 

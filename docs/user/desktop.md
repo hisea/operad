@@ -19,6 +19,8 @@ The sidebar has these, from the top:
 
 The button at the top of the sidebar narrows it to a column of icons.
 
+⇧⌘P or Control+Shift+P opens a list over any page, the Terminal page too; the same keys or Esc close it. It lists **Search the wiki**, **Find a note**, the pages above, **Settings** and **New bot**. Typing filters these and also finds a project's chat, a bot's chat or topic by name, and a task by its title or id. Arrows choose a row and Return opens it. **Search the wiki** turns the field into a search of the notes' text, and Backspace in the empty field goes back. Without a wiki the two rows of the notes are not listed. While the app is not connected, only **Settings** is.
+
 ## A chat
 
 In the chat of a bot, a project or a task, the field is at the bottom and Return sends. A question the agent asks is answered in place, by a choice or in words. A ring shows how much of the agent's room for text is used.

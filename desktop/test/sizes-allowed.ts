@@ -58,6 +58,7 @@ const ASKED = "not on a board: asked in the result";
 export const PENDING: readonly Allowed[] = [
 
   allow("botform.tsx", u("mt", 30), "board BotSettingsEnd: 30 above the Remove card"),
+  allow("commands.tsx", u("py", 7), "board CommandsWiki: 7 above and below a note found"),
   allow("terminal.tsx", u("px", 26), "board Terminal: 26 beside the screen"),
   allow("terminal.tsx", "gap-px", "board Terminal: 1 between the places of a new terminal"),
   allow("App.tsx", "gap-px", "board SidebarTree: 1 between sidebar items", 2),

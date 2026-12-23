@@ -6,9 +6,9 @@
 // starts `operad serve`: on first open, when no server answers on this
 // computer, it asks once and registers the server as the person's service
 // (`src/logic/service.ts`).
-import { computed, effect, lifecycle, linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { computed, effect, lifecycle, linkedSignal, mount, network, openUrl, platform, keymap, Scroll, signal, Text, token, untracked, View } from "nsh";
 import type { JSX } from "nsh/types";
-import { FILL } from "./motion";
+import { FILL, popupPresence } from "./motion";
 import { Button as BaseButton } from "nsh/base";
 import { focusedWindow, Window } from "nsh/desktop";
 import type { AgentSettingsList, Bot, Inbox, OperadClient, Owner, Project, Topic } from "../src/api/operad-api";
@@ -43,7 +43,10 @@ import { SidebarGroup, type GroupItem } from "./sidebargroup";
 import { BotShell } from "./botshell";
 import { waitingBots } from "../src/logic/botpage";
 import { TerminalPage } from "./terminal";
-import { WikiPage } from "./wiki";
+import { WikiPage, type WikiAsk } from "./wiki";
+import { CommandsPanel } from "./commands";
+import { isAsking } from "./asking";
+import type { CommandTarget } from "../src/logic/commands";
 import { loadFonts } from "./fontchoice";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
@@ -58,6 +61,12 @@ const client = signal<OperadClient | undefined>(undefined);
 const route = signal<Route>({ page: "inbox" });
 /** Incremented when the user clicks the current sidebar item to return to that page's start. */
 const pageReset = signal(0);
+/** The list of commands, open over whatever page is shown. */
+const commandsOpen = signal(false);
+/** Whether the server in use has a wiki, as the list of commands last read it. */
+const wikiThere = signal(false);
+/** What the list of commands asks of the Wiki page. */
+const wikiAsk = signal<WikiAsk | undefined>(undefined);
 /** True while an active chat stream is reconnecting. */
 const streamReconnecting = signal(false);
 /** How many things wait in the inbox, as the inbox page and the menu bar last read it. */
@@ -435,7 +444,11 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
   botAnswers.clear();
   projectAnswers.clear();
   topicAnswers.clear();
+  // Nothing the list of commands showed or asked stays for another server.
+  commandsOpen.set(false);
+  wikiAsk.set(undefined);
   if (!sameServer) {
+    wikiThere.set(false);
     bots.set([]);
     projects.set([]);
     topicsRead.set(undefined);
@@ -563,6 +576,30 @@ function openPage(target: Route): void {
 function openNewBot(): void {
   const here = route();
   openPage({ page: "botnew", back: here.page === "botnew" ? here.back : here });
+}
+
+/** Shift+Command+P and Control+Shift+P: the list comes, or goes. It does not come over a dialog that waits for an answer. */
+function toggleCommands(): void {
+  if (untracked(commandsOpen)) commandsOpen.set(false);
+  else if (!isAsking()) commandsOpen.set(true);
+}
+
+function openWikiAsk(ask: WikiAsk): void {
+  if (untracked(route).page !== "wiki") openPage({ page: "wiki" });
+  wikiAsk.set(ask);
+}
+
+/** A row of the list of commands leads where the sidebar and the links lead. */
+function goCommand(target: CommandTarget): void {
+  commandsOpen.set(false);
+  if (target.kind === "page") openPage({ page: target.page });
+  else if (target.kind === "new-bot") openNewBot();
+  else if (target.kind === "find-note") openWikiAsk({ kind: "find" });
+  else if (target.kind === "project") openPage({ page: "project", project: target.project, name: target.name, chat: target.chat });
+  else if (target.kind === "bot") openPage({ page: "bot", bot: target.bot, name: target.name, chat: target.chat });
+  else if (target.kind === "topic") openPage({ page: "topic", bot: target.bot, name: target.name, chat: target.chat });
+  // As from Tasks: its Back leads there.
+  else if (target.kind === "task") openPage({ page: "chat", chat: target.chat, from: { page: "tasks" } });
 }
 
 /** The sidebar on the glass ground: the pages, the projects, the bots, a waiting update, Settings and the server connection dot. */
@@ -895,7 +932,19 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
-        if (now.page === "wiki") return <WikiPage client={props.client} reset={pageReset} sidebarClosed={isSidebarClosed} saveListWidth={common.saveListWidth} />;
+        if (now.page === "wiki") {
+          return (
+            <WikiPage
+              client={props.client}
+              reset={pageReset}
+              sidebarClosed={isSidebarClosed}
+              saveListWidth={common.saveListWidth}
+              ask={wikiAsk}
+              onAsked={() => wikiAsk.set(undefined)}
+              covered={commandsOpen}
+            />
+          );
+        }
         if (now.page === "settings") return (
           <SettingsPage
             client={props.client}
@@ -929,6 +978,9 @@ function Main() {
   void loadListWidth();
   void prepareBundledServer();
   void connect(async () => session.start(await mayAsk()));
+  // Before the page's own keys and the terminal's: a shell does not get this combination.
+  keymap.bind({ "cmd+shift+p": toggleCommands, "ctrl+shift+p": toggleCommands }, { when: "always" });
+  const commands = popupPresence(commandsOpen);
   return (
     <View
       testID="root"
@@ -948,6 +1000,27 @@ function Main() {
           </View>
         );
       }}
+      {() =>
+        commands.present() ? (
+          <CommandsPanel
+            client={client()}
+            presence={commands}
+            connected={isConnected}
+            pages={() => server()?.state === "running" && client() !== undefined}
+            wiki={wikiThere}
+            onWiki={(there) => wikiThere.set(there)}
+            projects={projects}
+            bots={bots}
+            asking={(task) => taskIsAsking(task, { inbox: inboxView() })}
+            onClose={() => commandsOpen.set(false)}
+            onGo={goCommand}
+            onNote={(path) => {
+              commandsOpen.set(false);
+              openWikiAsk({ kind: "note", path });
+            }}
+          />
+        ) : null
+      }
     </View>
   );
 }
