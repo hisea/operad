@@ -12,7 +12,7 @@ imported. The old app is retired.
 |---|---|
 | `src/api/operad-api.ts` | the generated types and requests (`bun scripts/generate-api.ts` at the root); the only code that forms a request to the server |
 | `src/logic/` | the app's logic, free of Bun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the app's connection (`session.ts`), settings, task controls, the chat's state and page, the tray's lines, the Terminal page's state |
-| `app/` | the Native Shell app (nsh 0.10, `io.operad.desktop`, "operad"): the fixed pages, the chat page and the tray; `App.test.tsx` runs headless with `nsh test` |
+| `app/` | the Native Shell app (nsh 0.11, `io.operad.desktop`, "operad"): the fixed pages, the chat page and the tray; `App.test.tsx` runs headless with `nsh test` |
 | `chat-check/` | the chat page alone on a fake of the generated client, for `nsh test` |
 | `chat-measure/` | how long a made chat of 30 and of 300 messages takes to open; prints, asserts nothing, run by hand |
 | `operad-path-check/` | the check that `app/operad.ts` finds `operad` through PATH's absolute folders |
@@ -42,7 +42,7 @@ asked).
   runs `operad` from the host's PATH. All of them run it in the home folder
   (`app/operad.ts`). nsh looks the name up in PATH's absolute folders only, in
   order, passing over empty and relative entries; `operad-path-check/` checks
-  that for real. When none of them has `operad` the app says so. nsh 0.10
+  that for real. When none of them has `operad` the app says so. nsh 0.11
   gives a child no environment of its own, so `operad` itself runs from source
   with the host's PATH as it is, relative entries included. A person who said no
   pairs, or presses This computer on the server page.

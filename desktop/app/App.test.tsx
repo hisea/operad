@@ -16,6 +16,7 @@ import { bot, chat, message, task as fixtureTask, taskDetail } from "../test/fix
 import type { ChainLink, Chat, Finding, LinkProgress, LinkProgressState, Message, Question, TaskBarStep, TaskDetail, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { builds } from "./pages";
 import { framed, indicatorOf } from "./indicator";
+import { toTop } from "../test/to-top";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -1553,7 +1554,7 @@ for (const theme of FOUR) {
     const field = app.layout("id:message-field");
     expect(field !== null && field.clipped === false).toBe(true);
     // Scrolling back to the title returns the first form, with no line under the top bar.
-    await app.scroll("id:messages", -100_000);
+    await toTop(app);
     await app.waitUntil(() => app.layout("id:title")?.clipped === false);
     await app.waitUntil(() => !app.shows("id:toolbar-title"));
     expect(app.shows("id:id:t-scroll")).toBe(true);
@@ -5172,7 +5173,7 @@ test("the scrolled top bar: back, the title, the id pill, the steps, the state, 
   await app.press("id:toolbar >> id:id:261217-xpwm");
   expect(app.clipboard()).toBe("261217-xpwm");
   // Back at the top the project's name and the id stand as before, with no steps in the bar.
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:toolbar-title"));
   expect(app.shows("id:toolbar >> text:Alpha")).toBe(true);
   expect(app.shows("id:toolbar >> id:id:261217-xpwm")).toBe(true);
@@ -8316,7 +8317,7 @@ test("the strip of the steps: absent at the top, present at the end of a long ch
   }
   expect(seen).toEqual({ strip: false, pills: true });
   expect(titleGoneWithPills).toBe(true);
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   expect(stripState(app)).toEqual({ strip: false, pills: true });
   await app.scroll("id:messages", 100_000);
   await app.waitFor("id:link-strip");
@@ -8424,7 +8425,7 @@ test("a chain of eight links in a narrow window and at the largest scale: the st
     expect(shown !== null && !shown.clipped && shown.x + shown.width <= strip.x + strip.width + 0.5).toBe(true);
     expect(near(strip.y, (app.layout("id:toolbar")?.y ?? -1) + (app.layout("id:toolbar")?.height ?? 0))).toBe(true);
     // The chat is the link's own, under the chain's header: its scrolling brings the strip and takes it away.
-    await app.scroll("id:messages", -100_000);
+    await toTop(app);
     await app.waitUntil(() => !app.shows("id:link-strip"));
     await app.scroll("id:messages", 100_000);
     await app.waitFor("id:link-strip");
@@ -8539,7 +8540,7 @@ test("one pill for each step: a step that failed, passed and failed again is one
 
 test("the runs of the shown step stand under the pills, closed at first with one line and a chevron of 14, open as all of them newest first, each 30 high; a press on a row shows that run", async () => {
   const app = await openStripWorld(runsWorld());
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   await app.press("id:chat-header >> id:link:8");
   await app.waitFor("id:link-panel:review");
@@ -8576,7 +8577,7 @@ test("the runs of the shown step stand under the pills, closed at first with one
 
 test("more than five runs: the latest five and a line that says how many there are in all", async () => {
   const app = await openStripWorld(runsWorld(8));
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   await app.press("id:chat-header >> id:link:12");
   await app.waitFor("id:run:12");
@@ -8591,7 +8592,7 @@ test("a run that begins while the runs are open leaves them open and the shown r
   const after = { ...made.t1, progress: [link("code", "agent", "passed"), link("check", "exec", "passed"), link("review", "agent", "running", { runs: 5 })] };
   made.w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 60_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }] });
   const app = await openStripWorld(made);
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   await app.press("id:chat-header >> id:link:8");
   await app.press("id:run:8");
@@ -8611,7 +8612,7 @@ test("a run that begins while the runs are open leaves them open and the shown r
 
 test("the rows of the Code step are its rounds: a press on the first goes to the start of that round in the chat", async () => {
   const app = await openStripWorld(runsWorld());
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   // Code is shown: two rounds, the newest as the line, the first beneath it.
   expect(app.count("id:run:1:2")).toBe(1);
@@ -8622,7 +8623,7 @@ test("the rows of the Code step are its rounds: a press on the first goes to the
   await app.waitFor("id:link-strip");
   expect(app.count("id:link-strip >> id:runs")).toBe(0);
   expect(app.shows("id:message:m1")).toBe(false);
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.press("id:run:1:1");
   await app.waitUntil(() => app.shows("id:message:m1"));
 });
@@ -8646,7 +8647,7 @@ test("the strip's spacing and its state: nothing above the pills, 12 below, then
   expect(app.spanStyle("id:strip-state-word >> text:Pending").color).toBe("#4d4d56ff");
   expect(app.spanStyle("id:strip-state-word >> text:Pending").fontSize).toBe(13);
   // The header: 24 above the pills, as above every block under the state line, and 12 below, before the line of the shown link.
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   const top = app.layout("id:chat-header >> id:links");
   const task = app.layout("id:task");
@@ -8681,7 +8682,7 @@ test("the steps are one tab list for the keyboard (Tab enters at the shown step;
 
 test("a step that ran once has its line too, without a chevron or a toggle; one that ran more than once has the chevron", async () => {
   const single = await openStripWorld(stripWorld());
-  await single.scroll("id:messages", -100_000);
+  await toTop(single);
   await single.waitUntil(() => !single.shows("id:link-strip"));
   expect(single.count("id:runs >> id:run:1")).toBe(1);
   expect(single.layout("id:run:1")?.height).toBe(30);
@@ -8690,7 +8691,7 @@ test("a step that ran once has its line too, without a chevron or a toggle; one 
   expect(single.count("id:runs-chevron")).toBe(0);
   expect(single.count("id:run:1")).toBe(1);
   const many = await openStripWorld(runsWorld());
-  await many.scroll("id:messages", -100_000);
+  await toTop(many);
   await many.waitUntil(() => !many.shows("id:link-strip"));
   await many.press("id:chat-header >> id:link:8");
   await many.waitFor("id:run:8");
@@ -8706,7 +8707,7 @@ test("a run that begins while the page is read further down moves nothing the pe
   const after = { ...made.t1, progress: [link("code", "agent", "passed"), link("check", "exec", "passed"), link("review", "agent", "running", { runs: 5 })] };
   made.w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 60_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }] });
   const app = await openStripWorld(made);
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   await app.press("id:chat-header >> id:link:8");
   await app.press("id:run:8");
@@ -8726,7 +8727,7 @@ test("a run that begins while the page is read further down moves nothing the pe
 test("the shown step is brought into view in a narrow strip whichever way it changes: pressing the last step scrolls it into the well's view", async () => {
   const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship", "package", "deploy", "verify", "merge"];
   const app = await openStripWorld(stripWorld(kinds), { time: 100_000, width: 640 });
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   const view = app.layout("id:links-scroll");
   expect(view === null).toBe(false);
@@ -8780,7 +8781,7 @@ test("a run is red when its state says it failed and only then, for the shown ru
   ];
   made.w.taskDetails.set("t1", taskDetail(servedDetail(made.w, "t1"), { links }));
   const app = await openStripWorld(made);
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   await app.press("id:chat-header >> id:link:5");
   await app.waitFor("id:run:5");
@@ -8894,7 +8895,7 @@ test("a restart of the server, then a new record: the count is the server's numb
   const app = await openStripWorld(made);
   expect(app.accessibility("id:link-strip >> id:link:5")?.label).toBe("Review 2");
   expect(app.spanStyle("id:link-strip >> id:link-count:5 >> text:2").color).toBe("#5b5b65ff");
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   await app.press("id:chat-header >> id:link:5");
   await app.waitFor("id:link-panel:review");
@@ -9041,7 +9042,7 @@ for (const language of ["en", "zh-Hans"] as const) {
     for (const [at, one] of made.links.entries()) if (one.number === 5) made.links[at] = { ...one, findings: (one.findings ?? []).slice(0, 1) };
     if (language === "zh-Hans") made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], language }));
     const app = await openStripWorld(made);
-    await app.scroll("id:messages", -100_000);
+    await toTop(app);
     await app.waitUntil(() => !app.shows("id:link-strip"));
     await app.press("id:chat-header >> id:link:8");
     await app.waitFor("id:run:8");
@@ -10822,7 +10823,7 @@ for (const [id, ground] of [["light", "#f9f9fbff"], ["dark", "#2d2d32ff"], ["pap
     const made = jumpWorld();
     made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, ...(theme?.choice === undefined ? {} : { theme: theme.choice }) }));
     const app = await openStripWorld(made, { time: 100_000, colorScheme: theme?.scheme ?? "light" });
-    await app.scroll("id:messages", -100_000);
+    await toTop(app);
     await app.waitFor("id:jump");
     expect(app.viewStyle("id:jump-face")?.backgroundColor).toBe(ground);
   });

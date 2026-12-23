@@ -29,7 +29,7 @@ It runs every `app/*.test.tsx` headless. A test for the simulator says
 `OPERAD_IOS_DEVICE` names the simulator to test on.
 
 The app's own icon is the dark one (`icon` in `app/nsh.json`); the other three
-looks are its alternate icons, chosen in Settings. nsh 0.10.1 packs one icon and
+looks are its alternate icons, chosen in Settings. nsh 0.11.0 packs one icon and
 refuses `CFBundleIcons` in `ios.infoPlist`, so **package the app with
 `bun ../../scripts/ios-nsh.ts`, not with `nsh package` alone**: it runs nsh with
 an `xcrun` of its own first on `PATH`, which adds the three looks to the asset

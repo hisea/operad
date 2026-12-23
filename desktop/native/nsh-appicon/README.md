@@ -1,6 +1,6 @@
 # nsh-appicon
 
-A Native Shell module (nshm) for the app's icon. nsh 0.10.1 sets it once, from
+A Native Shell module (nshm) for the app's icon. nsh 0.11.0 sets it once, from
 `nsh.json`, and has no call that changes it. TSX imports `AppIcon` from
 `nsh-appicon`.
 
@@ -48,7 +48,7 @@ cd check && nsh test       # a small TSX use of the module, with a stand-in for 
 
 | Crate | Licence |
 |---|---|
-| `nsh-core` 0.10 | Apache-2.0 |
+| `nsh-core` 0.11 | Apache-2.0 |
 | `tokio` | MIT |
 | `block2`, `objc2-ui-kit` (iOS) | MIT, or Zlib OR Apache-2.0 OR MIT |
 | `objc2`, `objc2-app-kit`, `objc2-foundation` (macOS) | MIT, or Zlib OR Apache-2.0 OR MIT |

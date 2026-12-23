@@ -200,7 +200,7 @@ Versions are those in `Cargo.lock`.
 
 | Crate | Licence |
 |---|---|
-| `nsh-core` 0.10.0 | Apache-2.0 |
+| `nsh-core` 0.11.0 | Apache-2.0 |
 | `getrandom` 0.3.4 | MIT OR Apache-2.0 |
 | `httparse` 1.10.1 | MIT OR Apache-2.0 |
 | `libc` 0.2.191 | MIT OR Apache-2.0 |

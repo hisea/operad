@@ -5,6 +5,7 @@ import { expect, open, test } from "nsh/test";
 import { MOTION_MS } from "../src/logic/motion";
 import { chat as fixtureChat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
 import type { ChainLink, Chat, ChatSkill, ChatTools, LinkProgress, Message, MessageToolItem, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
+import { toTop } from "../test/to-top";
 
 interface Call {
   readonly name: string;
@@ -1051,7 +1052,7 @@ test("a 200-line failed check log keeps its own bounded box while the header scr
   expect(list !== null && list.height > 80).toBe(true);
   expect(app.layout("id:message:m20")?.clipped).toBe(false);
   // Scrolling up reaches the header in the same scroll view as the messages.
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => app.layout("id:title")?.clipped === false);
   expect(app.layout("id:check-reason")?.clipped).toBe(false);
   expect(app.shows("id:check-reason >> text:2 tests failed in verify.sh")).toBe(true);
@@ -1134,7 +1135,7 @@ test("a run of 140 steps is one folded line whose opened list has no inner scrol
   );
   const { app } = await openChat(w, undefined, { width: 700, height: 500 });
   await app.waitFor("id:messages");
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:run:1:0");
   await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
   expect(app.shows("id:run:1:0 >> text:140 steps")).toBe(true);
@@ -1153,7 +1154,7 @@ test("a run of 140 steps is one folded line whose opened list has no inner scrol
   await app.waitFor("id:call:1:0:139");
   await app.scroll("id:messages", Math.round((app.layout("id:call:1:0:139")?.y ?? 0) - 300));
   await app.waitUntil(() => app.layout("id:call:1:0:139")?.clipped === false);
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:call:1:0:0");
   await app.waitUntil(() => app.layout("id:call:1:0:0")?.clipped === false);
   // Folding from the middle of the run keeps the reader at its line, not far away.
@@ -1293,7 +1294,7 @@ test("a chat's column starts 16 under the toolbar", async () => {
   const { app } = await openChat(w, undefined, { width: 1000, height: 600 });
   await app.waitFor("id:message:m20");
   // At the oldest end of the list, its head stands at the top of the column.
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:title");
   expect(boxOf(app, "id:title").y - boxOf(app, "id:messages").y).toBe(16);
   // And 16 stands under the newest message at the other end.
@@ -1324,7 +1325,7 @@ test("the header scrolls with the page under the fixed top bar; once the title l
   expect(app.viewStyle("id:toolbar")?.borderColors?.[2]).toBe("#e2e2e8ff");
   const field = app.layout("id:message-field");
   // Scrolling back until the big title is in view restores the first form and removes the line.
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => app.layout("id:title")?.clipped === false);
   await app.waitUntil(() => !app.shows("id:toolbar-title"));
   expect(app.shows("id:id:t9")).toBe(true);
@@ -1554,7 +1555,7 @@ test("the line of a run stays where it was pressed when the run folds, whether i
   const w = world(chat({ messages: [message("m1", "Fix the login page", { from: "person" }), message("m2", "Done.", { items }), message("m3", later, { time: 2_000_000 })] }));
   const { app } = await openChat(w, undefined, { width: 700, height: 500 });
   await app.waitFor("id:messages");
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:run:1:0");
   const inPage = boxOf(app, "id:run:1:0").y;
   await app.press("id:run:1:0");
@@ -1803,7 +1804,7 @@ test("the working line is inside the scrolling list after the last message, foll
   expect(app.layout("id:working-line")?.clipped).toBe(false);
 
   // Scrolled back, the line goes with the messages and comes back at the end.
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => {
     const now = app.layout("id:working-line");
     return now === null || now.clipped;
@@ -3106,7 +3107,7 @@ test("a chain's strip is made once while it stands: scroll steps and the events 
   expect(app.shows("id:toolbar-state")).toBe(false);
   expect(app.shows("id:toolbar >> id:steps:t9")).toBe(false);
   // The chain's steps are a block of the header: 24 under the state line, as the facts of a task are.
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitUntil(() => app.layout("id:chain")?.clipped === false);
   const stateLine = boxOf(app, "id:state-line:t9");
   expect(boxOf(app, "id:chain").y - (stateLine.y + stateLine.height)).toBe(24);
@@ -3120,7 +3121,7 @@ test("a bot's chat and a project's own chat have no strip of steps, at the end o
     expect(app.shows("id:link-strip")).toBe(false);
     await app.scroll("id:messages", -400);
     expect(app.shows("id:link-strip")).toBe(false);
-    await app.scroll("id:messages", -100_000);
+    await toTop(app);
     expect([kind, app.shows("id:link-strip"), app.shows("id:links")]).toEqual([kind, false, false]);
   }
 });
@@ -3217,7 +3218,7 @@ for (const reducedMotion of [false, true]) {
     await app.waitFor("id:link-strip");
     // The chat opened at its end: the strip stands there with no movement.
     expect(await moves(app, w)).toEqual([]);
-    await app.scroll("id:messages", -100_000);
+    await toTop(app);
     await app.waitUntil(() => !app.shows("id:link-strip"));
     // The person's scroll took the end more than a screen away: the button to it comes in.
     const away = reducedMotion ? [] : ["jump-in"];
@@ -3258,7 +3259,7 @@ for (const reducedMotion of [false, true]) {
     const w = runWorld();
     const { app, push } = await openChat(w, undefined, { width: 700, height: 500, reducedMotion });
     await app.waitFor("id:messages");
-    await app.scroll("id:messages", -100_000);
+    await toTop(app);
     await app.waitFor("id:run:1:0");
     await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
     expect(await moves(app, w)).toEqual([]);
@@ -4148,7 +4149,7 @@ test("jump: nothing at the end or within one screen of it, the button from more 
 
 test("jump: 32 round, on the reading column's centre, 12 above the message field, with a tooltip", async () => {
   const { app } = await openStrip();
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:jump");
   const button = boxOf(app, "id:jump");
   const field = boxOf(app, "id:message-field");
@@ -4163,7 +4164,7 @@ test("jump: 32 round, on the reading column's centre, 12 above the message field
 
 test("jump: a press from the top of a long chat, whose rows were never drawn, is at the very end, and new messages are followed again", async () => {
   const { app, push } = await openStrip();
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:jump");
   await app.press("id:jump");
   await app.waitFor("id:jump", { state: "gone" });
@@ -4204,7 +4205,7 @@ test("jump: a message that comes while the person reads above moves nothing and 
 
 test("jump: the keyboard reaches the button, and cmd+down goes to the end while no text field has the keyboard", async () => {
   const { app } = await openStrip();
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:jump");
   // A click in the message field gives it the keyboard: cmd+down is the field's own then.
   await app.press("id:draft");
@@ -4224,7 +4225,7 @@ test("jump: the keyboard reaches the button, and cmd+down goes to the end while 
   await app.waitFor("id:jump", { state: "gone" });
   expect(inView(app, "m40")).toBe(true);
   // With the keyboard out of the field, cmd+down does the same.
-  await app.scroll("id:messages", -100_000);
+  await toTop(app);
   await app.waitFor("id:jump");
   await app.keyboard.press("cmd+down");
   await app.waitFor("id:jump", { state: "gone" });

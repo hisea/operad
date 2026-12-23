@@ -11,5 +11,5 @@ keywords = ["nshm"]
 [workspace]
 
 [dependencies]
-nsh-core = "0.10.1"
+nsh-core = "0.11.0"
 merman = { version = "=0.12.5", default-features = false, features = ["all-diagrams", "svg", "layout-dagre", "layout-cytoscape", "layout-elk"] }

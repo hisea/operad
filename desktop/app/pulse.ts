@@ -1,4 +1,4 @@
-// The one pulse of nsh 0.10 (desktop/app/.nsh/types/nsh/index.d.ts: `Animated.keyframes` and `KeyframeTiming.iterations`):
+// The one pulse of nsh 0.11 (desktop/app/.nsh/types/nsh/index.d.ts: `Animated.keyframes` and `KeyframeTiming.iterations`):
 // a native opacity keyframe loop, not a timer that renders the view. Its numbers, and whether it runs with the system's
 // reduced motion (it stands still), are the rules of motion (../src/logic/motion.ts, through ./motion).
 import { Animated, createAnimatedValue, effect, type AnimatedValue } from "nsh";

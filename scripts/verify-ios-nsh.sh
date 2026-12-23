@@ -110,7 +110,7 @@ echo $$ >"$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
 # nsh generates each app's Rust workspace (<app>/.nsh/rust) when the headless test
-# above runs, and its lock can take nsh-dev 0.10.1 while nsh-core is pinned lower.
+# above runs, and its lock can take a newer nsh-dev than the nsh-core pinned here.
 # Hold nsh-dev at the nsh-core version the repository pins.
 nsh_version=$(sed -n 's/^nsh-core = "\([^"]*\)".*/\1/p' ios/native/nsh-tailnet/Cargo.toml | head -n 1)
 if [ -z "$nsh_version" ]; then
