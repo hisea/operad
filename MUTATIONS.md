@@ -5825,3 +5825,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-j96z-M17 | scripts/check.ts | the check's suite started the packaging test | `the packaging test and the check > no run of the suite starts it, whatever the environment says` |
 | 261222-j96z-M18 | scripts/check.ts | a check of everything did not say it left the packaging test out | `the packaging test and the check > a check of everything leaves it out and says so` |
 | 261222-j96z-M19 | scripts/desktop-package.ts | test files were staged into the app | `staging leaves the tests out, so one that imports from a folder that is not staged stops no package` |
+| 261222-j96z-M20 | scripts/release.ts | a stopped prepare kept its work folder, a clone and a built app | `prepare > a rejected notarization of the app prints Apple's log and stops everything` (and the check's temporary-directory rule) |

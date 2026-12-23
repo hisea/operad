@@ -194,6 +194,10 @@ describe("prepare", () => {
     // Nothing after the rejection.
     expect(host.calls.at(-1)).toStartWith("xcrun notarytool log");
     expect(made(at)).toBe(false);
+    // The clone and the built app do not stay behind.
+    const work = host.lines.find((line) => line.startsWith("Working in "))?.slice("Working in ".length);
+    expect(work).toBeDefined();
+    expect(existsSync(work ?? "")).toBe(false);
   });
 
   test.each([

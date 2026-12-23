@@ -290,7 +290,25 @@ export function prepareRelease(options: PrepareReleaseOptions, host: ReleaseHost
   host.log(`Releasing operad ${version} (${sha.slice(0, 12)})`);
   const work = mkdtempSync(join(tmpdir(), "operad-release-"));
   host.log(`Working in ${work}`);
+  // Removed however the run ends: a clone and a built app are hundreds of MB.
+  try {
+    return makeRelease(options, host, { sha, version, library, work });
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
 
+interface Release {
+  readonly sha: string;
+  readonly version: string;
+  /** The built tailscale library. */
+  readonly library: string;
+  /** The folder the release is built in. */
+  readonly work: string;
+}
+
+function makeRelease(options: PrepareReleaseOptions, host: ReleaseHost, { sha, version, library, work }: Release): Manifest {
+  const { repo, out, sign, profile } = options;
   // A clone of its own, so the test and the app are of the commit and nothing else.
   const source = join(work, "source");
   must(host, ["git", "clone", "--quiet", "--shared", "--no-checkout", repo, source]);
@@ -334,7 +352,6 @@ export function prepareRelease(options: PrepareReleaseOptions, host: ReleaseHost
   writeFileSync(join(out, NOTES), releaseNotes(host, repo, sha, version));
   writeFileSync(join(out, RECIPE), caskText({ version, sha256, macos }));
   writeFileSync(join(out, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-  rmSync(work, { recursive: true, force: true });
   host.log(`Made ${image}, its SHA-256, ${NOTES} and ${RECIPE} in ${out}. Nothing was published.`);
   return manifest;
 }
