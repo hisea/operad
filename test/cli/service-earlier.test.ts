@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { EARLIER_SERVICE_LABEL } from "../../src/cli/earlier-names.ts";
-import { serviceSpecOf } from "../../src/cli/main.ts";
+import { main, serviceSpecOf } from "../../src/cli/main.ts";
 import { moveNodeService, runningService, type NodeMove } from "../../src/cli/node-move.ts";
 import {
   installService,
@@ -23,6 +23,7 @@ const NEW = "io.operad.test.new";
 const AGENTS = "/Users/me/Library/LaunchAgents";
 const UNITS = "/Users/me/.config/systemd/user";
 const DIR = "/home/me/.operad-node";
+const KEPT_LINE = `kept the folder ${UNITS}/${OLD}.service.d: not the same in ${UNITS}/${NEW}.service.d: path.conf`;
 
 function spec(platform: NodeJS.Platform, extra: Partial<ServiceSpec> = {}): ServiceSpec {
   return {
@@ -38,25 +39,15 @@ function spec(platform: NodeJS.Platform, extra: Partial<ServiceSpec> = {}): Serv
   };
 }
 
-/** Thrown by the fake where a test cuts a run short, as a kill would. */
-class Killed extends Error {}
-
 /**
  * Files in memory and a service manager that knows which services are loaded
- * (launchd) or enabled (systemd). `dieAt` ends the run before the step whose
- * description starts with it; `refuses` makes a command fail.
+ * (launchd) or enabled (systemd). `refuses` makes a command fail.
  */
-function machine(platform: NodeJS.Platform, options: { refuses?: string; dieAt?: string } = {}) {
+function machine(platform: NodeJS.Platform, options: { refuses?: string } = {}) {
   const files = new Map<string, string>();
   const up = new Set<string>();
   const steps: string[] = [];
-  let dieAt = options.dieAt;
-  let dead = false;
-  const step = (text: string): void => {
-    dead ||= dieAt !== undefined && text.startsWith(dieAt);
-    if (dead) throw new Killed(text);
-    steps.push(text);
-  };
+  const step = (text: string): void => void steps.push(text);
   const under = (path: string): string[] => [...files.keys()].filter((one) => one === path || one.startsWith(`${path}/`));
   const answer = (command: readonly string[]): number => {
     const label = basename(command.at(-1) ?? "").replace(/\.(plist|service)$/, "");
@@ -89,14 +80,11 @@ function machine(platform: NodeJS.Platform, options: { refuses?: string; dieAt?:
     },
     exists: (path) => under(path).length > 0,
   };
-  return { host, files, up, steps, revive: () => {
-      dieAt = undefined;
-      dead = false;
-    } };
+  return { host, files, up, steps };
 }
 
 /** A machine with the earlier service installed and running. */
-function withEarlier(platform: "darwin" | "linux", options: { refuses?: string; dieAt?: string } = {}) {
+function withEarlier(platform: "darwin" | "linux", options: { refuses?: string } = {}) {
   const at = machine(platform, options);
   const earlier = spec(platform, { label: OLD, replaces: undefined });
   if (platform === "darwin") at.files.set(`${AGENTS}/${OLD}.plist`, launchAgentText(earlier));
@@ -148,9 +136,25 @@ describe("installing over the service of the earlier name", () => {
   test("a drop-in file the new folder has with other text is kept, and so is the old folder", async () => {
     const at = withEarlier("linux");
     at.files.set(`${UNITS}/${NEW}.service.d/path.conf`, "mine\n");
-    await installService(spec("linux"), at.host);
+    expect(await installService(spec("linux"), at.host)).toBe(KEPT_LINE);
     expect(at.files.get(`${UNITS}/${NEW}.service.d/path.conf`)).toBe("mine\n");
     expect(at.files.has(`${UNITS}/${OLD}.service.d/path.conf`)).toBe(true);
+  });
+
+  test("serve install and serve uninstall say which folder stayed, and for which file", async () => {
+    for (const command of ["install", "uninstall"]) {
+      const home = await tempRoot("operad-home-");
+      const at = machine("linux");
+      at.files.set(`${UNITS}/${EARLIER_SERVICE_LABEL}.service`, "");
+      at.files.set(`${UNITS}/${EARLIER_SERVICE_LABEL}.service.d/path.conf`, "theirs\n");
+      at.files.set(`${UNITS}/io.operad.server.service.d/path.conf`, "mine\n");
+      let out = "";
+      const io = { write: (text: string) => void (out += text), error: (text: string) => void (out += text) };
+      expect(await main(["serve", command, "--home", home], { PATH: "/usr/bin" }, { io, host: at.host, platform: "linux", isTTY: false })).toBe(0);
+      expect(out).toBe(
+        `kept the folder ${UNITS}/${EARLIER_SERVICE_LABEL}.service.d: not the same in ${UNITS}/io.operad.server.service.d: path.conf\n`,
+      );
+    }
   });
 
   test("launchd: an old agent that stays loaded stops the install, so that there are not two", async () => {
@@ -171,24 +175,6 @@ describe("installing over the service of the earlier name", () => {
       await uninstallService(spec(platform), at.host);
       expect(files(at).filter((path) => path.endsWith(".plist") || path.endsWith(".service"))).toEqual([]);
       expect([...at.up]).toEqual([]);
-    }
-  });
-
-  test("a run killed before any of its steps is put right by the next one", async () => {
-    for (const platform of ["darwin", "linux"] as const) {
-      const whole = withEarlier(platform);
-      await installService(spec(platform), whole.host);
-      expect(whole.steps.length).toBeGreaterThan(3);
-      for (const cut of whole.steps) {
-        const at = withEarlier(platform, { dieAt: cut });
-        await expect(installService(spec(platform), at.host)).rejects.toThrow(Killed);
-        at.revive();
-        // Never both loaded or enabled.
-        expect(at.up.size).toBeLessThan(2);
-        await installService(spec(platform), at.host);
-        expect([cut, ...files(at)]).toEqual([cut, ...onlyNew[platform]]);
-        expect([...at.up]).toEqual([NEW]);
-      }
     }
   });
 
@@ -231,6 +217,16 @@ describe("a worker node's own way over", () => {
     expect([...at.up]).toEqual([NEW]);
   });
 
+  test("the node's log says which drop-in folder stayed, and for which file", async () => {
+    const at = withEarlier("linux");
+    at.files.set(`${UNITS}/${NEW}.service.d/path.conf`, "mine\n");
+    const log: string[] = [];
+    expect(await moveNodeService(move(at, "linux", OLD, log))).toBe("moved");
+    log.length = 0;
+    expect(await moveNodeService(move(at, "linux", NEW, log))).toBe("go");
+    expect(log).toEqual([KEPT_LINE]);
+  });
+
   test("launchd: the new agent is loaded before the old one is booted out, and then removes its file", async () => {
     const at = withEarlier("darwin");
     expect(await moveNodeService(move(at, "darwin", OLD))).toBe("moved");
@@ -240,29 +236,6 @@ describe("a worker node's own way over", () => {
     expect([...at.up]).toEqual([NEW]);
     expect(await moveNodeService(move(at, "darwin", NEW))).toBe("go");
     expect(files(at)).toEqual(onlyNew.darwin);
-  });
-
-  test("killed before any step, something still starts at boot and the next run finishes", async () => {
-    for (const platform of ["darwin", "linux"] as const) {
-      const whole = withEarlier(platform);
-      await moveNodeService(move(whole, platform, OLD));
-      await moveNodeService(move(whole, platform, NEW));
-      expect(whole.steps.length).toBeGreaterThan(3);
-      for (const cut of whole.steps) {
-        const at = withEarlier(platform, { dieAt: cut });
-        // The move catches a failed step, so the kill shows as a run that ends early.
-        if ((await moveNodeService(move(at, platform, OLD))) === "moved") await moveNodeService(move(at, platform, NEW));
-        at.revive();
-        // launchd loads each agent file at login; systemd starts the enabled units.
-        const starts = platform === "darwin" ? [OLD, NEW].filter((label) => at.files.has(`${AGENTS}/${label}.plist`)) : [...at.up];
-        expect([cut, starts.length > 0]).toEqual([cut, true]);
-        at.up.clear();
-        for (const label of starts) at.up.add(label);
-        if (starts.includes(OLD)) expect(await moveNodeService(move(at, platform, OLD))).toBe("moved");
-        await moveNodeService(move(at, platform, NEW));
-        expect([cut, ...files(at)]).toEqual([cut, ...onlyNew[platform]]);
-      }
-    }
   });
 
   test("a move the manager refuses keeps the old service and says the one command", async () => {

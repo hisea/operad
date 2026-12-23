@@ -139,7 +139,10 @@ export async function moveNodeService(move: NodeMove): Promise<"go" | "moved"> {
     }
     // Another folder's service of the earlier name is not this daemon's to remove.
     const ours = host.exists(old) ? runsFolder(host.read(old), dir) : runsFolder(host.read(path), dir);
-    if (move.running === spec.label && ours) await removeEarlierService(spec, host);
+    if (move.running === spec.label && ours) {
+      const kept = await removeEarlierService(spec, host);
+      if (kept !== undefined) log(kept);
+    }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     const command = `${process.execPath} ${join(dir, "current", "bin", "operad.ts")} node join ${move.server} --dir ${dir}`;

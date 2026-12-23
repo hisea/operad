@@ -190,7 +190,8 @@ async function join_(args: readonly string[], env: Env, io: NodeIo, options: Nod
       io.error(`could not let ${user}'s services run without a login (${linger.out.trim()}); run: loginctl enable-linger ${user}\n`);
     }
   }
-  await installService(nodeServiceSpec(dir, platform, env), host);
+  const kept = await installService(nodeServiceSpec(dir, platform, env), host);
+  if (kept !== undefined) io.write(`${kept}\n`);
   io.write(`the service ${NODE_SERVICE_LABEL} runs the daemon${platform === "darwin" ? " (it starts when you log in)" : ""}\n`);
   return 0;
 }

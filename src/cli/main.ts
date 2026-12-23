@@ -644,14 +644,17 @@ export async function main(
           exists: (candidate) => host.exists(candidate),
           fromTerminal: options.isTTY ?? isatty(1),
         });
-        await installService({ ...spec, path }, host);
+        const kept = await installService({ ...spec, path }, host);
+        if (kept !== undefined) io.write(`${kept}\n`);
         say(`installed service ${spec.label} for ${settings.home} on port ${settings.port}`);
         return 0;
       }
-      case "uninstall":
-        await uninstallService(spec, host);
+      case "uninstall": {
+        const kept = await uninstallService(spec, host);
+        if (kept !== undefined) io.write(`${kept}\n`);
         say(`removed service ${spec.label}`);
         return 0;
+      }
       case "token":
         await serveToken(args, settings);
         return 0;

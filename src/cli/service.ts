@@ -497,46 +497,48 @@ export function presentService(spec: ServiceSpec, host: ServiceHost): ServiceSpe
 }
 
 /**
- * Copies the files of the earlier unit's drop-in folder to the new one's, and
- * says whether all of them are there now. A file the new folder already has
- * with other text stays, and so does the earlier folder.
+ * Copies the files of the earlier unit's drop-in folder to the new one's. A
+ * file the new folder already has with other text stays, and so does the
+ * earlier folder: the answer is then the line that says so.
  */
-export function copyDropIns(spec: ServiceSpec, host: ServiceHost): boolean {
+export function copyDropIns(spec: ServiceSpec, host: ServiceHost): string | undefined {
   const unit = serviceFilePath(spec, host.userHome);
-  if (spec.platform !== "linux" || unit === undefined || spec.replaces === undefined) return true;
+  if (spec.platform !== "linux" || unit === undefined || spec.replaces === undefined) return undefined;
   const from = join(dirname(unit), `${unitName(spec.replaces)}.d`);
-  let all = true;
+  const kept: string[] = [];
   for (const name of host.list(from)) {
     const text = host.read(join(from, name));
     const target = join(`${unit}.d`, name);
     const there = host.read(target);
     if (text !== undefined && there === undefined) host.write(target, text, "utf8");
-    else if (text === undefined || there !== text) all = false;
+    else if (text === undefined || there !== text) kept.push(name);
   }
-  return all;
+  if (kept.length === 0) return undefined;
+  return `kept the folder ${from}: not the same in ${unit}.d: ${kept.join(", ")}`;
 }
 
 /**
  * Removes the service of the earlier name, so that two never run on one home.
  * Every step may run again, so a kill in the middle is put right by the next
- * run. On Linux its drop-in folder moves to the new name.
+ * run. On Linux its drop-in folder moves to the new name; the answer is the
+ * line to show when that folder had to stay.
  */
-export async function removeEarlierService(spec: ServiceSpec, host: ServiceHost): Promise<void> {
+export async function removeEarlierService(spec: ServiceSpec, host: ServiceHost): Promise<string | undefined> {
   const label = spec.replaces;
-  if (label === undefined) return;
+  if (label === undefined) return undefined;
   if (spec.platform === "win32") {
-    if ((await host.run(["schtasks", "/Query", "/TN", label])).code !== 0) return;
+    if ((await host.run(["schtasks", "/Query", "/TN", label])).code !== 0) return undefined;
     await host.run(["schtasks", "/End", "/TN", label]);
     await must(host, ["schtasks", "/Delete", "/TN", label, "/F"]);
-    return;
+    return undefined;
   }
   const path = serviceFilePath({ ...spec, label }, host.userHome);
-  if (path === undefined) return;
+  if (path === undefined) return undefined;
   if (spec.platform === "darwin") {
     // A move the desktop app did not finish must not bring the service back.
     const unfinished = serviceFilePath(spec, host.userHome);
     if (unfinished !== undefined) host.remove(`${unfinished}.moving`);
-    if (!host.exists(path)) return;
+    if (!host.exists(path)) return undefined;
     const name = `${domain(host)}/${label}`;
     const out = await host.run(["launchctl", "bootout", name]);
     // Booting out what is not loaded fails too: only one that is still loaded stops the move.
@@ -544,23 +546,27 @@ export async function removeEarlierService(spec: ServiceSpec, host: ServiceHost)
       throw new ServiceError(`launchctl bootout ${name} failed: ${out.out.trim()}`);
     }
     host.remove(path);
-    return;
+    return undefined;
   }
   const dropIns = `${path}.d`;
   const installed = host.exists(path);
-  const moved = copyDropIns(spec, host);
+  const kept = copyDropIns(spec, host);
   if (installed) {
     await must(host, ["systemctl", "--user", "disable", "--now", unitName(label)]);
     host.remove(path);
   }
   const folder = host.exists(dropIns);
-  if (folder && moved) host.remove(dropIns);
+  if (folder && kept === undefined) host.remove(dropIns);
   if (installed || folder) await host.run(["systemctl", "--user", "daemon-reload"]);
+  return kept;
 }
 
-/** Writes the service and has the manager start it. Installing again replaces it. */
-export async function installService(spec: ServiceSpec, host: ServiceHost): Promise<void> {
-  await removeEarlierService(spec, host);
+/**
+ * Writes the service and has the manager start it. Installing again replaces
+ * it. The answer is what `removeEarlierService` has to say.
+ */
+export async function installService(spec: ServiceSpec, host: ServiceHost): Promise<string | undefined> {
+  const kept = await removeEarlierService(spec, host);
   const path = serviceFilePath(spec, host.userHome);
   if (spec.platform === "darwin" && path !== undefined) {
     // An earlier load of the same label would make the bootstrap fail.
@@ -584,11 +590,12 @@ export async function installService(spec: ServiceSpec, host: ServiceHost): Prom
   } else {
     throw new ServiceError(`no service for ${spec.platform}`);
   }
+  return kept;
 }
 
 /** Stops the service and removes it. Safe when it is not installed. */
-export async function uninstallService(spec: ServiceSpec, host: ServiceHost): Promise<void> {
-  await removeEarlierService(spec, host);
+export async function uninstallService(spec: ServiceSpec, host: ServiceHost): Promise<string | undefined> {
+  const kept = await removeEarlierService(spec, host);
   const path = serviceFilePath(spec, host.userHome);
   if (spec.platform === "darwin" && path !== undefined) {
     await host.run(["launchctl", "bootout", `${domain(host)}/${spec.label}`]);
@@ -601,6 +608,7 @@ export async function uninstallService(spec: ServiceSpec, host: ServiceHost): Pr
     await host.run(["schtasks", "/End", "/TN", spec.label]);
     await host.run(["schtasks", "/Delete", "/TN", spec.label, "/F"]);
   }
+  return kept;
 }
 
 export async function serviceStatus(spec: ServiceSpec, host: ServiceHost): Promise<ServiceStatus> {
