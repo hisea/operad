@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ALWAYS_COMMANDS,
@@ -128,6 +128,61 @@ describe("the parts of a check", () => {
     expect(script).toContain(
       "(cd ios/native/nsh-tailnet/check && nsh check && nsh test App.test.tsx)",
     );
+  });
+
+  // The script runs in a copy of the folders it enters, with stand-ins for the tools: nsh writes down what it is
+  // asked in the phone app's folder, and xcrun finds no simulator SDK, so the script ends after the headless tests.
+  function phoneCheck(files: Readonly<Record<string, string>>, failing = ""): { exitCode: number; tests: string[] } {
+    const root = tempRootSync();
+    const bin = join(root, "bin");
+    const log = join(root, "nsh.log");
+    const folders = ["bin", "scripts", "desktop/native/nsh-appicon", "ios/app", "ios/tailnet-probe", "ios/native/nsh-tailnet/check", "ios/native/nsh-qr"];
+    for (const folder of folders) mkdirSync(join(root, folder), { recursive: true });
+    copyFileSync(join(ROOT, "scripts", "verify-ios-nsh.sh"), join(root, "scripts", "verify-ios-nsh.sh"));
+    const tools = {
+      bun: "exit 0",
+      cargo: "exit 0",
+      rustup: "exit 0",
+      xcrun: "exit 1",
+      nsh: `if [ "$(basename "$PWD")" = app ]; then echo "$*" >>'${log}'; fi\n[ "$*" != 'test ${failing}' ]`,
+    };
+    for (const [name, body] of Object.entries(tools)) {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    }
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, "ios", "app", name), text);
+    const run = Bun.spawnSync({
+      cmd: [Bun.which("bash") ?? "/bin/bash", join(root, "scripts", "verify-ios-nsh.sh")],
+      env: { PATH: `${bin}:/usr/bin:/bin` },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const asked = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+    return { exitCode: run.exitCode, tests: asked.filter((line) => line.startsWith("test ")) };
+  }
+
+  test("the phone check runs every test file of ios/app, a new one too, and starts none of the simulator's headless", () => {
+    const run = phoneCheck({
+      "headless.test.tsx": "// Headless (`nsh test headless.test.tsx`).\n",
+      "brand-new.test.tsx": "// A file no line of the script names; it speaks of `nsh test look.test.tsx --target ios`.\n",
+      "look.test.tsx": "// On the simulator (`nsh test look.test.tsx --target ios`, under the lock).\n",
+      "helper.tsx": "",
+    });
+    expect(run).toEqual({ exitCode: 0, tests: ["test brand-new.test.tsx", "test headless.test.tsx"] });
+  });
+
+  test("a phone test file that fails ends the check there", () => {
+    const run = phoneCheck({ "a.test.tsx": "", "b.test.tsx": "", "c.test.tsx": "" }, "b.test.tsx");
+    expect(run).toEqual({ exitCode: 1, tests: ["test a.test.tsx", "test b.test.tsx"] });
+  });
+
+  // The harness that reads and removes the real keychain's item is for the simulator only.
+  test("every phone test that opens the simulator's harness says it is for the simulator", () => {
+    const app = join(ROOT, "ios", "app");
+    const read = (file: string): string => readFileSync(join(app, file), "utf8");
+    const real = readdirSync(app).filter((file) => file.endsWith(".test.tsx") && read(file).includes("./sim-check.tsx"));
+    expect(real).toContain("simulator.test.tsx");
+    for (const file of real) expect(read(file)).toContain(`nsh test ${file} --target ios`);
   });
 
   test("the desktop check with the flag fails when nsh or cargo is missing", () => {
