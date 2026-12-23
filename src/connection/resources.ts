@@ -56,7 +56,7 @@ import {
   mcpServerState,
 } from "../bots/index.ts";
 import { MCP_AGENTS } from "./bot-mcp.ts";
-import { chatContext, isPicture, MissingAgentError, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
+import { chatContext, MissingAgentError, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type Chats, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import {
@@ -68,22 +68,30 @@ import {
   taskFile,
 } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
-import { chainProgress } from "../tasks/chain-progress.ts";
 import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
-import { offeredMessages, replyToTask } from "../tasks/reply.ts";
-import { noteLine, scheduleZone, taskReasonLineFor } from "./lines.ts";
+import { replyToTask } from "../tasks/reply.ts";
+import { noteLine, scheduleZone } from "./lines.ts";
+import {
+  BOT_CHAT_PREFIX,
+  PROJECT_CHAT_PREFIX,
+  botChatId,
+  messageJson,
+  optional,
+  projectChatId,
+  questionJson,
+  taskSummary,
+} from "./shapes.ts";
+export { BOT_CHAT_PREFIX, PROJECT_CHAT_PREFIX, botChatId, projectChatId } from "./shapes.ts";
+import { inboxRead } from "./inbox.ts";
 import type { DoctorAnswer } from "./doctor.ts";
 import { queueStatus } from "./queues.ts";
+import { TodayError, todayStatus } from "./today.ts";
 import { localZone, readStart } from "../tasks/schedule.ts";
 import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, TaskStart, Tasks } from "../tasks/types.ts";
-import {
-  tailnetLoginItem,
-  TailnetSettingsError,
-  type TailnetControl,
-} from "./tailnet/index.ts";
+import { TailnetSettingsError, type TailnetControl } from "./tailnet/index.ts";
 import {
   listClientTokens,
   listSessionTokens,
@@ -107,7 +115,6 @@ import {
   projectTask,
   refusedAs,
   reviewView,
-  showsReason,
   startDue,
   startWaiting,
   ToolRefused,
@@ -120,18 +127,6 @@ import { copyMcpServer } from "../bots/mcp.ts";
 
 /** How long an upload may send nothing before it is refused and its place given back, in milliseconds. */
 export const UPLOAD_STALL_MS = 60_000;
-
-/** The chat of a project and of a bot have these ids; a task's chat has the task's id. */
-export const PROJECT_CHAT_PREFIX = "project-";
-export const BOT_CHAT_PREFIX = "bot-";
-
-export function projectChatId(project: string): string {
-  return `${PROJECT_CHAT_PREFIX}${project}`;
-}
-
-export function botChatId(bot: string): string {
-  return `${BOT_CHAT_PREFIX}${bot}`;
-}
 
 export interface ResourcesOptions {
   readonly store: Store;
@@ -282,10 +277,6 @@ function body(input: HandlerInput): Json {
   return isRecord(input.body) ? input.body : {};
 }
 
-function optional<T>(key: string, value: T | undefined): Record<string, T> {
-  return value === undefined ? {} : { [key]: value };
-}
-
 // --- lookups -------------------------------------------------------------
 
 function projectNamed(options: ResourcesOptions, id: string): ServedProject {
@@ -390,52 +381,11 @@ function chatTarget(options: ResourcesOptions, id: string): ChatTarget {
   throw new HttpRefusal(404, `there is no chat "${id}"`);
 }
 
-/** Of these chats, those that are not a task's: the projects', the bots' and the ones a bot has beside its own (one per Telegram topic). */
-function ownChatIds(options: ResourcesOptions, ids: Iterable<string>): string[] {
-  const bots = new Set((options.bots?.list() ?? []).map((bot) => botChatId(bot.id)));
-  const projects = new Set(options.projects.map((project) => projectChatId(project.id)));
-  return [...ids].filter(
-    (id) =>
-      projects.has(id) ||
-      bots.has(id) ||
-      (id.startsWith(BOT_CHAT_PREFIX) && id.includes(".") && bots.has(botChatId(botOfChat(id) ?? ""))),
-  );
-}
-
 // --- shapes --------------------------------------------------------------
 
 /** The zone of a task's calendar rule when it is not this computer's. */
 export { scheduleZone };
-
-/** What a task's bars are drawn from: its chain's links, or the steps of a task with no chain. */
-function stepsJson(tasks: Tasks, task: Task): Json {
-  const progress = chainProgress(task);
-  return progress === undefined ? { steps: tasks.barSteps(task) } : { progress };
-}
-
-export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"], models?: ModelCatalog): Json {
-  const offered = offeredMessages(task);
-  const agent = tasks.agentOf(task) ?? (task.owner.type === "bot" ? bots?.find(task.owner.id)?.agent : undefined);
-  const model = tasks.modelOf(task);
-  return {
-    id: task.id,
-    ...optional("title", task.title),
-    owner: { type: task.owner.type, id: task.owner.id },
-    state: task.state,
-    ...(showsReason(task) ? { reason: task.reason, reasonLine: taskReasonLineFor(task) } : {}),
-    ...(task.state === "working" ? optional("step", task.step) : {}),
-    queue: task.rules.queue,
-    ...optional("agent", agent),
-    ...optional("model", model),
-    ...optional("modelDisplayName", catalogModelName(models, agent, model)),
-    chat: task.id,
-    ...optional("reviewOf", task.review?.of),
-    ...stepsJson(tasks, task),
-    ...(offered.length === 0 ? {} : { offered: offered.map((message) => messageJson(message, scheduleZone(task))) }),
-    createdAt: task.createdAt,
-    updatedAt: task.updatedAt,
-  };
-}
+export { messageJson, questionJson, taskSummary } from "./shapes.ts";
 
 // What the bot list shows of a bot; the change stream compares it, so a field added here is followed too.
 export function botJson(bot: Bot, models?: ModelCatalog): Json {
@@ -578,20 +528,6 @@ function sessionTokenJson(grant: SessionGrant): Json {
   };
 }
 
-function messageItemJson(item: ChatMessageItem): Json {
-  if (item.kind === "text" || item.kind === "thinking") {
-    return { kind: item.kind, text: item.text };
-  }
-  return {
-    kind: "tool",
-    name: item.name,
-    ...optional("summary", item.summary),
-    result: item.result,
-    ...optional("error", item.error),
-    ...optional("reason", item.reason),
-  };
-}
-
 /** The zone of the task a server feed line names, or the fallback; none when its schedule is this computer's. */
 export function messageZone(options: ResourcesOptions, message: Omit<ChatMessage, "seq">, fallback?: string): string | undefined {
   if (fallback !== undefined) return fallback;
@@ -601,59 +537,6 @@ export function messageZone(options: ResourcesOptions, message: Omit<ChatMessage
   if (id === undefined) return undefined;
   const found = findTask(options, id);
   return found === undefined ? undefined : scheduleZone(found.task);
-}
-
-/** A message as a client reads it, with the text the server added and its sender when stored. */
-export function messageJson(message: Omit<ChatMessage, "seq">, zone?: string): Json {
-  const sender = message.sender;
-  return {
-    id: message.id,
-    from: message.role,
-    text: message.text,
-    ...(message.role === "note" || message.sender?.type === "server" ? { line: noteLine(message.text, zone) } : {}),
-    ...optional("added", message.appended),
-    ...(sender === undefined
-      ? {}
-      : { sender: sender.type === "session" ? { type: "session", id: sender.id } : { type: sender.type } }),
-    attachments: message.attachments.map((file) => ({
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      picture: isPicture(file.type),
-      ...optional("caption", file.caption),
-    })),
-    ...(message.failed === true ? { failed: true } : {}),
-    ...optional("tookMs", message.tookMs),
-    ...optional("tokens", message.tokens),
-    ...optional("context", message.context),
-    ...(message.items === undefined ? {} : { items: message.items.map(messageItemJson) }),
-    ...optional("itemsOmitted", message.itemsOmitted),
-    ...(message.newSession === true || message.newAgent === true ? { newSession: true } : {}),
-    ...optional("memoryHint", message.memoryHint),
-    time: message.time,
-  };
-}
-
-export function questionJson(question: PendingQuestion): Json {
-  return {
-    id: question.id,
-    text: question.prompt,
-    ...(question.details === undefined
-      ? {}
-      : { details: question.details.map((detail) => ({ label: detail.label, value: detail.value })) }),
-    ...(question.choices === undefined
-      ? {}
-      : {
-          choices: question.choices.map((choice) => ({
-            label: choice.label,
-            ...optional("description", choice.description),
-          })),
-        }),
-    ...optional("multiple", question.multiple),
-    ...optional("freeText", question.freeText),
-    ...optional("after", question.after),
-    askedAt: question.askedAt,
-  };
 }
 
 /** The model a chat not begun yet will run: the task's, the project's default queue's, the bot's. */
@@ -1195,43 +1078,15 @@ async function answerQuestion(input: HandlerInput, options: ResourcesOptions): P
 }
 
 async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promise<Json> {
-  // The key orders items of the same time: the task or chat, then the question.
-  const items: { time: number; key: string; item: Json }[] = [];
-  const open = await options.chats.openQuestions();
-  const models = readOnce(options.models);
-  // The inbox shows nothing of a task that is queued or ended.
-  for (const { task, tasks } of allTasks(options, ["pending", "working"])) {
-    if (task.state === "pending") {
-      items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task, options.bots, models) } });
-    } else if (task.state === "working") {
-      for (const question of open.get(task.id) ?? []) {
-        items.push({
-          time: question.askedAt,
-          key: `${task.id}\u0000${question.id}`,
-          item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task, options.bots, models) },
-        });
-      }
-    }
-  }
-  for (const id of ownChatIds(options, open.keys())) {
-    for (const question of open.get(id) ?? []) {
-      items.push({
-        time: question.askedAt,
-        key: `${id}\u0000${question.id}`,
-        item: { kind: "question", chat: id, question: questionJson(question) },
-      });
-    }
-  }
-  const login = tailnetLoginItem(options.store);
-  if (login !== undefined) {
-    items.push({
-      time: login.checkedAt,
-      key: "\u0000login",
-      item: { kind: "login", prompt: login.prompt, url: login.url },
-    });
-  }
-  items.sort((left, right) => byTimeThenKey(left.time, left.key, right.time, right.key));
-  return { items: items.map(({ item }) => item) };
+  const read = await inboxRead({
+    store: options.store,
+    chats: options.chats,
+    projects: options.projects,
+    ...(options.tasks === undefined ? {} : { tasks: options.tasks }),
+    ...(options.bots === undefined ? {} : { bots: options.bots }),
+    ...(options.models === undefined ? {} : { models: options.models }),
+  });
+  return { items: read.entries.map(({ item }) => item) };
 }
 
 function readTask(input: HandlerInput, options: ResourcesOptions): Json {
@@ -1534,6 +1389,26 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
       agentNames: options.agentNames,
       ...(options.workerNodes === undefined ? {} : { workerNodes: options.workerNodes }),
     });
+  },
+  listToday: async (input, options) => {
+    const only = input.query.get("project");
+    const served = only === null ? options.projects : [projectNamed(options, only)];
+    const zone = input.query.get("zone") ?? undefined;
+    try {
+      return await todayStatus({
+        served,
+        store: options.store,
+        chats: options.chats,
+        now: (options.now ?? Date.now)(),
+        ...(zone === undefined ? {} : { zone }),
+        ...(options.tasks === undefined ? {} : { tasks: options.tasks }),
+        ...(options.bots === undefined ? {} : { bots: options.bots }),
+        ...(options.models === undefined ? {} : { models: options.models }),
+      });
+    } catch (error) {
+      if (error instanceof TodayError) throw new HttpRefusal(400, error.message, "zone");
+      throw error;
+    }
   },
   openTask,
   listTasks,

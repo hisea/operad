@@ -79,6 +79,23 @@ describe("a page of objects is cut in SQL", () => {
   });
 });
 
+describe("a number range", () => {
+  test("matches only numbers inside it, not a text, a true value or a missing field", async () => {
+    const { store } = await opened();
+    store.put("row", "a-int", { n: 5 }, "seed");
+    store.put("row", "b-real", { n: 2.5 }, "seed");
+    store.put("row", "c-text", { n: "5" }, "seed");
+    store.put("row", "d-true", { n: true }, "seed");
+    store.put("row", "e-missing", {}, "seed");
+    store.put("row", "f-low", { n: 0 }, "seed");
+    store.put("row", "g-high", { n: 11 }, "seed");
+    store.put("row", "h-null", { n: null }, "seed");
+    expect(ids(store, "row", { range: { n: { from: 1, to: 10 } } })).toEqual(["a-int", "b-real"]);
+    expect(ids(store, "row", { range: { n: { from: 1 } } })).toEqual(["a-int", "b-real", "g-high"]);
+    store.close();
+  });
+});
+
 describe("objects by id prefix", () => {
   test("only ids that start with the prefix are listed", async () => {
     const { store } = await opened();

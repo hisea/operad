@@ -26,6 +26,7 @@ Answers: which page holds what. Bots, and sessions that lead tasks, find pages w
 
 - [Projects](projects.md): add, remove, rename or move a repository, and its brief.
 - [Tasks](tasks.md): the states, the steps, the buttons and what a message does.
+- [Today](today.md): what happened today in each project, what waits for the person, and what a check or a review sent back.
 - [Agents and queues](queues.md): which agents work, how many at once, and why a task waits.
 - [Checks](checks.md): the commands a task must pass, and what happens when one fails.
 - [Review](review.md): turn on automatic reviews, and what each result leads to.

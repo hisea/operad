@@ -85,5 +85,5 @@ export function execLinkEnded(
   if (result.passed) return linkPassed(task, now, result.commit);
   const reason = execFailureLine(at.link.kind, result);
   const told: Task = { ...task, lastFailure: reason, failures: (task.failures ?? 0) + 1 };
-  return chainFailed(told, { reason, commit: result.commit }, now, limit);
+  return chainFailed(told, { reason, commit: result.commit, sentBackBy: "check" }, now, limit);
 }
