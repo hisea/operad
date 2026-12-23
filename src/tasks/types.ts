@@ -414,10 +414,6 @@ export type MergeRunResult =
       readonly notApproved?: string | undefined;
       /** True when the check of the merged branch failed, not a conflict of the merge. */
       readonly checkFailed?: true | undefined;
-      /** The older spelling of checkFailed, accepted by the tasks module. */
-      readonly failedCheck?: true | undefined;
-      /** Another spelling of the failed merged-check result. */
-      readonly kind?: "check" | "conflict" | undefined;
     };
 
 /**

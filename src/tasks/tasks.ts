@@ -1182,7 +1182,7 @@ class TaskService implements Tasks {
     if (!this.running.mergeStillActive(current, controller, revision)) return current;
     const { notApproved } = result;
     if (notApproved !== undefined) return this.moveChain(id, "tasks:approval-stale", (at, now) => approvalWentStale(at, now, notApproved));
-    const failedCheck = result.checkFailed === true || result.failedCheck === true || result.kind === "check";
+    const failedCheck = result.checkFailed === true;
     return this.mergeConflicted(id, result.conflict, revision, failedCheck);
   }
 

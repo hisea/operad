@@ -1363,7 +1363,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   listToday: async (input, options) => {
     const only = input.query.get("project");
     const served = only === null ? options.projects : [projectNamed(options, only)];
-    const zone = input.query.get("zone") ?? input.query.get("tz") ?? undefined;
+    const zone = input.query.get("zone") ?? undefined;
     try {
       return await todayStatus({
         served,

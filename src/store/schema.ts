@@ -162,8 +162,6 @@ export const SCHEMA = `
     ON facts (object_type, object_id, seq);
   CREATE INDEX IF NOT EXISTS facts_by_kind
     ON facts (kind, seq);
-  CREATE INDEX IF NOT EXISTS facts_by_time
-    ON facts (object_type, time, seq);
   CREATE TABLE IF NOT EXISTS appends (
     idempotency_key TEXT PRIMARY KEY,
     first_seq       INTEGER NOT NULL,
@@ -196,7 +194,6 @@ export function schemaNeedsWork(database: Database): boolean {
     !hasTable(database, "appends") ||
     !hasIndex(database, "facts_by_object") ||
     !hasIndex(database, "facts_by_kind") ||
-    !hasIndex(database, "facts_by_time") ||
     !hasIndex(database, "objects_task_state_id") ||
     !hasIndex(database, "objects_task_created") ||
     !hasIndex(database, "objects_task_updated") ||

@@ -398,7 +398,7 @@ function listQueues(args: Record<string, unknown>, context: ToolContext): unknow
 async function listToday(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const only = optionalText(args.project);
   const served = only === undefined ? visible(context) : [projectNamed(context, only)];
-  const zone = optionalText(args.zone) ?? optionalText(args.tz);
+  const zone = optionalText(args.zone);
   try {
     return await todayStatus({
       served,
@@ -983,7 +983,6 @@ export const TOOLS: readonly ToolDefinition[] = [
     inputSchema: schema({
       project: string("Only this project."),
       zone: string("An IANA time zone name, such as Europe/Paris; the computer's when absent."),
-      tz: string("The same as zone."),
     }),
     run: listToday,
   },
