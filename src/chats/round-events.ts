@@ -20,8 +20,6 @@ export interface HeardOptions {
   readonly items: (at: () => number) => MessageItemBuilder;
   /** Sends a piece of the reply's text to who watches it. */
   readonly push: (piece: string) => void;
-  /** Takes the secret values out of what the agent says of its end. */
-  readonly mask: (text: string) => string;
 }
 
 export class Heard {
@@ -32,7 +30,7 @@ export class Heard {
   lastPiece: number | undefined;
   /** What the agent last reported while it ran. */
   usage: AgentUsage | undefined;
-  /** Undefined while it runs, and for a stream that closed without an end. */
+  /** Undefined while it runs, and for a stream that closed without an end. Its message is as the agent said it. */
   end: RoundEnd | undefined;
   private readonly options: HeardOptions;
   private afterTool = false;
@@ -90,7 +88,7 @@ export class Heard {
     this.end = {
       reason: event.reason,
       sessionId: event.sessionId ?? undefined,
-      message: event.message === undefined ? undefined : this.options.mask(event.message),
+      message: event.message ?? undefined,
       retryable: event.retryable === true,
       usage: event.usage,
       compacted: event.compaction !== undefined,

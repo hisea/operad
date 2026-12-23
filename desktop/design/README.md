@@ -379,17 +379,11 @@ Updated 2026-12-23 (after 261222-w6x7 and three choices of the owner):
   `BotTopic`, `BotTopicDark` and `BotTopicsMain` are removed; they drew the
   topics in the sidebar. In `BotColumnMany` the row after three tasks says
   "+2" after a chevron.
-- **The sidebar is tinted glass** (the owner chose direction C of
-  `SidebarGradient` on the canvas, 2026-12-22). Over the system's material
-  lies a gradient from top to bottom: at the top `now` mixed 12% into
-  `ground`, at 84%; from 64% of the height down `ground` at 90%. Where the
-  material cannot be had, or the system asks for less transparency, the same
-  gradient is opaque. It is made from `now` and `ground`, so a theme file
-  needs nothing new. On it the selected row is `ink` at 9%, the row under the
-  pointer `ink` at 5% and the lines of the tree `ink` at 16%. Boards:
-  `SidebarGlass` in the four themes, with the contrast over a pure white and
-  a pure black window behind the glass. This replaces "the sidebar glass is
-  68% `ground`"; the other boards still draw the 68% glass.
+- **The sidebar stays as it is.** The owner chose the tinted glass (direction
+  C of `SidebarGradient` on the canvas) on 2026-12-22 and withdrew it on
+  2026-12-23: the sidebar glass stays 68% `ground` and the Transparency slider
+  is unchanged. The boards of the tinted glass, and of a switch and pairs of
+  colours for it, are on the canvas only.
 - **"Restart to update" is an outlined button** (the owner chose direction E
   on the canvas, 2026-12-23). The row stays above Settings with the same
   words. Its icon is an arrow up in a circle in `ok`; its label is `ok` mixed
@@ -397,6 +391,8 @@ Updated 2026-12-23 (after 261222-w6x7 and three choices of the owner):
   and its line `ok` at 55%, 1.5px. Closed to 72px the icon keeps the fill and
   the line. No new token. The menu bar's menu keeps its plain line. Boards:
   `SidebarUpdateOutlined` in the four themes, with the measured contrast.
+  Only the window "On today's sidebar" and the rows "Today" of the table
+  apply; the windows on the tinted glass show a sidebar that is not built.
 
 Updated 2026-12-23, three things the owner answered with one "可以" in the
 design session:
