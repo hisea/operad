@@ -19,7 +19,7 @@ const codex = (windows: readonly UsageWindow[], extra: Partial<Usage> = {}): Usa
 describe("the tightest window beside the command", () => {
   const stale = { stale: true, error: "codex is not logged in", checkedAt: NOW - 12 * MINUTE };
   const rows: readonly (readonly [string, readonly Usage[], { readonly text: string; readonly state: string } | undefined, string])[] = [
-    ["the least left of all plans and windows", [claude([window(60), window(41, { label: "7d", group: "Opus" })]), codex([window(88)])], { text: "Claude 7d Opus 41% left", state: "plain" }, "Claude 7d Opus 剩余 41%"],
+    ["the least left of all plans and windows", [claude([window(60), window(41, { label: "7d", group: "Opus" })]), codex([window(88)])], { text: "Claude 7d, Opus 41% left", state: "plain" }, "Claude 7d, Opus 剩余 41%"],
     ["the first of equals", [claude([window(41)]), codex([window(41)])], { text: "Claude 5h 41% left", state: "plain" }, "Claude 5h 剩余 41%"],
     ["20% is low", [codex([window(20)])], { text: "Codex 5h 20% left", state: "low" }, "Codex 5h 剩余 20%"],
     ["21% is not", [codex([window(21)])], { text: "Codex 5h 21% left", state: "plain" }, "Codex 5h 剩余 21%"],
@@ -47,6 +47,7 @@ describe("one window's row", () => {
     // The bar of a window the provider calls used up is empty, whatever share it says.
     ["limited", window(30, { limited: true }), { share: 0, shareText: "Limit reached", state: "limit" }, ["5h, Limit reached", "5h，已到上限"]],
     ["no time of reset", window(96), { share: 96, shareText: "96% left", state: "plain" }, ["5h, 96% left", "5h，剩余 96%"]],
+    ["a window with a group", window(60, { label: "7d", group: "Opus" }), { share: 60, shareText: "60% left", state: "plain" }, ["7d, Opus, 60% left", "7d, Opus，剩余 60%"]],
   ];
   for (const [name, given, said, [en, zh]] of rows) {
     test(name, () => {

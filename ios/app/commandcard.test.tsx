@@ -588,6 +588,7 @@ const plans = [
   },
   { id: "codex", title: "Codex", windows: [{ label: "7d", leftPercent: 74 }], stale: true, error: "timed out", checkedAt: NOW - 12 * MINUTE },
   { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
+  { id: "opencode-go", title: "OpenCode Go", windows: [], stale: false },
 ];
 
 test("/usage: each plan with its windows, the state in words and colour, old and unreadable ones, and no line beside the command", async () => {
@@ -599,8 +600,10 @@ test("/usage: each plan with its windows, the state in words and colour, old and
   for (const text of ["Claude", "Max 20x", "5h", "12% left", "resets in 45m", "7d", "Limit reached", "resets in 1d 6h", "Codex", "74% left", "Not current, read 12m ago", "Not current: grok is not logged in"]) expect(app.texts()).toContain(text);
   expect(app.shows("id:card-head")).toBe(false);
   expect(app.accessibility("id:usage-row:claude:1")?.label).toBe("7d, Limit reached, resets in 1d 6h");
+  expect(app.shows("id:usage:opencode-go >> id:agent-mark:opencode-go")).toBe(true);
   const bar = app.layout("id:usage-bar:claude:0");
   expect(bar?.height).toBe(6);
+  expect(app.viewStyle("id:usage-bar:claude:0")?.boxShadow?.[0]).toMatchObject({ x: 0, y: 0, blur: 0, spread: 1, inset: true });
   expect(Math.round(((app.layout("id:usage-fill:claude:0")?.width ?? 0) / (bar?.width ?? 1)) * 100)).toBe(12);
   expect(app.layout("id:usage-fill:claude:1")?.width ?? 0).toBe(0);
   // Low is in the colour of a warning, used up in that of an error, and neither is the plain colour.

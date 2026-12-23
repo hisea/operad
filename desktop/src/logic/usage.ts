@@ -25,7 +25,7 @@ export function shareLeft(window: UsageWindow): string {
 }
 
 export function windowName(window: UsageWindow): string {
-  return window.group === undefined ? window.label : `${window.label} ${window.group}`;
+  return window.group === undefined ? window.label : `${window.label}, ${window.group}`;
 }
 
 /** The line under a row whose numbers are old or could not be read, or undefined when they are current. */
