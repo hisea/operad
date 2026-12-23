@@ -87,7 +87,8 @@ describe("a link in a read document", () => {
         { type: "table", head: [{ content: [link("operad://send?x=1", text("send"))] }], rows: [] },
       ],
     };
-    expect(withPageLinks(document, onlyInbox)).toEqual({
+    // The words are not of the links' type, which the reading keeps: what comes back is compared as data.
+    expect(withPageLinks<unknown>(document, onlyInbox)).toEqual({
       blocks: [
         paragraph(text("a "), link("operad://open/inbox", text("Inbox")), text("the "), { type: "strong", content: [text("Wiki")] }),
         { type: "list", items: [{ children: [paragraph({ type: "strong", content: [text("gone")] })] }] },
