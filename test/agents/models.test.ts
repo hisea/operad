@@ -6,7 +6,7 @@ import { parseGrokModels } from "../../src/agents/grok/models.ts";
 import { AskFailed, type AskEnv } from "../../src/agents/model-ask.ts";
 import type { PiInstall } from "../../src/agents/pi/pi-install.ts";
 import { agentProgramFound, createModelCatalog } from "../../src/agents/models.ts";
-import { parsePiModels } from "../../src/agents/pi/models.ts";
+import { askPiModels, parsePiModels, parsePiRpcModels } from "../../src/agents/pi/models.ts";
 import type { CommandResult, CommandRunner, StartCommandOptions, StartedCommand } from "../../src/agents/usage/model.ts";
 import { manualClock } from "../manual-clock.ts";
 
@@ -44,6 +44,28 @@ const PI_TABLE = [
   "opencode-go   claude-haiku-5-5                    1M       128K     yes       yes   ",
   "",
 ].join("\n");
+
+const PI_RPC = {
+  id: "1",
+  type: "response",
+  command: "get_available_models",
+  success: true,
+  data: {
+    models: [
+      { provider: "google", id: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
+      { provider: "google", id: "gemini-2.5-pro", name: "Gemini 2.5 Pro" },
+      { provider: "lmstudio", id: "qwen/qwen3.6-27b", name: "QWen 3.6 27B" },
+      { provider: "opencode-go", id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+    ],
+  },
+};
+
+const PI_RPC_MODELS = [
+  { value: "google/gemini-2.5-flash", displayName: "Gemini 2.5 Flash" },
+  { value: "google/gemini-2.5-pro", displayName: "Gemini 2.5 Pro" },
+  { value: "lmstudio/qwen/qwen3.6-27b", displayName: "QWen 3.6 27B" },
+  { value: "opencode-go/claude-haiku-5-5", displayName: "Claude Haiku 5.5" },
+];
 
 const AGY_LIST = [
   "gemini-4-neon-high\tGemini Neon (High)",
@@ -129,6 +151,32 @@ describe("what each agent's own program says", () => {
     expect(parsePiModels("google        gemini-2.5-flash                    1.0M     65.5K    yes       yes\n")).toEqual([]);
   });
 
+  test("pi: provider/id with the name from its RPC answer; a missing or empty name is no name and another shape is no model", () => {
+    expect(parsePiRpcModels(PI_RPC.data)).toEqual(PI_RPC_MODELS);
+    expect(
+      parsePiRpcModels({
+        models: [
+          { provider: "google", id: "gemini-x", name: "  Gemini\n X  " },
+          { provider: "google", id: "gemini-y", name: "" },
+          { provider: "google", id: "gemini-z" },
+          { provider: "google", id: "gemini-w", name: 7 },
+          { provider: "", id: "x", name: "X" },
+          { provider: "google" },
+          { id: "x" },
+          "wrong",
+          null,
+        ],
+      }),
+    ).toEqual([
+      { value: "google/gemini-x", displayName: "Gemini X" },
+      { value: "google/gemini-y" },
+      { value: "google/gemini-z" },
+      { value: "google/gemini-w" },
+    ]);
+    expect(parsePiRpcModels({ models: "none" })).toEqual([]);
+    expect(parsePiRpcModels(null)).toEqual([]);
+  });
+
   test("agy: the name before the tab as value and the title after it as display name; a line without a tab is not a model", () => {
     expect(parseAgyModels(`Fetching available models...\nLoading\n${AGY_LIST}`)).toEqual([
       { value: "gemini-4-neon-high", displayName: "Gemini Neon (High)" },
@@ -196,7 +244,7 @@ function envOf(runner: CommandRunner, clock = manualClock()): AskEnv & { clock: 
   return { runner, clock, timeoutMs: 1000, cwd: "/neutral" };
 }
 
-describe("the talks with claude and codex", () => {
+describe("the talks with claude, codex and pi", () => {
   test("claude: the initialize request is written once and the program is stopped when the answer is read", async () => {
     const { runner, started } = fakeRunner({
       answer: (line, print) => {
@@ -269,6 +317,87 @@ describe("the talks with claude and codex", () => {
     expect(await failure).toBe("it took too long");
     expect(silent.started[0]?.stopped).toBe(true);
   });
+
+  test("pi: get_available_models in RPC mode gives the names; no session or extension is loaded, and the table adds a model RPC lacks", async () => {
+    const { runner, started, ran } = fakeRunner({
+      answer: (line, print) => {
+        if (line.type === "get_available_models") print(PI_RPC);
+      },
+      printed: { "/h/bun /h/pi.js --list-models": { ok: true, stdout: `${PI_TABLE}opencode-go   extra-one                         1.0M     1K       yes       no    \n` } },
+    });
+    expect(await askPiModels(envOf(runner), { command: "/h/bun", args: ["/h/pi.js"] })).toEqual([...PI_RPC_MODELS, { value: "opencode-go/extra-one" }]);
+    expect(started).toHaveLength(1);
+    expect(started[0]?.argv).toEqual(["/h/bun", "/h/pi.js", "--mode", "rpc", "--no-session", "--no-extensions"]);
+    expect(started[0]?.written).toEqual([{ id: "1", type: "get_available_models" }]);
+    expect(started[0]?.stopped).toBe(true);
+    expect(ran).toEqual([["/h/bun", "/h/pi.js", "--list-models"]]);
+  });
+
+  test("pi: lines before the RPC answer are passed over", async () => {
+    const { runner } = fakeRunner({
+      answer: (line, print) => {
+        if (line.type !== "get_available_models") return;
+        print("a notice, not JSON");
+        print({ type: "extension_ui_request", id: "x", method: "notify", message: "loaded" });
+        print({ id: "2", type: "response", command: "other", success: true });
+        print(PI_RPC);
+      },
+    });
+    expect(await askPiModels(envOf(runner), { command: "pi", args: [] })).toEqual(PI_RPC_MODELS);
+  });
+
+  test("pi: a refused, failed or silent RPC falls back to the table without names", async () => {
+    const printed = { "pi --list-models": { ok: true, stdout: PI_TABLE } } as const;
+    const refused = fakeRunner({
+      answer: (line, print) => {
+        if (line.type === "get_available_models") {
+          print({ id: line.id, type: "response", command: "get_available_models", success: false, error: "no" });
+        }
+      },
+      printed,
+    });
+    expect(await askPiModels(envOf(refused.runner), { command: "pi", args: [] })).toEqual(parsePiModels(PI_TABLE));
+    expect(refused.started[0]?.stopped).toBe(true);
+    const failed = fakeRunner({ answer: (_line, _print, close) => close(), printed });
+    expect(await askPiModels(envOf(failed.runner), { command: "pi", args: [] })).toEqual(parsePiModels(PI_TABLE));
+    const silent = fakeRunner({ silent: true, printed });
+    const env = envOf(silent.runner);
+    const asked = askPiModels(env, { command: "pi", args: [] });
+    expect(env.clock.pending).toBe(1);
+    env.clock.fireTimeouts();
+    expect(await asked).toEqual(parsePiModels(PI_TABLE));
+    expect(silent.started[0]?.stopped).toBe(true);
+  });
+
+  test("pi: a successful RPC answer that names no model falls back to the table without names", async () => {
+    const printed = { "pi --list-models": { ok: true, stdout: PI_TABLE } } as const;
+    const empty = fakeRunner({
+      answer: (line, print) => {
+        if (line.type === "get_available_models") {
+          print({ id: line.id, type: "response", command: "get_available_models", success: true, data: { models: [] } });
+        }
+      },
+      printed,
+    });
+    expect(await askPiModels(envOf(empty.runner), { command: "pi", args: [] })).toEqual(parsePiModels(PI_TABLE));
+    expect(empty.started[0]?.stopped).toBe(true);
+    const malformed = fakeRunner({
+      answer: (line, print) => {
+        if (line.type === "get_available_models") {
+          print({
+            id: line.id,
+            type: "response",
+            command: "get_available_models",
+            success: true,
+            data: { models: [{ provider: "google" }, { id: "x" }, "wrong", null] },
+          });
+        }
+      },
+      printed,
+    });
+    expect(await askPiModels(envOf(malformed.runner), { command: "pi", args: [] })).toEqual(parsePiModels(PI_TABLE));
+    expect(malformed.started[0]?.stopped).toBe(true);
+  });
 });
 
 /** A catalog over a runner and a clock that tests drive, with the program of each agent a name a test can change. */
@@ -302,6 +431,10 @@ function catalogOf(script: Script, programs: Record<string, string | undefined> 
 
 const PRINTED = { "/h/bun /h/pi.js --list-models": { ok: true, stdout: PI_TABLE } } as const;
 
+const piAnswer = (line: Record<string, unknown>, print: (message: unknown) => void): void => {
+  if (line.type === "get_available_models") print(PI_RPC);
+};
+
 /** Lets the question that is running end. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
@@ -309,22 +442,22 @@ async function settle(): Promise<void> {
 
 describe("the catalog of the agents' models", () => {
   test("until the answer is there the agent is waiting, and nothing waits for it; then its list stands", async () => {
-    let release: (value: CommandResult) => void = () => undefined;
-    const held = new Promise<CommandResult>((resolve) => {
-      release = resolve;
+    let answer: (message: unknown) => void = () => undefined;
+    const f = catalogOf({
+      printed: PRINTED,
+      answer: (line, print) => {
+        if (line.type === "get_available_models") answer = print;
+      },
     });
-    const f = catalogOf({});
-    const slow: CommandRunner = { ...f.runner, run: () => held };
-    const catalog = createModelCatalog({ log: () => undefined, clock: f.clock, now: () => 0, runner: slow, findPi: () => ({ command: "pi", args: [], realPath: "/h/pi" }) as unknown as PiInstall, program: () => "pi:1" });
-    expect(catalog.read("pi")).toEqual({ kind: "waiting" });
-    expect(catalog.read("pi")).toEqual({ kind: "waiting" });
-    release({ ok: true, stdout: PI_TABLE });
+    expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
+    expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
+    answer(PI_RPC);
     await settle();
-    expect(catalog.read("pi")).toEqual({ kind: "listed", models: parsePiModels(PI_TABLE) });
+    expect(f.catalog.read("pi")).toEqual({ kind: "listed", models: PI_RPC_MODELS });
   });
 
   test("one question at a time: reads while it runs ask nothing more, and a list is kept in memory until the time is up", async () => {
-    const f = catalogOf({ printed: PRINTED });
+    const f = catalogOf({ printed: PRINTED, answer: piAnswer });
     f.catalog.read("pi");
     f.catalog.read("pi");
     f.catalog.read("pi");
@@ -338,7 +471,7 @@ describe("the catalog of the agents' models", () => {
   });
 
   test("asked again after the refresh time, the old list standing meanwhile", async () => {
-    const f = catalogOf({ printed: PRINTED });
+    const f = catalogOf({ printed: PRINTED, answer: piAnswer });
     f.catalog.read("pi");
     await settle();
     f.later(10_000);
@@ -348,7 +481,7 @@ describe("the catalog of the agents' models", () => {
   });
 
   test("asked again when the agent's program is another file, and the list of the old one is not the new one's", async () => {
-    const f = catalogOf({ printed: PRINTED });
+    const f = catalogOf({ printed: PRINTED, answer: piAnswer });
     f.catalog.read("pi");
     await settle();
     expect(f.catalog.read("pi").kind).toBe("listed");
@@ -360,7 +493,7 @@ describe("the catalog of the agents' models", () => {
   });
 
   test("a failure is one line in the log and the agent has no list of its own; it is asked again after the refresh time", async () => {
-    const f = catalogOf({ printed: { "/h/bun /h/pi.js --list-models": { ok: false, reason: "pi is not signed in" } } });
+    const f = catalogOf({ answer: (_line, _print, close) => close(), printed: { "/h/bun /h/pi.js --list-models": { ok: false, reason: "pi is not signed in" } } });
     expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
     await settle();
     expect(f.catalog.read("pi")).toEqual({ kind: "none" });
@@ -386,13 +519,13 @@ describe("the catalog of the agents' models", () => {
   });
 
   test("an answer with no model is a failure; a list that was had stays when a later question fails", async () => {
-    const empty = catalogOf({ printed: { "/h/bun /h/pi.js --list-models": { ok: true, stdout: "provider model\n" } } });
+    const empty = catalogOf({ answer: (_line, _print, close) => close(), printed: { "/h/bun /h/pi.js --list-models": { ok: true, stdout: "provider model\n" } } });
     empty.catalog.read("pi");
     await settle();
     expect(empty.catalog.read("pi")).toEqual({ kind: "none" });
     expect(empty.logged).toEqual(["the models of pi could not be read: it named no model"]);
     const printed: Record<string, CommandResult> = { "/h/bun /h/pi.js --list-models": { ok: true, stdout: PI_TABLE } };
-    const f = catalogOf({ printed });
+    const f = catalogOf({ printed, answer: (_line, _print, close) => close() });
     f.catalog.read("pi");
     await settle();
     printed["/h/bun /h/pi.js --list-models"] = { ok: false, reason: "gone" };
@@ -413,7 +546,7 @@ describe("the catalog of the agents' models", () => {
     expect(f.started).toEqual([]);
   });
 
-  test("each agent is asked its own way: claude and codex by talk, pi, agy and grok by command", async () => {
+  test("each agent is asked its own way: claude, codex and pi by talk, agy and grok by command", async () => {
     const f = catalogOf({
       printed: {
         "/h/bun /h/pi.js --list-models": { ok: true, stdout: PI_TABLE },
@@ -421,6 +554,7 @@ describe("the catalog of the agents' models", () => {
         "grok models": { ok: true, stdout: GROK_LIST },
       },
       answer: (line, print) => {
+        if (line.type === "get_available_models") print(PI_RPC);
         if (line.method === "initialize") print({ id: line.id, result: {} });
         if (line.method === "model/list") print({ id: line.id, result: CODEX_LIST });
         if (line.type === "control_request") print({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: CLAUDE_INITIALIZE } });
@@ -445,7 +579,7 @@ describe("the catalog of the agents' models", () => {
         { value: "gpt-6-luna", displayName: "GPT-6-Luna" },
       ],
     });
-    expect(f.catalog.read("pi")).toMatchObject({ kind: "listed" });
+    expect(f.catalog.read("pi")).toEqual({ kind: "listed", models: PI_RPC_MODELS });
     expect(f.catalog.read("agy")).toEqual({
       kind: "listed",
       models: [
@@ -467,7 +601,7 @@ describe("the catalog of the agents' models", () => {
   });
 
   test("the log holds a fixed reason only: nothing a program printed, an account in its error line included", async () => {
-    const f = catalogOf({ printed: { "/h/bun /h/pi.js --list-models": { ok: false, reason: "not signed in as person@example.com" } } });
+    const f = catalogOf({ answer: (_line, _print, close) => close(), printed: { "/h/bun /h/pi.js --list-models": { ok: false, reason: "not signed in as person@example.com" } } });
     f.catalog.read("pi");
     await settle();
     expect(f.logged).toEqual(["the models of pi could not be read: its list could not be read"]);
@@ -494,7 +628,7 @@ describe("the catalog of the agents' models", () => {
   });
 
   test("pi is the one its adapter would start, with its own words; none found is a failure and no list", async () => {
-    const f = catalogOf({ printed: PRINTED });
+    const f = catalogOf({ printed: PRINTED, answer: piAnswer });
     f.catalog.read("pi");
     await settle();
     expect(f.ran).toEqual([["/h/bun", "/h/pi.js", "--list-models"]]);

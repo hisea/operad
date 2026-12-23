@@ -6,9 +6,10 @@
  * it was asked of (a new version). A question that fails leaves one line in the
  * log and no error for anyone; the agent then has no list of its own.
  *
- * Where each list comes from is in the agent's folder (`models.ts`): claude and
- * codex are asked through their protocols, pi, agy and grok through a command
- * that prints their models. radian has no way, so it has no list.
+ * Where each list comes from is in the agent's folder (`models.ts`): claude,
+ * codex and pi are asked through their protocols, agy and grok through a command
+ * that prints their models; pi asks that command too for what its answer lacks.
+ * radian has no way, so it has no list.
  */
 
 import { statSync } from "node:fs";

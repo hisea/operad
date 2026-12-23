@@ -8,6 +8,7 @@ import {
   SHELL_PATH_END,
   existingServiceFolders,
   loginShellPath,
+  loginShellStart,
   servicePath,
   servicePathForInstall,
   usualServiceFolders,
@@ -60,7 +61,16 @@ describe("the PATH written into a service", () => {
       ["/opt/homebrew/bin", "/home/me/.local/bin"],
       "darwin",
       false,
-      "/usr/bin:/bin:/opt/homebrew/bin:/home/me/.local/bin",
+      "/opt/homebrew/bin:/home/me/.local/bin:/usr/bin:/bin",
+    ],
+    [
+      "an app whose shell gave nothing puts the usual folders before its short PATH",
+      "/usr/bin:/bin:/usr/sbin:/sbin",
+      "",
+      ["/opt/homebrew/bin", "/home/me/.local/bin"],
+      "darwin",
+      false,
+      "/opt/homebrew/bin:/home/me/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
     ],
     [
       "no absolute caller folder lets the shell's PATH stand first",
@@ -122,6 +132,30 @@ describe("the question to the login shell", () => {
     );
     expect(found).toBe("/opt/homebrew/bin:/usr/bin");
     expect(readFileSync(argsFile, "utf8").trim()).toBe("-ilc");
+  });
+
+  test.each(["zsh", "bash", "fish", "csh", "tcsh"])("a %s shell is started in a way it accepts", async (name) => {
+    const root = await tempRoot(`operad-shell-${name}-`);
+    const argsFile = join(root, "args");
+    const shellPath = join(root, name);
+    const rejectsLoginOption = name === "csh" || name === "tcsh" ? `case "$1" in *l*) exit 1;; esac\n` : "";
+    writeFileSync(
+      shellPath,
+      `#!/bin/sh\n${rejectsLoginOption}printf '%s\\n' "$1" > '${argsFile}'\n${marks(`/from/${name}/bin`)}\n`,
+    );
+    chmodSync(shellPath, 0o755);
+    const start = loginShellStart(shellPath);
+    if (name === "csh" || name === "tcsh") {
+      expect([start.argv0, start.args[0]]).toEqual([`-${name}`, "-ic"]);
+    } else {
+      expect(start.args[0]).toBe("-ilc");
+    }
+    const found = await loginShellPath(
+      { SHELL: shellPath, PATH: "/usr/bin", HOME: root },
+      { cwd: root },
+    );
+    expect(found).toBe(`/from/${name}/bin`);
+    expect(readFileSync(argsFile, "utf8").trim()).toBe(name === "csh" || name === "tcsh" ? "-ic" : "-ilc");
   });
 
   test("a greeting or another variable printed at the start does no harm", async () => {
@@ -220,7 +254,7 @@ wait`);
       { SHELL: join(root, "missing-shell"), PATH: "/usr/bin:/usr/bin", HOME: home },
       { platform: "darwin", home, exists, fromTerminal: false },
     );
-    expect(found).toBe(`/usr/bin:/opt/homebrew/bin:${bun}`);
+    expect(found).toBe(`/opt/homebrew/bin:${bun}:/usr/bin`);
   });
 
   test("serve install writes the shell PATH for an app and keeps a terminal's caller PATH first", async () => {

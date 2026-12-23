@@ -15,7 +15,7 @@ export interface PhoneOptions extends Omit<Given, "platform" | "localeSettings">
   readonly languages?: string[] | undefined;
 }
 
-export function openPhone(page: "./App.tsx" | "./tab-check.tsx", w: StandIn, options: PhoneOptions = {}): Promise<App> {
+export function openPhone(page: "./App.tsx" | "./tab-check.tsx" | "./wiki-note-check.tsx", w: StandIn, options: PhoneOptions = {}): Promise<App> {
   const { keychain = new Map([[SERVER, TOKEN]]), languages, modules, storage, network, ...rest } = options;
   return open(page, {
     platform: "ios",

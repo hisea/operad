@@ -22,7 +22,7 @@ afterAll(cleanupTempRoots);
 afterEach(stopAgentWorld);
 
 /** A claude in a system folder is found by any daemon, whatever its PATH: a test cannot hide it, and must not run it. */
-const SYSTEM_CLAUDE = usualServiceFolders(homedir(), process.platform).some((folder) => !folder.startsWith(homedir()) && existsSync(join(folder, "claude")));
+const SYSTEM_CLAUDE = [...usualServiceFolders(homedir(), process.platform), "/usr/bin", "/bin"].some((folder) => !folder.startsWith(homedir()) && existsSync(join(folder, "claude")));
 
 /** What differs between the agents' columns: the sign-in file of the node, and where a session is named. */
 const LOGIN = { pi: [".pi", "agent", "auth.json"], claude: [".claude", ".credentials.json"] } as const;
@@ -30,7 +30,7 @@ const LOGIN = { pi: [".pi", "agent", "auth.json"], claude: [".claude", ".credent
 describe.each(AGENTS)("a review on a worker node, with %s", (agent) => {
   const world = (settings: Readonly<Record<string, unknown>> = {}): Promise<World> => worldOf(settings, agent);
 
-  test("runs there with pi on the task's commit, and its findings come back; its folder goes when the task ends", async () => {
+  test(`runs there with ${agent} on the task's commit, and its findings come back; its folder goes when the task ends`, async () => {
     const where = await world();
     const served = await startServer(SERVER, where, 0, "linux");
     const dir = await joinedFolder(served);

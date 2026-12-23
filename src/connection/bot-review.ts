@@ -46,7 +46,10 @@ export interface ReviewOutcome {
   readonly failed?: string | undefined;
 }
 
-export type BotReviewsOptions = BotApartOptions;
+export interface BotReviewsOptions extends BotApartOptions {
+  /** The run of Dreaming of the bot that goes on now, for an automatic review to wait for its end. */
+  readonly dreaming?: ((bot: string) => Promise<void> | undefined) | undefined;
+}
 
 export interface BotReviews {
   /** Starts a review of the bot; undefined, starting nothing, while one of it runs. */
@@ -142,13 +145,31 @@ export function openBotReviews(options: BotReviewsOptions): BotReviews {
     if (waiting.has(id)) return undefined;
     const turn = Symbol(id);
     waiting.set(id, turn);
-    return unasked(async () => {
-      // It is left for a later look when the bot writes a reply by the time of its turn.
-      const nothing = { proposed: 0, expired: 0, read: 0 };
-      if (waiting.get(id) !== turn) return nothing;
-      waiting.delete(id);
-      return stopped || replyingNow(chats, id) ? nothing : await begin(bot, how);
-    });
+    const nothing: ReviewOutcome = { proposed: 0, expired: 0, read: 0 };
+    const takeTurn = async (): Promise<ReviewOutcome> => {
+      for (;;) {
+        const step = await unasked(async (): Promise<
+          | { readonly kind: "done"; readonly outcome: ReviewOutcome }
+          | { readonly kind: "dreaming"; readonly run: Promise<void> }
+          | { readonly kind: "review"; readonly outcome: ReviewOutcome }
+        > => {
+          // It is left for a later look when the bot writes a reply by the time of its turn.
+          if (waiting.get(id) !== turn) return { kind: "done", outcome: nothing };
+          if (stopped || replyingNow(chats, id)) {
+            waiting.delete(id);
+            return { kind: "done", outcome: nothing };
+          }
+          const dreaming = options.dreaming?.(id);
+          if (dreaming !== undefined) return { kind: "dreaming", run: dreaming };
+          waiting.delete(id);
+          return { kind: "review", outcome: await begin(bot, how) };
+        });
+        if (step.kind === "review" || step.kind === "done") return step.outcome;
+        // The line is free while this bot's Dreaming ends; the bot's review keeps its mark for its next turn.
+        await step.run;
+      }
+    };
+    return takeTurn();
   };
 
   /** Whether an automatic review of the bot is due now. */
