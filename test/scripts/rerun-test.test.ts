@@ -70,12 +70,19 @@ describe("scripts/rerun-test.ts", () => {
       const file = join(root, "desktop", "test", "logic", "fake.test.ts");
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, FAKE);
-      const code = await rerunTest(pattern, {
+      // Through the script as a child, so a failed test's line stays out of this run's log.
+      const child = Bun.spawn([process.execPath, SCRIPT, pattern], {
         cwd: root,
         env: { ...process.env },
-        writeError: () => undefined,
-        log: () => undefined,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
       });
+      const [, , code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
       expect({ pattern, code }).toEqual({ pattern, code: expected });
     }
   });
