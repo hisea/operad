@@ -239,3 +239,18 @@ counts as following the system.
 `SettingsVersion`: under Unpair, centred, one button of two weak lines, 12 on 16 and at least 44 high: "operad 0.7.2790"
 and "This computer 0.7.2792". A press copies both lines as one text. No new word. The desktop's boards are
 `desktop/design/boards/SettingsVersion*`.
+
+## A project has no chat of its own (2026-12-23)
+
+The owner's decision; boards and words approved the same day. The board `Project`, which draws a project's chat beside
+its tasks, is out of date. The words and their Chinese are in `desktop/design/README.md`.
+
+`PhoneProject` and `PhoneProjectDark`, five phones each: a project opens on its tasks, as Tasks draws them, with the
+pills Active, Done and Closed. A bot button at the top right asks a bot about the project; with several bots a sheet
+"Ask a bot" lists them. The bot's Main chat then opens with "About", the project's name, a colon and a space in the
+message field, and nothing is sent. A project with no task says "No task yet" with one line and the button "Ask" and the
+bot's name, or "New bot" when there is no bot.
+
+`PhoneFirstChat` and `PhoneFirstChatDark`: before its first message a bot's chat shows the bot's name with "is ready",
+one line and the three rows of the desktop's `FirstBotChat`; a press puts the start of a message in the field. The
+phone has no step that makes the first bot: that is on the computer's first run.

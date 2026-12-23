@@ -359,11 +359,12 @@ test("/usage: each plan with its windows, what is left as a bar and in words, an
   await command(app, "/usage");
   await app.waitFor("id:usage:codex");
   expect(app.accessibility("id:command-card")?.label).toBe("/usage");
-  for (const text of ["Claude", "Max 20x", "Codex", "Pro", "5h", "7d", "7d Opus", "62% left", "71% left", "41% left", "resets in 2h 5m", "resets in 3d 4h", "Codex 5h 41% left"]) expect(app.texts()).toContain(text);
+  for (const text of ["Claude", "Max 20x", "Codex", "Pro", "5h", "7d", "7d, Opus", "62% left", "71% left", "41% left", "resets in 2h 5m", "resets in 3d 4h", "Codex 5h 41% left"]) expect(app.texts()).toContain(text);
   expect(app.accessibility("id:usage-row:claude:0")?.label).toBe("5h, 62% left, resets in 2h 5m");
   const bar = app.layout("id:usage-bar:claude:0");
   const fill = app.layout("id:usage-fill:claude:0");
   expect(bar?.height).toBe(6);
+  expect(app.viewStyle("id:usage-bar:claude:0")?.boxShadow?.[0]).toMatchObject({ x: 0, y: 0, blur: 0, spread: 1, inset: true });
   expect(Math.round(((fill?.width ?? 0) / (bar?.width ?? 1)) * 100)).toBe(62);
   expect(app.layout("id:usage-row:claude:0")?.height).toBe(28);
   expect(app.value("id:draft")).toBe("");
@@ -392,6 +393,7 @@ test("/usage: old numbers say when they were read and do not count beside the co
   expect(app.shows("id:card-head")).toBe(false);
   expect(app.shows("id:usage-row:claude:0")).toBe(true);
   expect(app.shows("id:usage-row:grok:0")).toBe(false);
+  expect(app.shows("id:usage:opencode-go >> id:agent-mark:opencode-go")).toBe(true);
   expect(app.spanStyle("text:Not current, read 12m ago")?.color).toBe(WARN.light);
 });
 
@@ -419,6 +421,13 @@ test("/usage opened again shows what was read at once, then the fresh read; a ch
   await app.press("id:ctl:emit-queues");
   await app.wait(60_000);
   expect(reads()).toBe(before);
+});
+
+test("/usage: the bar track may shrink below its old minimum in the narrowest chat", async () => {
+  const app = await page({ width: 360 });
+  await command(app, "/usage");
+  await app.waitFor("id:usage-row:claude:2");
+  expect(app.layout("id:usage-bar:claude:0")?.width ?? 0).toBeLessThan(40);
 });
 
 test("/usage in Chinese", async () => {
