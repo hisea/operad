@@ -24,7 +24,9 @@
  * only): it stores no PATH, carries the server with a pinned Bun in its
  * Resources (`desktop-release.ts`), and nothing of this machine. `--bun` gives
  * that Bun from a file instead of its download, `--tailscale` the built
- * library instead of the repository's.
+ * library instead of the repository's. A release looks for a newer one at the
+ * GitHub releases of operad, not at a server: its updater names that address,
+ * takes none from the app's code, and takes no code packages.
  *
  * `set-key` writes the updater's public key into `desktop/app/nsh.json`: the
  * key that signs the update manifest and certifies the code packages.
@@ -37,6 +39,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { addServer, buildEnvironment, releaseProblems, signServer, sizeReport, stageServer } from "./desktop-release.ts";
+import { RELEASE_FEED_URL } from "./release-cask.ts";
 
 export const REPO_ROOT = resolve(import.meta.dir, "..");
 /** The app's folder in the repository. */
@@ -152,6 +155,20 @@ export function withUpdaterKey(config: NshConfig, publicKey: string): NshConfig 
   };
 }
 
+/**
+ * A release's `nsh.json`: its updater looks at the GitHub releases and takes
+ * only a manifest signed with the app's key. With `url` and no `source`, nsh
+ * lets the app's code name no other address; without `packages`, it runs none.
+ */
+export function withReleaseFeed(config: NshConfig): NshConfig {
+  return { ...config, updater: { url: RELEASE_FEED_URL, publicKey: objectOf(config["updater"])["publicKey"] } };
+}
+
+/** The source of `app/releasebuild.ts` in the packaged copy. */
+export function releaseBuildModule(release: boolean): string {
+  return `// Written by scripts/desktop-package.ts when the app was packaged.\nexport const RELEASE_BUILD: boolean = ${release};\n`;
+}
+
 /** The full commit of `rev`, and its build number: how many commits lead to it. */
 export function commitOf(repo: string, rev: string): { readonly sha: string; readonly build: number } {
   const sha = mustRun(["git", "-C", repo, "rev-parse", "--verify", `${rev}^{commit}`]).trim();
@@ -249,9 +266,13 @@ export function signWithRuntime(app: string, identity: string): void {
 }
 
 /** Writes the update archive of a signed app: a `.tar.gz` holding the app's folder and nothing else. */
-export function writeArchive(app: string, archive: string): void {
+export function writeArchive(
+  app: string,
+  archive: string,
+  run: (cmd: readonly string[], options: { readonly env: Record<string, string> }) => unknown = mustRun,
+): void {
   rmSync(archive, { force: true });
-  mustRun(["tar", "--no-mac-metadata", "-czf", archive, "-C", dirname(app), basename(app)], { env: { COPYFILE_DISABLE: "1" } });
+  run(["tar", "--no-mac-metadata", "-czf", archive, "-C", dirname(app), basename(app)], { env: { COPYFILE_DISABLE: "1" } });
 }
 
 /** Unpacks an update archive and checks the app inside it as `signatureProblems` does. */
@@ -301,10 +322,12 @@ export function stageApp(options: Omit<PackageOptions, "sign">): Omit<Packaged, 
   const buildFolder = join(options.out, "build");
   stageCommit(options.repo, sha, buildFolder);
   const staged = join(buildFolder, APP_FOLDER);
-  const config = stagedConfig(original, { version, build });
+  const stamped = stagedConfig(original, { version, build });
+  const config = options.release === undefined ? stamped : withReleaseFeed(stamped);
   writeFileSync(join(staged, "nsh.json"), `${JSON.stringify(config, null, 2)}\n`);
   const path = options.release === undefined ? (options.launchPath ?? launchPath(foundPrograms())) : undefined;
   writeFileSync(join(staged, "launchpath.ts"), launchPathModule(path));
+  writeFileSync(join(staged, "releasebuild.ts"), releaseBuildModule(options.release !== undefined));
   const missing = stagedProblems(staged);
   if (missing.length > 0) throw new Error(`the staged app misses files:\n- ${missing.join("\n- ")}`);
   return { sha, build, version, staged, config };

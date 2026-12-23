@@ -7,6 +7,7 @@
 
 pub mod alternate;
 pub mod bundle;
+pub mod cookies;
 pub mod icon;
 
 use nsh_core::prelude::*;
@@ -33,6 +34,13 @@ impl AppBundle {
             .and_then(|program| bundle::resources_of(&program))
             .and_then(|folder| folder.to_str().map(String::from))
             .unwrap_or_default()
+    }
+
+    /// macOS: from now on the app keeps no cookie a server sets on the
+    /// system's shared HTTP session, which nsh's updater asks with, so none is
+    /// sent back. Rejects with a fixed text elsewhere.
+    pub async fn refuse_cookies() -> Result<(), String> {
+        cookies::refuse().map_err(String::from)
     }
 }
 

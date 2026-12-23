@@ -4,13 +4,27 @@ Answers: how the desktop app, the server, worker nodes and the iPhone app get a 
 
 ## The desktop app
 
-An app packaged from source takes updates from the person's own server. A release of the app whose server publishes none is offered nothing: it is updated by putting a newer app in its place. It looks when it starts, when it connects and every hour, and downloads what is new by itself.
+The downloaded app (the disk image, or `brew install`) takes new versions from the releases of operad on GitHub. An app packaged from source takes them from the person's own server. Both download what is new by themselves.
 
 With an update downloaded, a row **Restart to update** stands at the bottom of the sidebar, above **Settings**; in the narrow sidebar it is an arrow pointing down. The menu bar's menu (a secondary click on the icon) has it too. A press restarts the app at once into the update.
 
 The app never restarts or quits by itself. Without a press, the update is there the next time the app is quit and opened again. A newer one that comes meanwhile takes its place.
 
-An app that is far behind can need two restarts: **Restart to update** appears once more after the first.
+The new app brings its server: when it opens it puts the server in place and restarts the service. Tasks that were running are taken up again, as after any restart.
+
+`brew upgrade` leaves the app alone, since it updates itself, so brew may name an older version than the one that runs. `brew uninstall` removes it all the same.
+
+### What the downloaded app asks GitHub
+
+It asks GitHub for a public file, `https://github.com/hisea/operad/releases/latest/download/latest.json`, and its signature beside it: when the app starts and then every hour. When that names a newer version, it downloads the app's archive from the same release. It takes only a file signed with the key the app was built with.
+
+No account, token or identifier is sent, nothing about you, your computer's files, projects or chats, and no cookie: the app keeps none that GitHub sets. GitHub, and the servers it sends the download from, see what any web request shows: your computer's internet address, and the lines macOS adds to it, which name the app and its version, the version of macOS's network software and the languages set on the computer.
+
+With no network, when GitHub cannot be reached or limits how often it answers, or when there is no release yet, nothing is shown. The app writes one line to its log and looks again an hour later. An app that asks GitHub asks no server for updates, and you cannot choose another source.
+
+## An app packaged from source
+
+It looks when it starts, when it connects and every hour. An app that is far behind can need two restarts: **Restart to update** appears once more after the first.
 
 The server builds an update from the operad repository on its computer each time a task that changed the app is merged there. That needs:
 
