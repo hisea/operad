@@ -14,7 +14,7 @@
 
 import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { findProgram, type Clock } from "../platform/index.ts";
+import { type Clock } from "../platform/index.ts";
 import { askAgyModels } from "./agy/models.ts";
 import { askClaudeModels } from "./claude/models.ts";
 import { askCodexModels } from "./codex/models.ts";
@@ -22,6 +22,7 @@ import { askGrokModels } from "./grok/models.ts";
 import { AskFailed, type AskModels, type ModelOption } from "./model-ask.ts";
 import { askPiModels, piInstallOf } from "./pi/models.ts";
 import type { PiInstall } from "./pi/pi-install.ts";
+import { findAgentProgram } from "./programs.ts";
 import { platformCommandRunner } from "./usage/runner.ts";
 import type { CommandRunner } from "./usage/model.ts";
 
@@ -132,7 +133,7 @@ function programIn(findPi: () => PiInstall | undefined): (agent: string) => stri
       const install = findPi();
       return install === undefined ? undefined : fileOf(install.entry);
     }
-    const found = findProgram(agent);
+    const found = findAgentProgram(agent);
     return found === undefined ? undefined : fileOf(found.path);
   };
 }

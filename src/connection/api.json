@@ -763,9 +763,19 @@
     "/v1/settings/agents": {
       "get": {
         "operationId": "readAgentSettings",
-        "summary": "The agents' settings: their time limits and model.",
+        "summary": "The agents' settings: their time limits and model, whether each is installed and logged in, how to install and log in, and whether git is there.",
         "responses": {
           "200": { "description": "The agents.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AgentSettingsList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/settings/agents/watch": {
+      "get": {
+        "operationId": "watchAgentStatus",
+        "summary": "The stream the settings agents page holds while it is visible, as server-sent events. While it is open the agents' statuses are asked again; an event says an agent's state changed. Closing it stops the checks.",
+        "responses": {
+          "200": { "description": "The stream.", "content": { "text/event-stream": { "schema": { "$ref": "#/components/schemas/ChangeEvent" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -2197,8 +2207,15 @@
         "required": ["type"],
         "additionalProperties": false
       },
+      "AgentsChange": {
+        "type": "object",
+        "description": "An agent's state or whether git is there changed: read the agents' settings again.",
+        "properties": { "type": { "type": "string", "enum": ["agents"] } },
+        "required": ["type"],
+        "additionalProperties": false
+      },
       "ChangeEvent": {
-        "description": "One event of the change stream, by type: task, question, bot, login, projects, topics and queues. It names what changed and carries no content.",
+        "description": "One event of the change stream, by type: task, question, bot, login, projects, topics, queues and agents. It names what changed and carries no content.",
         "oneOf": [
           { "$ref": "#/components/schemas/TaskChange" },
           { "$ref": "#/components/schemas/QuestionChange" },
@@ -2206,9 +2223,15 @@
           { "$ref": "#/components/schemas/LoginChange" },
           { "$ref": "#/components/schemas/ProjectsChange" },
           { "$ref": "#/components/schemas/TopicsChange" },
-          { "$ref": "#/components/schemas/QueuesChange" }
+          { "$ref": "#/components/schemas/QueuesChange" },
+          { "$ref": "#/components/schemas/AgentsChange" }
         ],
         "discriminator": { "propertyName": "type" }
+      },
+      "AgentState": {
+        "type": "string",
+        "description": "An agent's state: logged in, needs login, not installed, checking, or unknown when its own program cannot say.",
+        "enum": ["logged-in", "needs-login", "not-installed", "checking", "unknown"]
       },
       "AgentSetting": {
         "type": "object",
@@ -2219,14 +2242,33 @@
           "stallSecs": { "type": "integer" },
           "model": { "type": "string" },
           "modelDisplayName": { "type": "string", "description": "The name to show of the model, when its agent gives one; absent otherwise and from older servers." },
-          "usage": { "type": "array", "items": { "type": "string" }, "description": "The ids of the usage rows of this agent's subscriptions." }
+          "usage": { "type": "array", "items": { "type": "string" }, "description": "The ids of the usage rows of this agent's subscriptions." },
+          "state": { "$ref": "#/components/schemas/AgentState", "description": "Whether the agent is logged in, needs login, is not installed, is being checked, or cannot be told. Absent from older servers." },
+          "installed": { "type": "boolean", "description": "Whether its program is there. Absent from older servers." },
+          "loginCommand": { "type": "string", "description": "The command that logs in. Absent from older servers." },
+          "loginCheck": { "type": "string", "description": "The command its own program is asked with; absent when it cannot say. Absent from older servers." },
+          "installCommand": { "type": "string", "description": "The command that installs it on macOS; absent when its maker gives no single command or from older servers." },
+          "installUrl": { "type": "string", "description": "The page of its maker's installation instructions. Absent from older servers." }
         },
         "required": ["name", "sessions", "wallTimeSecs", "stallSecs", "usage"],
         "additionalProperties": false
       },
+      "GitStatus": {
+        "type": "object",
+        "description": "Whether a git that runs is there, and on a Mac the command that installs it.",
+        "properties": {
+          "installed": { "type": "boolean" },
+          "installCommand": { "type": "string", "description": "On a Mac, xcode-select --install." }
+        },
+        "required": ["installed"],
+        "additionalProperties": false
+      },
       "AgentSettingsList": {
         "type": "object",
-        "properties": { "agents": { "type": "array", "items": { "$ref": "#/components/schemas/AgentSetting" } } },
+        "properties": {
+          "agents": { "type": "array", "items": { "$ref": "#/components/schemas/AgentSetting" } },
+          "git": { "$ref": "#/components/schemas/GitStatus", "description": "Whether a git that runs is there. Absent from older servers." }
+        },
         "required": ["agents"],
         "additionalProperties": false
       },

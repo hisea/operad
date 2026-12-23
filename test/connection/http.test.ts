@@ -224,9 +224,31 @@ describe("the agents' settings", () => {
     const f = await httpFixture();
     expect(await f.api.readAgentSettings()).toEqual({
       agents: [
-        { name: "fake", sessions: 1, wallTimeSecs: 600, stallSecs: 60, model: "small", usage: ["fake"] },
-        { name: "pi", sessions: 1, wallTimeSecs: 3600, stallSecs: 600, usage: ["opencode-go"] },
+        {
+          name: "fake",
+          sessions: 1,
+          wallTimeSecs: 600,
+          stallSecs: 60,
+          model: "small",
+          usage: ["fake"],
+          state: "unknown",
+          installed: true,
+        },
+        {
+          name: "pi",
+          sessions: 1,
+          wallTimeSecs: 3600,
+          stallSecs: 600,
+          usage: ["opencode-go"],
+          state: "unknown",
+          installed: true,
+          loginCommand: "pi auth login opencode-go",
+          loginCheck: "pi auth check --provider opencode-go",
+          installCommand: "curl -fsSL https://pi.dev/install.sh | sh",
+          installUrl: "https://pi.dev/",
+        },
       ],
+      git: { installed: false },
     });
     expect((await f.api.readAgentUsage()).usage).toEqual(USAGE.map((row) => ({ ...row })));
     await f.stop();

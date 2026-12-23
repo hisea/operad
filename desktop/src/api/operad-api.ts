@@ -1435,11 +1435,22 @@ export interface QueuesChange {
   readonly type: "queues";
 }
 
+/** An agent's state or whether git is there changed: read the agents' settings again. */
+export interface AgentsChange {
+  readonly type: "agents";
+}
+
 /**
- * One event of the change stream, by type: task, question, bot, login, projects, topics and
- * queues. It names what changed and carries no content.
+ * One event of the change stream, by type: task, question, bot, login, projects, topics,
+ * queues and agents. It names what changed and carries no content.
  */
-export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange | TopicsChange | QueuesChange;
+export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange | TopicsChange | QueuesChange | AgentsChange;
+
+/**
+ * An agent's state: logged in, needs login, not installed, checking, or unknown when its own
+ * program cannot say.
+ */
+export type AgentState = "logged-in" | "needs-login" | "not-installed" | "checking" | "unknown";
 
 export interface AgentSetting {
   readonly name: string;
@@ -1458,10 +1469,40 @@ export interface AgentSetting {
   readonly modelDisplayName?: string;
   /** The ids of the usage rows of this agent's subscriptions. */
   readonly usage: readonly string[];
+  /**
+   * Whether the agent is logged in, needs login, is not installed, is being checked, or cannot
+   * be told. Absent from older servers.
+   */
+  readonly state?: AgentState;
+  /** Whether its program is there. Absent from older servers. */
+  readonly installed?: boolean;
+  /** The command that logs in. Absent from older servers. */
+  readonly loginCommand?: string;
+  /**
+   * The command its own program is asked with; absent when it cannot say. Absent from older
+   * servers.
+   */
+  readonly loginCheck?: string;
+  /**
+   * The command that installs it on macOS; absent when its maker gives no single command or
+   * from older servers.
+   */
+  readonly installCommand?: string;
+  /** The page of its maker's installation instructions. Absent from older servers. */
+  readonly installUrl?: string;
+}
+
+/** Whether a git that runs is there, and on a Mac the command that installs it. */
+export interface GitStatus {
+  readonly installed: boolean;
+  /** On a Mac, xcode-select --install. */
+  readonly installCommand?: string;
 }
 
 export interface AgentSettingsList {
   readonly agents: readonly AgentSetting[];
+  /** Whether a git that runs is there. Absent from older servers. */
+  readonly git?: GitStatus;
 }
 
 /** The tailnet node's state: stopped, needs login or running. */
@@ -2065,7 +2106,10 @@ export interface OperadClient {
    * stopped.
    */
   pauseTask(task: string, signal?: AbortSignal): Promise<Scheduled>;
-  /** The agents' settings: their time limits and model. */
+  /**
+   * The agents' settings: their time limits and model, whether each is installed and logged
+   * in, how to install and log in, and whether git is there.
+   */
   readAgentSettings(signal?: AbortSignal): Promise<AgentSettingsList>;
   /**
    * How much of each subscription the agents use is left, one row per subscription. A row
@@ -2284,6 +2328,12 @@ export interface OperadClient {
    */
   uploadFile(chat: string, bytes: Blob, query?: { readonly name?: string }, signal?: AbortSignal): Promise<Upload>;
   /**
+   * The stream the settings agents page holds while it is visible, as server-sent events.
+   * While it is open the agents' statuses are asked again; an event says an agent's state
+   * changed. Closing it stops the checks.
+   */
+  watchAgentStatus(signal?: AbortSignal): Promise<Response>;
+  /**
    * Withdraw a message that waits for the reply to end, and delete its files as an upload no
    * message takes is deleted. The refusals are those of changeWaiting.
    */
@@ -2486,6 +2536,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/input`, body, {}, signal)),
     uploadFile: (chat, bytes, query, signal) =>
       json<Upload>(send("POST", `/v1/chats/${segment(chat)}/uploads` + search(query), undefined, {}, signal, bytes)),
+    watchAgentStatus: (signal) =>
+      send("GET", "/v1/settings/agents/watch", undefined, { accept: "text/event-stream",  }, signal),
     withdrawWaiting: (chat, message, signal) =>
       json<Message>(send("DELETE", `/v1/chats/${segment(chat)}/waiting/${segment(message)}`, undefined, {}, signal)),
     writeTailnetSettings: (body, signal) =>

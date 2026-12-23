@@ -8,7 +8,7 @@ import {
   staleFiles,
 } from "../../scripts/generate-api.ts";
 import { API, matchRoute, readDescription, routesOf, schemaProblem, type ApiDescription } from "../../src/connection/api.ts";
-import { CHANGE_STREAM_OPERATION, STREAM_OPERATION, TERMINAL_STREAM_OPERATION } from "../../src/connection/http.ts";
+import { AGENT_WATCH_STREAM_OPERATION, CHANGE_STREAM_OPERATION, STREAM_OPERATION, TERMINAL_STREAM_OPERATION } from "../../src/connection/http.ts";
 import { HANDLERS } from "../../src/connection/resources.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -44,7 +44,7 @@ describe("the description", () => {
 
   test("every operation it describes is served, and the server serves nothing else", () => {
     const described = routesOf(API).map((route) => route.operation.operationId).sort();
-    expect([...Object.keys(HANDLERS), STREAM_OPERATION, CHANGE_STREAM_OPERATION, TERMINAL_STREAM_OPERATION].sort()).toEqual(described);
+    expect([...Object.keys(HANDLERS), STREAM_OPERATION, CHANGE_STREAM_OPERATION, AGENT_WATCH_STREAM_OPERATION, TERMINAL_STREAM_OPERATION].sort()).toEqual(described);
   });
 
   test("the file on disk is the description the server reads", () => {
