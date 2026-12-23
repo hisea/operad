@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { GrokAdapter } from "../../../src/agents/grok/index.ts";
 import type { AgentEvent } from "../../../src/agents/index.ts";
 import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
+import { ASK_FOR_THE_WORD, SKILL_WORD, wordSkillIn } from "../skill-folder.ts";
 
 afterAll(async () => {
   await cleanupTempRoots();
@@ -57,6 +58,25 @@ describe("the real grok", () => {
       expect(write).toBeDefined();
       expect(asked).toBe(0);
       expect(committed.end.reason).toBe("done");
+    },
+    300_000,
+  );
+
+  test.skipIf(!ready)(
+    "a skill asked for by its description is read from its file",
+    async () => {
+      const root = await realpath(await tempRoot());
+      const skill = wordSkillIn(await realpath(await tempRoot()));
+      const session = await new GrokAdapter().start({
+        cwd: root,
+        prompt: ASK_FOR_THE_WORD,
+        access: { level: "full", denyPaths: [skill], readPaths: [skill] },
+        skills: [skill],
+      });
+      const { events, end } = await runSession(session);
+      expect(end.reason).toBe("done");
+      expect(events.some((event) => event.type === "question")).toBe(false);
+      expect(events.map((event) => (event.type === "text" ? event.text : "")).join("")).toContain(SKILL_WORD);
     },
     300_000,
   );

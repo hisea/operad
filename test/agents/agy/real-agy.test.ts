@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { AGY_TOOL_TABLE, AgyAdapter } from "../../../src/agents/agy/index.ts";
 import type { AgentEvent } from "../../../src/agents/index.ts";
 import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
+import { ASK_FOR_THE_WORD, SKILL_WORD, wordSkillIn } from "../skill-folder.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -110,6 +111,25 @@ describe("the real agy", () => {
         .map((event) => event.text)
         .join("");
       expect(text.trim().length).toBeGreaterThan(0);
+    },
+    600_000,
+  );
+
+  test.skipIf(!ready)(
+    "a skill asked for by its description is read from its file in a read-only run (runs only with OPERAD_TEST_AGY=1)",
+    async () => {
+      const root = await realpath(await tempRoot());
+      const skill = wordSkillIn(await realpath(await tempRoot()));
+      const session = await new AgyAdapter().start({
+        cwd: root,
+        prompt: ASK_FOR_THE_WORD,
+        access: { readOnly: true, denyPaths: [skill], readPaths: [skill] },
+        skills: [skill],
+      });
+      const { events, end } = await runSession(session);
+      expect(end.reason).toBe("done");
+      expect(events.some((event) => event.type === "question")).toBe(false);
+      expect(events.map((event) => (event.type === "text" ? event.text : "")).join("")).toContain(SKILL_WORD);
     },
     600_000,
   );

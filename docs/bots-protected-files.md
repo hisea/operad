@@ -17,7 +17,8 @@ this, and only the first two can stop a write:
    round watches), in `denyPaths` (a write there is refused) and in
    `readPaths` (the agent still reads them), in the chat and in the bot's tasks.
    The list is read when the chat is opened or brought in line with the bot's
-   settings, at each message, and when a task's chat is opened.
+   settings, at each message, and when a task's chat is opened. A skill folder
+   that is a symbolic link is held under the link and where it leads.
 2. **The proposal's own paths.** A bot proposes changes to its own memory and
    skills only. A path a bot gives a proposal stays inside the bot's own
    folder, symbolic links included: a link that leads out, a file that is a

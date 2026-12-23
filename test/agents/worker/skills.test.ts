@@ -3,9 +3,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   MAX_PROMPT_DESCRIPTION_CHARS,
+  SKILL_LIST_HEAD,
   promptDescription,
   readGivenSkills,
+  sessionPrompt,
   skillDescription,
+  skillList,
   skillName,
 } from "../../../src/agents/worker/skills.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
@@ -111,5 +114,49 @@ describe("promptDescription", () => {
     const long = "x".repeat(MAX_PROMPT_DESCRIPTION_CHARS + 50);
     expect(promptDescription(long)).toBe(`${long.slice(0, MAX_PROMPT_DESCRIPTION_CHARS)}...`);
     expect(promptDescription("two\n  lines ")).toBe("two lines");
+  });
+});
+
+describe("skillList", () => {
+  test("has a line for each skill, with its description cut and the path of its file, and no body", async () => {
+    const root = await tempRoot();
+    const one = await skill(join(root, "one"), "one");
+    const long = await skill(join(root, "long"), "long", "y".repeat(MAX_PROMPT_DESCRIPTION_CHARS + 1));
+    expect(skillList([one, long, join(root, "gone")])).toBe(
+      [
+        SKILL_LIST_HEAD,
+        "- one: does the thing (" + join(one, "SKILL.md") + ")",
+        "- long: " + "y".repeat(MAX_PROMPT_DESCRIPTION_CHARS) + "... (" + join(long, "SKILL.md") + ")",
+      ].join("\n"),
+    );
+  });
+
+  test("is nothing for no skills", async () => {
+    expect(skillList([])).toBeUndefined();
+    expect(skillList([join(await tempRoot(), "gone")])).toBeUndefined();
+  });
+
+  test("of thirty skills stays under the stated length", async () => {
+    const root = await tempRoot();
+    const folders = await Promise.all(
+      Array.from({ length: 30 }, (_, index) => {
+        const name = "a-skill-of-twenty-" + String(index).padStart(2, "0");
+        return skill(join(root, name), name, "z".repeat(1000));
+      }),
+    );
+    const paths = folders.reduce((sum, folder) => sum + join(folder, "SKILL.md").length, 0);
+    // The stated length is for paths of 70 characters.
+    expect((skillList(folders) ?? "").length - paths + 30 * 70).toBeLessThan(9_000);
+  });
+});
+
+describe("sessionPrompt", () => {
+  test("puts the list first in a new session, and in one that goes on only when it was lost", async () => {
+    const skills = [await skill(join(await tempRoot(), "one"), "one")];
+    const told = skillList(skills) + "\n\nhello";
+    expect(sessionPrompt({ prompt: "hello", skills }, undefined)).toBe(told);
+    expect(sessionPrompt({ prompt: "hello", skills }, "s1")).toBe("hello");
+    expect(sessionPrompt({ prompt: "hello", skills, skillsAgain: true }, "s1")).toBe(told);
+    expect(sessionPrompt({ prompt: "hello" }, undefined)).toBe("hello");
   });
 });

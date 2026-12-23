@@ -13,6 +13,7 @@ import type { AccessLevel, AccessProfile } from "../access/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import { acpMcpServersOf } from "../runtime/mcp.ts";
 import { SessionRuntime } from "../runtime/session.ts";
+import { sessionPrompt } from "../worker/skills.ts";
 import { acpEndOf, acpUsageOf, type AcpEndRules, type AcpStopped, type AcpTurnFailure } from "../acp/end.ts";
 import type { AcpRunOptions } from "../acp/session.ts";
 import {
@@ -137,6 +138,7 @@ export class AgyAdapter extends AcpAdapter<AgyAdapterOptions> {
     };
     return {
       ...acpRunOf(runtime, request, resumeSession, options, this.grants),
+      prompt: sessionPrompt(request, resumeSession),
       profile,
       program,
       args: [

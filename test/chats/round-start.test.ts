@@ -101,8 +101,8 @@ describe("the session a round goes on in", () => {
     [
       "skills do not matter to an agent that takes none",
       {
-        agent: "codex",
-        meta: { ...META, agent: "codex", session: { agent: "codex", skills: [] } },
+        agent: "radian",
+        meta: { ...META, agent: "radian", session: { agent: "radian", skills: [] } },
         settings: { skills: ["/a"] },
       },
       { sessionId: "s1" },
@@ -203,6 +203,16 @@ describe("the request of a round", () => {
       mcpServers: [server],
       compact: { at: 0.9, flush: "SAVE" },
     });
+  });
+
+  test("a session that was compacted is told its skills again", () => {
+    const compacted = [person("p1"), agent("a1", "p1", { sessionId: "s1", compacted: true })];
+    const settings = { skills: ["/a"] };
+    const session = { agent: "codex", skills: ["/a"] };
+    const again = (messages: ChatMessage[]): boolean | undefined =>
+      request({ agent: "codex", meta: { ...META, agent: "codex", session }, settings, keeping: KEEPING, messages }).skillsAgain;
+    expect(again(compacted)).toBe(true);
+    expect(again(EARLIER)).toBeUndefined();
   });
 
   test("an empty list of servers and an empty memory leave nothing behind", () => {
