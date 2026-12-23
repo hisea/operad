@@ -2,6 +2,7 @@
 // operations so the test can check the settings file and the dialog directly.
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
+import { keepRunning, KeepRunningQuestion } from "./keeprunning";
 import { mayAsk, readSidebarClosed, sessionPorts, writeSidebarClosed } from "./ports";
 
 function App() {
@@ -17,6 +18,8 @@ function App() {
     const before = await mayAsk();
     const local = await sessionPorts.local(true, (server, token) => sessionPorts.keychain.set(server, token));
     const after = await mayAsk();
+    // What the app tells the dialog once it has what the start came to.
+    keepRunning.connected(false);
     return `ask done ${JSON.stringify({ before, local, after })}`;
   });
 
@@ -41,6 +44,7 @@ function App() {
       <Text testID="ask" onPress={ask}>Ask</Text>
       <Text testID="sidebar" onPress={sidebar}>Sidebar</Text>
       <Text testID="both" onPress={both}>Both</Text>
+      <KeepRunningQuestion />
     </View>
   );
 }

@@ -21,7 +21,7 @@ import { GROUP_ORDER, INITIAL_GROUPS, loadedGroups, toggledGroup, type GroupKey 
 import { questionItemKey, taskIsAsking } from "../src/logic/tasks";
 import { HeldInbox, readInbox } from "../src/logic/heldinbox";
 import { computerOf } from "../src/logic/tailnetpage";
-import { AgentList, agentRows, endsSetup, missingGit, serverPlace, setupRows, setupServer, showsSetup, type AgentRow, type ServerPlace } from "../src/logic/setup";
+import { AgentList, agentRows, endsSetup, missingGit, serverPlace, setupKnown, setupRows, setupServer, showsSetup, type AgentRow, type ServerPlace } from "../src/logic/setup";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -36,7 +36,7 @@ import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, ProjectPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
-import { mayAsk, onServerStarting, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
+import { mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
 import { SetupPage } from "./setup";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
@@ -45,6 +45,7 @@ import { waitingBots } from "../src/logic/botpage";
 import { TerminalPage } from "./terminal";
 import { WikiPage } from "./wiki";
 import { loadFonts } from "./fontchoice";
+import { keepRunning, KeepRunningQuestion, keepRunningState } from "./keeprunning";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { loadAppIcon } from "./appicon";
@@ -58,9 +59,6 @@ const client = signal<OperadClient | undefined>(undefined);
 const route = signal<Route>({ page: "inbox" });
 /** Incremented when the user clicks the current sidebar item to return to that page's start. */
 const pageReset = signal(0);
-/** True from the person's yes to this computer's server until what came of it is shown. */
-const starting = signal(false);
-onServerStarting(() => starting.set(true));
 /** True while an active chat stream is reconnecting. */
 const streamReconnecting = signal(false);
 /** How many things wait in the inbox, as the inbox page and the menu bar last read it. */
@@ -415,7 +413,13 @@ let heldFor: string | undefined;
 let stopChanges: (() => void) | undefined;
 
 async function connect(start: () => Promise<ServerState | undefined>): Promise<void> {
-  const state = await start();
+  let state: ServerState | undefined;
+  try {
+    state = await start();
+  } catch (error) {
+    keepRunning.connected(false);
+    throw error;
+  }
   // The person chose again meanwhile: the newer choice is the one shown.
   if (state === undefined) return;
   const now = session.client();
@@ -423,7 +427,7 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
   terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));
   client.set(now === undefined ? undefined : heldClient(now));
   server.set(state);
-  starting.set(false);
+  keepRunning.connected(state.state === "running");
   void updates.connected();
   stopChanges?.();
   stopChanges = undefined;
@@ -482,26 +486,12 @@ function openLogin(): void {
   );
 }
 
-/** Pairing (the Pair board): a pasted link, or an address and a token; or this computer's server. */
 /** The dot of the connection: hollow while there is none. */
 function ConnectionDot(props: { readonly on: () => boolean }) {
   return <View testID="conn-dot" class={props.on() ? "size-[7px] rounded-full bg-ok" : "size-[7px] rounded-full border-[1.5px] border-weak"} />;
 }
 
-/** The sheet while this computer's server is being started: the connection's dot and line, as the sidebar says them. */
-function StartingPage() {
-  return (
-    <View testID="starting-page" class="flex-1">
-      <View testID="sheet" class={`${FRAME.sheet} ml-2 items-center justify-center`}>
-        <View class="flex-row items-center gap-[calc(var(--u)*10)]">
-          <ConnectionDot on={() => false} />
-          <Text testID="conn-label" class="text-(length:--fs-ui-13) text-weak">{WORDS.reconnecting}</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
+/** Pairing (the Pair board): a pasted link, or an address and a token; or this computer's server. */
 function ServerPage(props: { readonly alone?: boolean }) {
   const link = signal("");
   const address = signal("");
@@ -934,6 +924,9 @@ function Page(props: { readonly client: OperadClient }) {
 }
 
 
+/** Whether a yes to the question about this computer's server still waits for what came of it. */
+const starting = computed(() => keepRunningState() === "busy");
+
 function Main() {
   void loadTheme();
   void loadLanguage();
@@ -945,6 +938,11 @@ function Main() {
   void loadListWidth();
   void prepareBundledServer();
   void connect(async () => session.start(await mayAsk()));
+  // After a yes the dialog stays until it is decided what stands where the inbox would.
+  effect(() => {
+    if (!starting() || server()?.state !== "running") return;
+    if (setupKnown({ done: setupDone(), bots: botCount(), projects: projectCount(), rows: setupAgentRows() })) untracked(() => keepRunning.pageKnown());
+  });
   return (
     <View
       testID="root"
@@ -952,12 +950,22 @@ function Main() {
       style={windowLook().style}
       class={`flex-1 flex-row ${windowLook().groundClass} font-sans text-(length:--fs-ui-13) leading-[18px] text-ink`}
     >
+      <KeepRunningQuestion />
       {() => {
         const state = server();
         const now = client();
-        if (starting()) return <StartingPage />;
         if (state === undefined) return <View class="flex-1" />;
-        if (state.state !== "running" || now === undefined) return <ServerPage alone />;
+        if (state.state !== "running" || now === undefined) {
+          // After a yes the pairing page is not shown while the server starts: only the empty sheet behind the dialog.
+          if (starting()) {
+            return (
+              <View class="flex-1">
+                <View testID="sheet" class={`${FRAME.sheet} ml-2`} />
+              </View>
+            );
+          }
+          return <ServerPage alone />;
+        }
         return (
           <View class="flex-1 flex-row">
             <Sidebar />

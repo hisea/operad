@@ -188,7 +188,6 @@ async function launch(w: World, options: Launch = {}) {
         "Keychain.set": (_service: string, account: string, token: string) => void w.items.set(account, token),
         "Keychain.delete": () => undefined,
       },
-      "nsh/base": { "AlertDialog.show": () => ({ action: "yes" }) },
       "nsh/desktop": { "Tray.set": () => undefined, "Menu.popup": () => Promise.resolve() },
     },
   });
