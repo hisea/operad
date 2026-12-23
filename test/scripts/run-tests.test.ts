@@ -472,6 +472,51 @@ describe("the run's leftover processes", () => {
       await child?.exited;
     }
   });
+
+  test("the desktop logic step runs test/logic in desktop beside the light tests, and only when asked", async () => {
+    const root = await makeTree([
+      "test/light/a.test.ts",
+      "desktop/test/logic/b.test.ts",
+    ]);
+    const steps: TestStep[] = [];
+    const contexts: TestStepContext[] = [];
+    const result = await runTests({
+      cwd: root,
+      env: {},
+      desktopLogic: true,
+      runStep: async (step, context) => {
+        steps.push(step);
+        contexts.push(context);
+        return { exitCode: 0, output: "" };
+      },
+      write: () => undefined,
+      writeError: () => undefined,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(steps.map((step) => step.name)).toEqual(["light", "desktopLogic"]);
+    const logicIndex = steps.findIndex((step) => step.name === "desktopLogic");
+    const logic = steps[logicIndex];
+    const logicContext = contexts[logicIndex];
+    if (logic === undefined || logicContext === undefined) throw new Error("no desktop logic step");
+    expect(logic.files).toEqual(["test/logic"]);
+    expect(logic.cwd).toBe(join(root, "desktop"));
+    expect(logicContext.cwd).toBe(join(root, "desktop"));
+    expect(logic.args.at(-1)).toBe("test/logic");
+    expect(logic.args.some((arg) => arg.startsWith("--parallel"))).toBe(false);
+
+    const without: TestStep[] = [];
+    await runTests({
+      cwd: root,
+      env: {},
+      runStep: async (step) => {
+        without.push(step);
+        return { exitCode: 0, output: "" };
+      },
+      write: () => undefined,
+      writeError: () => undefined,
+    });
+    expect(without.map((step) => step.name)).toEqual(["light"]);
+  });
 });
 
 test("a missing working folder fails the test runner with one line and starts no step", async () => {

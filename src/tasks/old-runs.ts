@@ -13,11 +13,11 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import { KEPT_TREE_TYPE } from "../projects/cleanup.ts";
 import { projectLogDirectory, removeBatchLogs, removeTaskLogs } from "../projects/log.ts";
 import { taskRecordRefs } from "../projects/state.ts";
-import { KEEP_RUNS_DAYS, RunRelations } from "./retention.ts";
+import { expiredFamily, KEEP_RUNS_DAYS } from "./retention.ts";
 import { CHECK_WAIT_TYPE } from "./check-wait.ts";
 import { existsSync } from "node:fs";
 import type { Store } from "../store/index.ts";
-import { TASK_OBJECT_TYPE, taskRowRefs } from "./persistence.ts";
+import { taskRowRefs } from "./persistence.ts";
 import { toldRefs } from "./told.ts";
 import type { Task, Tasks } from "./types.ts";
 import { RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE } from "./run-record.ts";
@@ -72,20 +72,12 @@ export class OldRuns {
   }
 
   private async removeExpired(): Promise<void> {
-    // Every task is read once; after that only those the log says have changed.
-    let seen = this.store.lastSeq();
-    const tasks = this.tasks.list();
-    const relations = new RunRelations(tasks);
-    const expired = (id: string) => relations.expired(id, (run) => this.keptDays(run), this.nowMs());
-    const due = tasks.filter((task) => expired(task.id) !== undefined).map((task) => task.id);
+    const expired = (id: string) => expiredFamily(this.tasks.view(), id, (run) => this.keptDays(run), this.nowMs());
+    const due = [...this.tasks.view().keys()].filter((id) => expired(id) !== undefined);
     for (const id of due) {
       if (this.isClosed()) return;
       try {
         // Looked at afresh, and nothing is awaited until it is gone from the store: no reply or new task comes between.
-        const facts = this.store.readSync({ after: seen });
-        const changed = facts.flatMap((fact) => (fact.object?.type === TASK_OBJECT_TYPE ? [fact.object.id] : []));
-        for (const other of new Set(changed)) relations.set(other, this.tasks.get(other));
-        seen = facts.at(-1)?.seq ?? seen;
         const family = expired(id);
         if (family !== undefined && !this.inUse(family)) this.forgetRun(id, family);
       } catch (error) {

@@ -9,6 +9,9 @@ import {
   LEFTOVER_PROCESS_EXIT,
   RunProcessGuard,
   DESKTOP_COMMAND,
+  DESKTOP_LOGIC_DIRECTORY,
+  LINT_APPS_COMMAND,
+  LINT_SERVER_COMMAND,
   PARTS,
   PHONE_COMMAND,
   SERVER_COMMAND,
@@ -20,11 +23,13 @@ import {
   isSharedPath,
   partOfPath,
   parseJunit,
+  planForClassification,
   readChangedFiles,
   runCheck,
   runServerSuite,
   runShell,
   slowestTests,
+  type CheckSide,
   type GitRunner,
   type Part,
   type ServerSuiteOutcome,
@@ -706,6 +711,102 @@ describe("scripts/check.ts changed files", () => {
     expect(forced.all).toBe(true);
     expect(forced.commands.map((entry) => entry.command)).not.toContain(REAL_TEST_COMMAND);
     expect(formatPlan(forced)).toContain(skipLine);
+  });
+});
+
+describe("the desktop logic step in the plan", () => {
+  const rows: readonly {
+    readonly name: string;
+    readonly files: readonly string[];
+    readonly side?: CheckSide | undefined;
+    readonly commands: readonly string[];
+    readonly runs: boolean;
+  }[] = [
+    {
+      name: "server only",
+      files: ["src/connection/http.ts"],
+      commands: [...ALWAYS_COMMANDS, SERVER_COMMAND],
+      runs: true,
+    },
+    {
+      name: "server part",
+      files: ["src/connection/http.ts"],
+      side: "server",
+      commands: [
+        ...ALWAYS_COMMANDS.slice(0, 2),
+        LINT_SERVER_COMMAND,
+        SERVER_COMMAND,
+      ],
+      runs: true,
+    },
+    {
+      name: "apps part",
+      files: ["src/connection/http.ts"],
+      side: "apps",
+      commands: [
+        ...ALWAYS_COMMANDS.slice(0, 1),
+        LINT_APPS_COMMAND,
+        SERVER_COMMAND,
+      ],
+      runs: false,
+    },
+    {
+      name: "desktop change",
+      files: ["desktop/app/App.tsx"],
+      commands: [...ALWAYS_COMMANDS, DESKTOP_COMMAND],
+      runs: false,
+    },
+    {
+      name: "shared file",
+      files: ["src/connection/api.json"],
+      commands: [
+        ...ALWAYS_COMMANDS,
+        SERVER_COMMAND,
+        DESKTOP_COMMAND,
+        PHONE_COMMAND,
+      ],
+      runs: false,
+    },
+    {
+      name: "documents only",
+      files: ["docs/guide.md"],
+      commands: [...ALWAYS_COMMANDS],
+      runs: false,
+    },
+  ];
+  for (const row of rows) {
+    test(row.name, () => {
+      const plan = planForClassification(classifyChanges(row.files), {
+        ...(row.side === undefined ? {} : { side: row.side }),
+      });
+      expect(plan.desktopLogic.directory).toBe(DESKTOP_LOGIC_DIRECTORY);
+      expect(plan.desktopLogic.runs).toBe(row.runs);
+      expect(plan.commands.map((entry) => entry.command)).toEqual([...row.commands]);
+    });
+  }
+
+  test("the server suite is told to run it only when verify-desktop does not cover it", async () => {
+    for (const row of [
+      { files: { "src/connection/http.ts": "export const ok = true;\n" }, runs: true },
+      { files: { "src/connection/api.json": "{}\n" }, runs: false },
+    ]) {
+      const repo = makeRepo();
+      branchWith(repo, row.files);
+      let told: boolean | undefined;
+      const result = await runCheck({
+        cwd: repo,
+        env: {},
+        lockPath: testLockPath(),
+        log: () => undefined,
+        run: () => 0,
+        serverSuite: async (_cwd, _env, output): Promise<ServerSuiteOutcome> => {
+          told = output?.desktopLogic;
+          return { exitCode: 0, tests: [], testsOnly: true };
+        },
+      });
+      expect(result.exitCode).toBe(0);
+      expect(told).toBe(row.runs);
+    }
   });
 });
 

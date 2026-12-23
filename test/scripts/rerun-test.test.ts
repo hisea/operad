@@ -58,6 +58,38 @@ describe("scripts/rerun-test.ts", () => {
     expect(result.code).toBe(1);
   });
 
+  test("a desktop logic test is found and rerun in desktop", async () => {
+    for (const [pattern, expected] of [
+      ["^steady case$", 0],
+      ["^broken case$", 1],
+    ] as const) {
+      const root = await tempRoot();
+      // As in the repository, the root's test discovery sees only test/.
+      writeFileSync(join(root, "bunfig.toml"), "[test]\nroot = \"test\"\n");
+      const rootTest = join(root, "test", "other.test.ts");
+      mkdirSync(dirname(rootTest), { recursive: true });
+      writeFileSync(rootTest, 'import { test } from "bun:test";\ntest("other case", () => {});\n');
+      const file = join(root, "desktop", "test", "logic", "fake.test.ts");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, FAKE);
+      // Through the script as a child, so a failed test's line stays out of this run's log.
+      const child = Bun.spawn([process.execPath, SCRIPT, pattern], {
+        cwd: root,
+        env: { ...process.env },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [out, , code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      expect({ pattern, code }).toEqual({ pattern, code: expected });
+      if (expected === 0) expect(out).not.toContain("desktop/test/logic/fake.test.ts");
+    }
+  });
+
   test("a pattern that matches no test fails", async () => {
     const result = await rerun(FAKE, "^no such case$");
     expect(result.code).toBe(1);

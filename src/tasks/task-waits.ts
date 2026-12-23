@@ -13,6 +13,7 @@ import {
   startDueAt,
   startRuleProblem,
 } from "./rules.ts";
+import type { TaskLookup, TaskView } from "./task-index.ts";
 import type { Task } from "./types.ts";
 
 export function needsMerge(task: Task): boolean {
@@ -28,7 +29,7 @@ export function mergesOnStart(task: Task): boolean {
   );
 }
 
-function closedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
+function closedAfter(task: Task, map: TaskLookup): readonly string[] {
   const closed: string[] = [];
   for (const id of task.rules.after) {
     if (map.get(id)?.state === "closed") closed.push(id);
@@ -38,12 +39,12 @@ function closedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly strin
 
 export function unwaivedClosedAfter(
   task: Task,
-  map: ReadonlyMap<string, Task>,
+  map: TaskLookup,
 ): readonly string[] {
   return closedAfter(task, map).filter((id) => !task.waived.includes(id));
 }
 
-export function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
+export function unfinishedAfter(task: Task, map: TaskLookup): readonly string[] {
   const waiting: string[] = [];
   for (const id of task.rules.after) {
     const dependency = map.get(id);
@@ -64,7 +65,7 @@ export function nextTemplateTime(task: Pick<Task, "rules" | "createdAt" | "repea
 
 export function repeatTemplateReason(
   task: Task,
-  map: ReadonlyMap<string, Task>,
+  map: TaskLookup,
   skippedCount = 0,
 ): string {
   if (task.confirmed !== true) return "waiting for confirmation";
@@ -80,7 +81,7 @@ export function repeatTemplateReason(
 
 export function queuedReason(
   task: Task,
-  map: ReadonlyMap<string, Task>,
+  map: TaskLookup,
   now: number,
 ): string {
   if (isRepeatTemplate(task)) return repeatTemplateReason(task, map);
@@ -102,13 +103,13 @@ export function closedReason(task: Task, closed: readonly string[]): string {
 
 export function mergeInProgress(
   task: Task,
-  map: ReadonlyMap<string, Task>,
+  map: TaskView,
 ): boolean {
   if (task.owner.type !== "project") return false;
-  for (const other of map.values()) {
+  for (const other of map.inState("working")) {
     if (other.id === task.id) continue;
     if (other.owner.type !== "project" || other.owner.id !== task.owner.id) continue;
-    if (other.state === "working" && other.step === "merge") return true;
+    if (other.step === "merge") return true;
   }
   return false;
 }

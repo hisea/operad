@@ -83,8 +83,14 @@ interface Behaviour {
 const PASSED = '<testcase name="a" />';
 
 /** A host whose outside programs are fakes; `calls` holds what was asked, one line each. */
-function fake(behaviour: Behaviour = {}): ReleaseHost & { readonly calls: string[]; readonly lines: string[] } {
+function fake(behaviour: Behaviour = {}): ReleaseHost & {
+  readonly calls: string[];
+  readonly lines: string[];
+  /** What each shown command was given. */
+  readonly shown: { readonly command: string; readonly env: Readonly<Record<string, string | undefined>> }[];
+} {
   const calls: string[] = [];
+  const shown: { command: string; env: Readonly<Record<string, string | undefined>> }[] = [];
   const lines: string[] = [];
   let submissions = 0;
   let uploaded: Uint8Array | undefined;
@@ -117,8 +123,10 @@ function fake(behaviour: Behaviour = {}): ReleaseHost & { readonly calls: string
   return {
     calls,
     lines,
+    shown,
     run,
-    show: (command) => {
+    show: (command, options) => {
+      shown.push({ command: command.join(" "), env: options?.env ?? {} });
       calls.push(command.slice(1).join(" "));
       const report = command.find((word) => word.startsWith("--reporter-outfile="))?.split("=")[1];
       if (report !== undefined) {
@@ -175,6 +183,8 @@ describe("prepare", () => {
     ];
     expect(steps.map(order)).toEqual(steps.map(order).toSorted((a, b) => a - b));
     expect(steps.map(order)).not.toContain(-1);
+    // Without this the packaging test's cases are off.
+    expect(host.shown.find((one) => one.command.includes("desktop-package.test.ts"))?.env["OPERAD_PACKAGE_TEST"]).toBe("1");
     // Both the app and the image, by the profile's name only; nothing is published.
     const submitted = host.calls.filter((call) => call.startsWith("xcrun notarytool submit"));
     expect(submitted.map((call) => call.includes("--keychain-profile operad-notary --wait"))).toEqual([true, true]);

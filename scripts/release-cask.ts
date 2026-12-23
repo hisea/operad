@@ -46,7 +46,7 @@ export function macosName(version: string): string {
  */
 export function uninstallScript(label: string = DEFAULT_SERVICE_LABEL): string {
   return [
-    'case "$(/bin/ps -o command= -p "$PPID")" in *"/brew.rb uninstall "*) ;; *) exit 0 ;; esac',
+    'case "$(/bin/ps -ww -o command= -p "$PPID")" in *"/brew.rb uninstall "*) ;; *) exit 0 ;; esac',
     `plist="$HOME/Library/LaunchAgents/${label}.plist"`,
     `grep -qF "/Library/Application Support/${APP_ID}/server/" "$plist" 2>/dev/null || exit 0`,
     `launchctl bootout "gui/$(id -u)/${label}" 2>/dev/null`,

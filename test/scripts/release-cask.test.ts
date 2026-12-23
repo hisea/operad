@@ -78,7 +78,9 @@ describe("the uninstall script", () => {
     writeFileSync(join(bin, "launchctl"), `#!/bin/sh\necho "$@" >> '${asked}'\n`);
     chmodSync(join(bin, "launchctl"), 0o755);
     // brew.rb: what starts the script, with brew's command on its own command line.
-    const brew = join(home, "brew.rb");
+    // Its path is past the 80 columns a `ps` may cut a line at, before the command.
+    const brew = join(home, "Homebrew".repeat(10), "brew.rb");
+    mkdirSync(dirname(brew));
     writeFileSync(brew, '/bin/sh -c "$SCRIPT"\nexit $?\n');
     const done = Bun.spawnSync({
       cmd: ["/bin/sh", brew, command, "--cask", "operad"],

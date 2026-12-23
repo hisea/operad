@@ -578,6 +578,27 @@ export function unansweredMessages(messages: readonly ChatMessage[]): readonly C
   return messages.filter((message) => message.role === "person" && !answered.has(message.id));
 }
 
+/**
+ * Of the end of a chat's messages, the part that says which person messages are
+ * unanswered; undefined when the end does not reach back far enough. A reply
+ * names what it answers by id, and a message stored while it was written can
+ * stand before it and still be unanswered. But a round takes every message that
+ * is unanswered when it starts, so what stands before the oldest message the
+ * last reply names is answered.
+ */
+export function sinceLastReply(messages: readonly ChatMessage[]): readonly ChatMessage[] | undefined {
+  const reply = messages.findLast((message) => message.role === "agent" && message.replyTo !== undefined);
+  const named = new Set(reply?.replyTo);
+  let first: number | undefined;
+  let found = 0;
+  for (const [at, message] of messages.entries()) {
+    if (!named.has(message.id)) continue;
+    first ??= at;
+    found += 1;
+  }
+  return first === undefined || found < named.size ? undefined : messages.slice(first);
+}
+
 /** Builds a chat from its object row and its facts. */
 export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Chat {
   const meta = decodeChatMeta(stored);

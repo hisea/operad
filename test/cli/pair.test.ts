@@ -229,6 +229,7 @@ describe("operad pair", () => {
         remove: (type, id, cause) => store.remove(type, id, cause),
         putMany: (writes, cause) => store.putMany(writes, cause),
         versions: (type) => store.versions(type),
+        changedIds: (type, after) => store.changedIds(type, after),
         latestSeqs: (type, after) => store.latestSeqs(type, after),
         changeStamp: (type) => store.changeStamp(type),
         snapshot: (work) => store.snapshot(work),

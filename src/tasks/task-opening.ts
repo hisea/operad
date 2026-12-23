@@ -185,10 +185,7 @@ export class TaskOpening {
     }
     const now = at ?? this.clock();
     const map = taskMap(this.store);
-    const maxOrder = [...map.values()].reduce(
-      (max, item) => Math.max(max, item.createdOrder ?? 0),
-      0,
-    );
+    const maxOrder = map.maxCreatedOrder();
     let id: string;
     if (input.id !== undefined) {
       assertName(input.id, "task id");

@@ -42,6 +42,7 @@ import {
   type RoundGiven,
   type RoundStart,
 } from "./round-start.ts";
+import { LiveMask } from "./live-mask.ts";
 import { SecretMask } from "./secret-mask.ts";
 import type { TypedMessage } from "./typed-skill.ts";
 import {
@@ -62,6 +63,7 @@ import {
   questionEndFactPayload,
   questionFactPayload,
   readChatFacts,
+  sinceLastReply,
   unansweredMessages,
   type ChatMeta,
   type SessionStart,
@@ -140,6 +142,8 @@ interface MessageWaiter {
 interface QuestionClaim {
   readonly answer: AgentAnswer;
 }
+
+/** How many messages are read at once to find the last one that was said. */
 
 class EventStream implements ChatEventStream {
   private readonly queue: ChatEvent[] = [];
@@ -229,6 +233,9 @@ class ChatService implements Chats {
   private readonly active = new Map<string, ActiveRun>();
   /** The id of each chat's last stored message, as far as this process has seen one. */
   private readonly lastMessages = new Map<string, string>();
+  /** The chats with a question nobody ended, by the place in the log up to which that was looked for. */
+  private readonly asked = new Map<string, Set<string>>();
+  private askedSeen = 0;
   private readonly drains = new Map<string, Promise<void>>();
   private readonly messageWaiters = new Map<string, MessageWaiter>();
   private readonly questionClaims = new Map<string, Map<string, QuestionClaim>>();
@@ -247,8 +254,8 @@ class ChatService implements Chats {
   private readonly mask: SecretMask;
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
-  // What the agent said so far in the running reply, as it said it: the live output is the masked form of it.
-  private readonly liveRaw = new Map<string, string>();
+  /** What hides the values in each running reply, and the set it last did so with. */
+  private readonly liveMasks = new Map<string, LiveMask>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
   private readonly liveItems = new Map<string, Map<number, ChatLiveItem>>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
@@ -352,21 +359,25 @@ class ChatService implements Chats {
     return chatFromFacts(stored, facts);
   }
 
-  async list(): Promise<readonly Chat[]> {
+  async unanswered(id: string): Promise<readonly ChatMessage[]> {
     await this.ready;
-    const chats: Chat[] = [];
-    let cursor: string | undefined;
+    return this.unansweredAtEnd(requireText(id, "chat id"));
+  }
+
+  /** The unanswered person messages, read a page at a time from the end, as far back as the last reply reaches. */
+  private unansweredAtEnd(id: string): readonly ChatMessage[] {
+    const object = { type: CHAT_OBJECT_TYPE, id };
+    let messages: readonly ChatMessage[] = [];
+    let before: number | undefined;
     for (;;) {
-      const page = this.store.list(CHAT_OBJECT_TYPE, {
-        ...(cursor === undefined ? {} : { cursor }),
-        limit: 1000,
-      });
-      for (const stored of page.objects) {
-        const facts = await this.readFacts(stored.id);
-        chats.push(chatFromFacts(stored, facts));
-      }
-      if (page.next === undefined) return chats;
-      cursor = page.next;
+      const page = this.store.readSync({ object, kinds: [MESSAGE_FACT], newest: LATEST_PAGE, before });
+      // Newest first as read; the reader of facts takes them in their order.
+      const facts = [...page].reverse();
+      messages = [...readChatFacts(facts).messages, ...messages];
+      const since = sinceLastReply(messages);
+      if (since !== undefined) return unansweredMessages(since);
+      before = facts[0]?.seq;
+      if (before === undefined || facts.length < LATEST_PAGE) return unansweredMessages(messages);
     }
   }
 
@@ -378,28 +389,56 @@ class ChatService implements Chats {
 
   async askingChats(chat?: string): Promise<readonly string[]> {
     await this.ready;
-    const asked = new Map<string, Fact[]>();
-    const kinds = [QUESTION_FACT, QUESTION_END_FACT];
-    const read = chat === undefined ? { kinds } : { kinds, object: { type: CHAT_OBJECT_TYPE, id: requireText(chat, "chat id") } };
-    for await (const fact of this.store.read(read)) {
-      if (fact.object?.type !== CHAT_OBJECT_TYPE) continue;
-      const facts = asked.get(fact.object.id) ?? [];
-      facts.push(fact);
-      asked.set(fact.object.id, facts);
-    }
-    return [...asked.keys()]
-      .sort((left, right) => (left < right ? -1 : 1))
-      .filter((id) => readChatFacts(asked.get(id) ?? []).pending.length > 0 && this.store.get(CHAT_OBJECT_TYPE, id) !== undefined);
+    return [...this.openNow(chat).keys()];
   }
 
   async openQuestions(chat?: string): Promise<ReadonlyMap<string, readonly PendingQuestion[]>> {
-    // Which chats to read is found first: a chat none of whose questions is still open is not read at all.
+    await this.ready;
+    return this.openNow(chat);
+  }
+
+  // Which chats have a question nobody ended, from the question facts stored since the last look: all of them
+  // at the first one. It only says which chats to read; what is open is read from the chat's own facts.
+  private hearQuestions(): void {
+    const last = this.store.lastSeq();
+    if (last === this.askedSeen) return;
+    for (const fact of this.store.readSync({ after: this.askedSeen, kinds: [QUESTION_FACT, QUESTION_END_FACT] })) {
+      if (fact.object?.type !== CHAT_OBJECT_TYPE) continue;
+      const open = this.asked.get(fact.object.id) ?? new Set<string>();
+      const question = isRecord(fact.payload) && typeof fact.payload.id === "string" ? fact.payload.id : "";
+      if (fact.kind === QUESTION_FACT) open.add(question);
+      else open.delete(question);
+      if (open.size > 0) this.asked.set(fact.object.id, open);
+      else this.asked.delete(fact.object.id);
+    }
+    this.askedSeen = last;
+  }
+
+  /** The open questions by chat, in chat id order; only the chats with a question nobody ended are read. */
+  private openNow(chat?: string): Map<string, readonly PendingQuestion[]> {
+    this.hearQuestions();
+    const asked =
+      chat === undefined
+        ? [...this.asked.keys()].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+        : [requireText(chat, "chat id")].filter((id) => this.asked.has(id));
     const found = new Map<string, readonly PendingQuestion[]>();
-    for (const id of await this.askingChats(chat)) {
-      const pending = readChatFacts(await this.readFacts(id)).pending;
+    for (const id of asked) {
+      if (this.store.get(CHAT_OBJECT_TYPE, id) === undefined) continue;
+      const pending = this.pendingOf(id);
       if (pending.length > 0) found.set(id, pending);
     }
     return found;
+  }
+
+  /** The open questions of one chat, from its question facts alone. */
+  private pendingOf(id: string): readonly PendingQuestion[] {
+    const object = { type: CHAT_OBJECT_TYPE, id };
+    let facts = this.store.readSync({ object, kinds: [QUESTION_FACT, QUESTION_END_FACT] });
+    // A question stored before it said what it came after takes that from the messages before it.
+    if (facts.some((fact) => fact.kind === QUESTION_FACT && !(isRecord(fact.payload) && typeof fact.payload.after === "string"))) {
+      facts = this.store.readSync({ object });
+    }
+    return readChatFacts(facts).pending;
   }
 
   async messages(id: string): Promise<readonly ChatMessage[]> {
@@ -408,8 +447,8 @@ class ChatService implements Chats {
   }
 
   async pending(id: string): Promise<readonly PendingQuestion[]> {
-    const facts = await this.requireFacts(id);
-    return readChatFacts(facts).pending;
+    await this.requireChat(id);
+    return this.openNow(id).get(id) ?? [];
   }
 
   async sendMessage(id: string, input: SendMessageInput, options: Pick<PostOptions, "sender"> = {}): Promise<ChatMessage> {
@@ -720,8 +759,7 @@ class ChatService implements Chats {
   private busy(id: string): boolean {
     if (this.active.has(id)) return true;
     if (!this.drains.has(id)) return false;
-    const facts = this.store.readSync({ object: { type: CHAT_OBJECT_TYPE, id } });
-    return unansweredMessages(readChatFacts(facts).messages).length > 0;
+    return this.unansweredAtEnd(id).length > 0;
   }
 
   async run(id: string): Promise<void> {
@@ -734,11 +772,7 @@ class ChatService implements Chats {
     if (active !== undefined && !active.ended) return true;
     // A round about to start: its drain exists and a message waits for it.
     if (!this.drains.has(id)) return false;
-    // A round takes every message that waits for it, so one still unanswered is among the newest.
-    const facts: Fact[] = [];
-    const object = { type: CHAT_OBJECT_TYPE, id };
-    for await (const fact of this.store.read({ object, kinds: [MESSAGE_FACT], newest: LATEST_PAGE })) facts.push(fact);
-    return unansweredMessages(readChatFacts(facts.reverse()).messages).length > 0;
+    return this.unansweredAtEnd(id).length > 0;
   }
 
   async turn(id: string): Promise<readonly ChatMessage[] | undefined> {
@@ -812,7 +846,7 @@ class ChatService implements Chats {
   forget(id: string): void {
     this.lastMessages.delete(id);
     this.outputs.delete(id);
-    this.liveRaw.delete(id);
+    this.liveMasks.delete(id);
     this.liveItems.delete(id);
     this.questionClaims.delete(id);
   }
@@ -1123,6 +1157,8 @@ class ChatService implements Chats {
       listeners = new Set();
       this.outputListeners.set(chatId, listeners);
     }
+    // A value may have become secret since the last piece: what a new watcher is given is masked with the set of now.
+    if (this.liveMasks.has(chatId)) this.pushOutput(chatId, "");
     listeners.add(listener);
     const sofar = this.outputs.get(chatId);
     if (sofar !== undefined && sofar.length > 0) listener({ from: 0, text: sofar });
@@ -1164,20 +1200,28 @@ class ChatService implements Chats {
     return copy;
   }
 
-  // Live output: a value split over two pieces is masked too, so the last characters that could start one wait for the next piece.
+  // Live output: a value split over pieces is masked too, so the end that could begin one waits for the next piece.
   private pushOutput(chatId: string, piece: string): void {
-    const secrets = this.mask.values();
-    const raw = (this.liveRaw.get(chatId) ?? "") + piece;
-    this.liveRaw.set(chatId, raw);
-    if (secrets.length === 0) {
-      this.addOutput(chatId, piece);
+    let live = this.liveMasks.get(chatId);
+    if (live === undefined) {
+      live = new LiveMask();
+      this.liveMasks.set(chatId, live);
+    }
+    const { again, text } = live.push(piece, this.mask.values());
+    if (again) this.tellAgain(chatId, text);
+    else if (text.length > 0) this.addOutput(chatId, text);
+  }
+
+  // The set of values changed: `text` is the reply as the new set has it. Where it does not only add to what was
+  // sent, it replaces all of it, so that a value that became secret after it was sent is in no watcher's copy.
+  private tellAgain(chatId: string, text: string): void {
+    const before = this.outputs.get(chatId) ?? "";
+    if (text.startsWith(before)) {
+      if (text.length > before.length) this.addOutput(chatId, text.slice(before.length));
       return;
     }
-    const masked = this.mask.text(raw);
-    const hold = Math.max(...secrets.map((secret) => secret.length)) - 1;
-    const upto = masked.length - hold;
-    const sent = this.outputs.get(chatId)?.length ?? 0;
-    if (upto > sent) this.addOutput(chatId, masked.slice(sent, upto));
+    this.outputs.set(chatId, text);
+    for (const listener of [...(this.outputListeners.get(chatId) ?? [])]) listener({ from: 0, text });
   }
 
   private addOutput(chatId: string, text: string): void {
@@ -1258,13 +1302,10 @@ class ChatService implements Chats {
     return this.readFacts(chatId);
   }
 
-  private async requireChat(id: string): Promise<Chat> {
+  private async requireChat(id: string): Promise<void> {
     await this.ready;
     const chatId = requireText(id, "chat id");
-    const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
-    if (stored === undefined) throw new ChatNotFoundError(chatId);
-    const facts = await this.readFacts(chatId);
-    return chatFromFacts(stored, facts);
+    if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) throw new ChatNotFoundError(chatId);
   }
 
   private deliverMidRun(chatId: string, message: ChatMessage): Promise<void> {
@@ -1486,7 +1527,7 @@ class ChatService implements Chats {
   /** Forgets what of the running reply was sent live. */
   private dropLive(chatId: string): void {
     this.outputs.delete(chatId);
-    this.liveRaw.delete(chatId);
+    this.liveMasks.delete(chatId);
     this.liveItems.delete(chatId);
   }
 
@@ -1758,7 +1799,10 @@ class ChatService implements Chats {
 
   // Reads the chat's last stored message id once, for a chat this process has not seen a message of.
   private async loadLastMessage(chatId: string): Promise<void> {
-    const read = readChatFacts(await this.readFacts(chatId));
+    const object = { type: CHAT_OBJECT_TYPE, id: chatId };
+    const facts: Fact[] = [];
+    for await (const fact of this.store.read({ object, kinds: [MESSAGE_FACT], newest: 1 })) facts.push(fact);
+    const read = readChatFacts(facts);
     // A message stored while the chat was read has set it already, and is newer.
     if (!this.lastMessages.has(chatId)) this.lastMessages.set(chatId, read.messages.at(-1)?.id ?? "");
   }

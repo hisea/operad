@@ -7,12 +7,14 @@
  *
  * `bun test -t` can end with status 0 when no test matches, and a skipped test
  * is not a pass. So the result is read from bun's junit report, not from its
- * exit status or its printed text. The run has the check's own rules: the same
- * time limit and a temporary folder per test file, and an entry left in it
- * fails with the leftover status.
+ * exit status or its printed text. It runs the server tests and, when the
+ * folder exists, the desktop's logic tests (`desktop/test/logic`) in `desktop/`,
+ * and passes only when at least one test ran and passed and none failed. The
+ * run has the check's own rules: the same time limit and a temporary folder per
+ * test file, and an entry left in it fails with the leftover status.
  */
 
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -72,7 +74,6 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
   const scratch = mkdtempSync(join(tmpdir(), "operad-rerun-run-"));
   const testsRoot = join(scratch, "files");
   mkdirSync(testsRoot, { recursive: true });
-  const report = join(reports, "rerun.xml");
   const preload = join(import.meta.dir, "test", "per-file-tmpdir.ts");
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(options.env)) {
@@ -83,41 +84,64 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
   // A run id of its own, as the check has: a process the test leaves alive carries it.
   const runId = randomUUID();
   env[CHECK_RUN_ENV] = runId;
+  const attempt = async (
+    cwd: string,
+    name: string,
+  ): Promise<{ readonly exitCode: number; readonly counts: JunitCounts }> => {
+    const report = join(reports, `${name}.xml`);
+    const output = join(reports, `${name}.out`);
+    const fd = openSync(output, "w");
+    let exitCode = 1;
+    try {
+      const child = Bun.spawn(
+        [
+          "bun",
+          "test",
+          "--timeout",
+          String(TEST_TIMEOUT_MS),
+          "--preload",
+          preload,
+          "-t",
+          pattern,
+          "--reporter=junit",
+          `--reporter-outfile=${report}`,
+        ],
+        { cwd, env, stdin: "ignore", stdout: fd, stderr: fd },
+      );
+      exitCode = await child.exited;
+    } finally {
+      closeSync(fd);
+    }
+    // The text is passed on for the log; the verdict never reads it.
+    const text = readFileSync(output, "utf8");
+    process.stdout.write(text.endsWith("\n") || text.length === 0 ? text : `${text}\n`);
+    let xml = "";
+    try {
+      xml = readFileSync(report, "utf8");
+    } catch {
+      writeError("rerun-test: bun wrote no report\n");
+    }
+    return { exitCode, counts: countJunit(xml) };
+  };
   const run = async (): Promise<number> => {
     try {
-      const output = join(reports, "rerun.out");
-      const fd = openSync(output, "w");
-      let exitCode = 1;
-      try {
-        const child = Bun.spawn(
-          [
-            "bun",
-            "test",
-            "--timeout",
-            String(TEST_TIMEOUT_MS),
-            "--preload",
-            preload,
-            "-t",
-            pattern,
-            "--reporter=junit",
-            `--reporter-outfile=${report}`,
-          ],
-          { cwd: options.cwd, env, stdin: "ignore", stdout: fd, stderr: fd },
-        );
-        exitCode = await child.exited;
-      } finally {
-        closeSync(fd);
+      let passed = 0;
+      let failed = 0;
+      let skipped = 0;
+      let exitCode = 0;
+      const collect = (result: { readonly exitCode: number; readonly counts: JunitCounts }): void => {
+        // `bun test -t` exits 1 when nothing matches; only a run that found tests decides the exit code.
+        if (result.counts.passed > 0 || result.counts.failed > 0) {
+          if (result.exitCode !== 0 && exitCode === 0) exitCode = result.exitCode;
+        }
+        passed += result.counts.passed;
+        failed += result.counts.failed;
+        skipped += result.counts.skipped;
+      };
+      collect(await attempt(options.cwd, "rerun"));
+      if (existsSync(join(options.cwd, "desktop", "test", "logic"))) {
+        collect(await attempt(join(options.cwd, "desktop"), "rerun-desktop"));
       }
-      // The text is passed on for the log; the verdict never reads it.
-      const text = readFileSync(output, "utf8");
-      process.stdout.write(text.endsWith("\n") || text.length === 0 ? text : `${text}\n`);
-      let xml = "";
-      try {
-        xml = readFileSync(report, "utf8");
-      } catch {
-        writeError("rerun-test: bun wrote no report\n");
-      }
-      const counts = countJunit(xml);
       const leftovers = leftoverEntries(scratch, testsRoot);
       if (leftovers.total > 0) {
         for (const line of leftovers.lines) writeError(`${line}\n`);
@@ -126,7 +150,7 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
       if (reportLeftovers(await new RunProcessGuard(runId).findLeftovers(), (line) => writeError(`${line}\n`))) {
         return LEFTOVER_PROCESS_EXIT;
       }
-      const problem = rerunProblem(counts, exitCode);
+      const problem = rerunProblem({ passed, failed, skipped }, exitCode);
       if (problem !== undefined) {
         writeError(`rerun-test: ${pattern} did not pass: ${problem}\n`);
         return 1;

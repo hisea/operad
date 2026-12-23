@@ -107,7 +107,7 @@ function reply(w: TelegramTestWorld, chat: string, text: string, attachments: re
 
 /** The ids of the chats a message in each topic opened, in the order given. */
 async function topicChats(w: TelegramTestWorld): Promise<readonly string[]> {
-  return (await w.chats.list()).map((chat) => chat.id).filter((id) => id !== "bot-default");
+  return w.chats.ids().filter((id) => id !== "bot-default");
 }
 
 describe("topics", () => {
@@ -160,7 +160,7 @@ describe("topics", () => {
     const api = new FakeApi();
     api.updates = [inTopic(100, 42, 555, 7, "first")];
     await source(w, api).poll();
-    const ids = (await w.chats.list()).map((chat) => chat.id).sort();
+    const ids = [...w.chats.ids()].sort();
     expect(ids).toEqual(["bot-default", "bot-default.telegram-555-7"]);
     expect((await w.chats.get("bot-default"))?.messages).toEqual([]);
     await w.chats.note("bot-default", "a line");
@@ -257,7 +257,7 @@ describe("topics", () => {
     await source(w, api).poll();
     expect(readTopicName(w.home, 555, 7)).toBe("Ideas");
     expect(readTopicName(w.home, 555, 8)).toBeUndefined();
-    expect(await w.chats.list()).toHaveLength(0);
+    expect(w.chats.ids()).toHaveLength(0);
     expect(api.sent).toHaveLength(0);
     expect(api.reactions).toHaveLength(0);
     expect(readBindings(w.home)).toEqual({});
