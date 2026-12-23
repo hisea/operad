@@ -145,7 +145,6 @@ describe("what is heard of a session", () => {
       clock: () => (now += 1),
       items: (length) => new MessageItemBuilder({ profile: {}, cwd: "/work", at: length }),
       push: (piece) => pushed.push(piece),
-      mask: (text) => text.replaceAll("SECRET", "***"),
     });
     for (const event of events) heard.take(event);
     return { heard, pushed };
@@ -170,7 +169,7 @@ describe("what is heard of a session", () => {
     expect(heard.text).toBe(pieces.join(""));
   });
 
-  test("the end is kept without a secret, and the last piece's time stays that of the text", () => {
+  test("the end is kept as the agent said it, and the last piece's time stays that of the text", () => {
     const { heard } = hear([
       say("a"),
       { type: "usage", usage: { inputTokens: 1 } },
@@ -178,7 +177,7 @@ describe("what is heard of a session", () => {
       { type: "end", reason: "failed", sessionId: null, message: "bad SECRET", retryable: true },
     ]);
     expect(heard.usage).toEqual({ inputTokens: 2 });
-    expect(heard.end).toEqual({ reason: "failed", message: "bad ***", retryable: true, compacted: false });
+    expect(heard.end).toEqual({ reason: "failed", message: "bad SECRET", retryable: true, compacted: false });
     expect(heard.lastPiece).toBe(1);
   });
 
