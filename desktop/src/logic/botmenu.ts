@@ -3,13 +3,14 @@
 // What can be chosen comes from the server (`ChatSettings.options`); a server that sends none offers none of it.
 import { OperadApiError, type BotAccess, type ChatSettings, type ChatSkill, type ChatSettingsChange, type Message } from "../api/operad-api";
 import { ACCESS_LEVELS, refusalLine } from "./botform";
+import { cardCommandLine, type CardName } from "./commandcard";
 import { entryScore, matchPositions } from "./fuzzy";
 import { messageOf } from "./host";
 import { modelEntriesOf, modelEntryOf, modelLabel } from "./modelnames";
 import { WORDS } from "./words";
 
 /** The commands that are built: the board's `/retry` and `/status` are not. */
-export type CommandName = "/model" | "/effort" | "/new" | "/reflect";
+export type CommandName = "/model" | "/effort" | "/new" | "/reflect" | CardName;
 
 /** A row of the list "/": a command of the field, or a skill of the bot. */
 export interface Command {
@@ -29,9 +30,10 @@ const COMMAND_NAMES: readonly string[] = ["/model", "/effort", "/new", "/reflect
 /**
  * The rows the field offers for what is typed: the commands in the board's order, then the bot's skills. Commands
  * are offered while the whole text is the start of a name and the server has a menu; skills while the first line is,
- * so what is on the lines below stays.
+ * so what is on the lines below stays. The commands with a card (./commandcard.ts) need no menu: `cards` are those
+ * the server has the reads for, listed in every chat.
  */
-export function commandsFor(text: string, settings: ChatSettings | undefined, skills: readonly ChatSkill[] = []): readonly Command[] {
+export function commandsFor(text: string, settings: ChatSettings | undefined, skills: readonly ChatSkill[] = [], cards: readonly CardName[] = []): readonly Command[] {
   if (!text.startsWith("/")) return [];
   const typed = text.toLowerCase();
   const all: readonly (Command & { readonly name: CommandName })[] = [
@@ -44,13 +46,15 @@ export function commandsFor(text: string, settings: ChatSettings | undefined, sk
     settings === undefined
       ? []
       : all.filter((command) => command.name.startsWith(typed) && (command.name !== "/model" || hasList(settings, "model")) && (command.name !== "/effort" || hasList(settings, "effort")));
+  const carded = cards.filter((name) => name.startsWith(typed)).map((name): Command => ({ name, line: cardCommandLine(name) }));
+  const own: readonly string[] = [...COMMAND_NAMES, ...cards];
   const first = typed.split("\n", 1)[0] ?? "";
   const found = /\s/.test(first)
     ? []
     : skills
-        .filter((skill) => !COMMAND_NAMES.includes(`/${skill.name}`) && `/${skill.name}`.startsWith(first))
+        .filter((skill) => !own.includes(`/${skill.name}`) && `/${skill.name}`.startsWith(first))
         .map((skill): Command => ({ name: `/${skill.name}`, line: skill.description ?? "", skill: skill.name }));
-  return [...commands, ...found];
+  return [...commands, ...carded, ...found];
 }
 
 /** The field's text with `/<name> ` at its start, in place of a `/word` that stood there; the rest is kept. */

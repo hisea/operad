@@ -32,6 +32,7 @@ import {
   startNodeLink,
   startTailnet,
   startTelegram,
+  commandAnswers,
   Terminals,
   type BotApi,
   type Interfaces,
@@ -459,6 +460,12 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       modelOf: (agent) => agentSettingsFor(runner.currentAgentsSettings(), agent).model,
     });
     undo.push(() => agentStatus.close());
+    const readUsage = () =>
+      readAgentUsage({
+        settings: runner.currentAgentsSettings(),
+        home,
+        projects: runner.served.map((served) => served.projects),
+      });
     let runningTailnet: RunningTailnet | undefined;
     const tailnetControl: TailnetControl = {
       status: async () => await requireTailnet(runningTailnet).status(),
@@ -504,12 +511,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           installed: (agent: string) => agentProgramFound(agent, home),
           models: modelCatalog,
           agentStatus,
-          readUsage: () =>
-            readAgentUsage({
-              settings: runner.currentAgentsSettings(),
-              home,
-              projects: runner.served.map((served) => served.projects),
-            }),
+          readUsage,
           terminals,
           tailnet: tailnetControl,
           workerNodes: () => nodeLink.nodes(),
@@ -544,6 +546,18 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         chats: runner.chats,
         tasks: runner.tasks,
         log,
+        answerCommand: commandAnswers({
+          queues: () => ({
+            served: runner.served,
+            store,
+            agentNames: defaultAgentNames(agents.settings),
+            workerNodes: () => nodeLink.nodes(),
+          }),
+          today: () => ({ served: runner.served, store, chats: runner.chats, tasks: runner.tasks, bots, models: modelCatalog }),
+          doctor: () => mcp.doctor(),
+          usage: () => readUsage(),
+          now: clockFunction(options.clock) ?? Date.now,
+        }),
         ...(options.telegram?.api === undefined ? {} : { api: options.telegram.api }),
         ...(options.telegram?.clock !== undefined
           ? { clock: options.telegram.clock }

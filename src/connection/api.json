@@ -2447,6 +2447,7 @@
           "reason": { "type": "string" },
           "reasonLine": { "$ref": "#/components/schemas/ServerLine" },
           "waitsFor": { "type": "array", "items": { "type": "string" }, "description": "The ids of the tasks it waits for." },
+          "held": { "type": "boolean", "description": "Whether it holds a place of this queue now; false when it waits for one. Absent from older servers." },
           "checks": { "type": "array", "items": { "type": "string" }, "description": "The checks that run or wait in this queue." }
         },
         "required": ["id", "state", "queue", "since", "waitsFor"],
@@ -2534,6 +2535,8 @@
         "properties": {
           "id": { "type": "string" },
           "title": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/TaskState", "description": "The task's state now. Absent from older servers." },
+          "step": { "$ref": "#/components/schemas/TaskStep" },
           "times": { "type": "integer" },
           "by": { "$ref": "#/components/schemas/TodaySentBackBy" }
         },
@@ -2573,6 +2576,7 @@
           "state": { "$ref": "#/components/schemas/DoctorState" },
           "check": { "type": "string", "description": "The check's label, as the command prints it." },
           "text": { "type": "string", "description": "The check's English detail, as the command prints it after the label." },
+          "problem": { "type": "string", "description": "A stable code of why a failed check failed, for the ones an app words with what to do: no-folder for a project whose folder is missing, token-refused for Telegram. Absent otherwise and from older servers." },
           "line": { "type": "string", "description": "The whole line the command prints." },
           "path": { "type": "string", "description": "A path of the check, with the person's home shown as ~." },
           "name": { "type": "string" },

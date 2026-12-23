@@ -8,6 +8,8 @@ export interface TelegramStatus {
   readonly ok: boolean;
   readonly on: boolean;
   readonly connected: boolean;
+  /** True when Telegram says the token is not one of its bots'. */
+  readonly refused?: boolean;
   readonly detail: string;
 }
 
@@ -30,15 +32,19 @@ export async function telegramStatus(home: string): Promise<TelegramStatus> {
   if (token === undefined) {
     return { ok: true, on: false, connected: false, detail: "off; no token is set" };
   }
+  // A token Telegram refuses is said also after the bot's name is known: the name is kept from the last time it worked,
+  // the line of the last error is cleared by every read that works.
+  const error = readLastError(home);
+  const refused = error?.includes("Unauthorized") === true;
   const username = readBotName(home);
-  if (username !== undefined) {
+  if (username !== undefined && !refused) {
     return { ok: true, on: true, connected: true, detail: `on, connected as @${username}` };
   }
-  const error = readLastError(home);
   return {
     ok: false,
     on: true,
     connected: false,
+    ...(refused ? { refused: true } : {}),
     detail: error === undefined ? "on, not connected" : `on, not connected: ${error}`,
   };
 }

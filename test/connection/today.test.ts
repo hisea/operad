@@ -47,6 +47,8 @@ interface TodayAnswer {
     readonly sentBack: {
       readonly id: string;
       readonly title?: string;
+      readonly state?: string;
+      readonly step?: string;
       readonly times: number;
       readonly by: { readonly check: number; readonly review: number };
     }[];
@@ -309,7 +311,7 @@ describe("the lists and counts of a day", () => {
       expect(project?.waiting).toEqual([]);
       expect(project?.waitingCount).toBe(0);
       expect(project?.sentBack).toEqual([
-        { id: "parent", title: "parent", times: 1, by: { check: 1, review: 0 } },
+        { id: "parent", title: "parent", state: "done", times: 1, by: { check: 1, review: 0 } },
       ]);
       expect(project?.sentBackCount).toBe(1);
     } finally {
@@ -373,7 +375,7 @@ describe("the lists and counts of a day", () => {
     expect(back.task).toMatchObject({ state: "queued" });
     expect(back.task?.sentBack).toEqual([{ at: Date.parse("2026-06-15T12:00:00Z"), by: "check" }]);
     expect(back.read.projects[0]?.sentBack).toEqual([
-      { id: "t", title: "Exec link", times: 1, by: { check: 1, review: 0 } },
+      { id: "t", title: "Exec link", state: "queued", times: 1, by: { check: 1, review: 0 } },
     ]);
 
     const waits = await run(1, { passed: false, reason: "package failed" });
@@ -408,7 +410,7 @@ describe("the lists and counts of a day", () => {
     expect(checked.after).toMatchObject({ state: "queued" });
     expect(checked.after.sentBack).toEqual([{ at: Date.parse("2026-06-15T12:00:00Z"), by: "check" }]);
     expect(checked.read.projects[0]?.sentBack).toEqual([
-      { id: "t", title: "Merged check", times: 1, by: { check: 1, review: 0 } },
+      { id: "t", title: "Merged check", state: "queued", times: 1, by: { check: 1, review: 0 } },
     ]);
 
     const conflict = await mergeFailure({ conflict: "The task conflicts with the latest main." });
@@ -500,8 +502,8 @@ describe("the lists and counts of a day", () => {
       const read = await answer(w, base + 5_000, "UTC");
       const project = read.projects.find((item) => item.project === "p1");
       expect(project?.sentBack).toEqual([
-        { id: "twice", title: "Twice", times: 2, by: { check: 2, review: 0 } },
-        { id: "reviewed", title: "Reviewed", times: 1, by: { check: 0, review: 1 } },
+        { id: "twice", title: "Twice", state: "working", step: "work", times: 2, by: { check: 2, review: 0 } },
+        { id: "reviewed", title: "Reviewed", state: "queued", times: 1, by: { check: 0, review: 1 } },
       ]);
       expect(project?.sentBackCount).toBe(2);
     } finally {
@@ -668,7 +670,7 @@ describe("a real failed merged-branch check", () => {
         zone: "UTC",
       })) as unknown as TodayAnswer;
       expect(read.projects[0]?.sentBack).toEqual([
-        { id: "t", title: "Merged check", times: 1, by: { check: 1, review: 0 } },
+        { id: "t", title: "Merged check", state: "queued", times: 1, by: { check: 1, review: 0 } },
       ]);
     } finally {
       store.close();

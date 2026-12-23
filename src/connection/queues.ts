@@ -58,6 +58,7 @@ function taskEntry(
       ? {}
       : { reason: task.reason, reasonLine: taskReasonLineFor(task) }),
     waitsFor: [...waitsFor(task, visible)],
+    held: placement.held,
     ...(commands.length === 0 ? {} : { checks: [...commands] }),
   };
 }

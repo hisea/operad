@@ -19,7 +19,9 @@ import {
   dropGoneTopic,
   type TelegramTarget,
 } from "./bindings.ts";
+import { messagesOf, telegramCommandOf, type TelegramCommand } from "./commands.ts";
 import { downloadMedia, failedLine, mediaOf, tooLargeLine } from "./files.ts";
+import { TELEGRAM_MAX_CHARS } from "./format.ts";
 import type { PendingResponder } from "./pending.ts";
 import type { TypingSender } from "./typing.ts";
 import {
@@ -68,6 +70,8 @@ export interface TelegramSourceOptions {
   readonly updateRetry?: UpdateRetryPolicy | undefined;
   readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
   readonly pending?: PendingResponder | undefined;
+  /** Answers /queues, /today and /doctor (`commands.ts`); without it they are messages to the bot like any other. */
+  readonly answerCommand?: ((command: TelegramCommand) => Promise<string>) | undefined;
   /** Shows the bot as typing in the chat an accepted message went to. */
   readonly typing?: TypingSender | undefined;
   /** Called after files are downloaded and before their message is stored; a test stops here. */
@@ -124,6 +128,7 @@ export class TelegramSource {
   private readonly updateRetry: UpdateRetryPolicy;
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly pending: PendingResponder | undefined;
+  private readonly answerCommand: ((command: TelegramCommand) => Promise<string>) | undefined;
   private readonly typing: TypingSender | undefined;
   private readonly afterDownload: ((messageId: number) => void | Promise<void>) | undefined;
   private readonly logLine: (line: string) => void;
@@ -149,6 +154,7 @@ export class TelegramSource {
     };
     this.wait = options.wait ?? delay;
     this.pending = options.pending;
+    this.answerCommand = options.answerCommand;
     this.typing = options.typing;
     this.afterDownload = options.afterDownload;
     this.logLine = options.log ?? (() => undefined);
@@ -345,6 +351,13 @@ export class TelegramSource {
       markHandled(this.home, key, this.clock(), this.botId);
       return;
     }
+    // A command of the server's own: answered here, to this private chat, and stored in no chat.
+    const command = raw === undefined || media.length > 0 ? undefined : telegramCommandOf(raw);
+    if (command !== undefined && this.answerCommand !== undefined) {
+      await this.sendAnswer(message, command, this.answerCommand);
+      markHandled(this.home, key, this.clock(), this.botId);
+      return;
+    }
     if (this.pending !== undefined && message.reply_to_message !== undefined) {
       const handled = await this.pending.handleReply(message);
       if (handled !== false) {
@@ -361,6 +374,13 @@ export class TelegramSource {
       return;
     }
     if (await this.sendText(message, raw, key)) await this.react(message);
+  }
+
+  private async sendAnswer(message: TelegramMessage, command: TelegramCommand, answer: (command: TelegramCommand) => Promise<string>): Promise<void> {
+    const target = targetOfMessage(message);
+    // A read that fails says so where the answer would stand.
+    const text = await answer(command).catch((error: unknown) => `/${command}\n\n${this.redact(messageOf(error))}`);
+    for (const part of messagesOf(text, TELEGRAM_MAX_CHARS)) await this.api.sendMessage({ chatId: target.chatId, text: part, ...threadOf(target) });
   }
 
   /** The chat a target writes into: the bot's own chat, or for a topic a chat of its own on the bound bot. */

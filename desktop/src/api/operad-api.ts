@@ -1643,6 +1643,11 @@ export interface QueueTask {
   readonly reasonLine?: ServerLine;
   /** The ids of the tasks it waits for. */
   readonly waitsFor: readonly string[];
+  /**
+   * Whether it holds a place of this queue now; false when it waits for one. Absent from older
+   * servers.
+   */
+  readonly held?: boolean;
   /** The checks that run or wait in this queue. */
   readonly checks?: readonly string[];
 }
@@ -1716,6 +1721,9 @@ export interface TodaySentBackBy {
 export interface TodaySentBack {
   readonly id: string;
   readonly title?: string;
+  /** The task's state now. Absent from older servers. */
+  readonly state?: TaskState;
+  readonly step?: TaskStep;
   readonly times: number;
   readonly by: TodaySentBackBy;
 }
@@ -1763,6 +1771,12 @@ export interface DoctorCheck {
   readonly check: string;
   /** The check's English detail, as the command prints it after the label. */
   readonly text: string;
+  /**
+   * A stable code of why a failed check failed, for the ones an app words with what to do:
+   * no-folder for a project whose folder is missing, token-refused for Telegram. Absent
+   * otherwise and from older servers.
+   */
+  readonly problem?: string;
   /** The whole line the command prints. */
   readonly line: string;
   /** A path of the check, with the person's home shown as ~. */

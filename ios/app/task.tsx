@@ -17,6 +17,9 @@ import { shadow } from "../../desktop/app/raised";
 import type { ChipEnv } from "../../desktop/app/taskchip";
 import { openChats, readEnded } from "../../desktop/app/taskbook";
 import { liveClock } from "../../desktop/app/liveclock";
+import { jumpPresence } from "../../desktop/app/motion";
+import { cardScope, CommandCards } from "../../desktop/src/logic/commandcard";
+import { CommandCard } from "./commandcard";
 import { jumping } from "../../desktop/app/jumping";
 import { AT_END, newestOfChat } from "../../desktop/src/logic/jump";
 import { JumpButton } from "./jump";
@@ -276,6 +279,16 @@ function TaskBody(props: {
   };
 
   const { view, detail } = session;
+  // The card of /queues, /today and /doctor: the last thing in the chat, gone with the page.
+  const scope = computed(() => cardScope(view()), { equals: (a, b) => a.project === b.project });
+  const cards = new CommandCards({ signal, computed, untracked }, session.client, scope, connection.timers);
+  cleanup(connection.changes.subscribe((change) => cards.changed(change)));
+  cleanup(() => cards.close());
+  const cardPresence = jumpPresence(
+    () => cards.state() !== undefined,
+    () => true,
+  );
+  const cardThere = computed(() => cardPresence.present());
   // The button that jumps to the end of the chat (./jump.tsx).
   effect(() => {
     const now = view();
@@ -407,14 +420,16 @@ function TaskBody(props: {
   cleanup(() => {
     openChats.count -= 1;
   });
-  // A tap on a task's chip opens the task above this page, with the way back to it; a long press copies the id.
+  // A tap on a task's chip, or on a task's line of the card, opens the task above this page, with the way back to it.
+  const openTask = (chat: string, title: string, task: string = chat): void => {
+    if (chat === opened.chat) return;
+    const from = untracked(() => (topicChat ? topicName() : titleNow()));
+    (props.onOpenAbove ?? props.onOpen)({ chat, title, task, from });
+  };
+  // A long press on a chip copies the id.
   const chipEnv: ChipEnv = {
     touch: true,
-    open: (task) => {
-      if (task.chat === opened.chat) return;
-      const from = untracked(() => (topicChat ? topicName() : titleNow()));
-      (props.onOpenAbove ?? props.onOpen)({ chat: task.chat, title: task.title ?? task.id, task: task.id, from });
-    },
+    open: (task) => openTask(task.chat, task.title ?? task.id, task.id),
     asking: (task) => taskIsAsking(task, { inbox: connection.inbox() }),
     unknown: () => readEnded(session.client),
   };
@@ -638,7 +653,7 @@ function TaskBody(props: {
               <View class="px-5 pt-[6px]">{own() ? null : <Title text={titleNow()} />}</View>
             );
           }
-          if (blank()) {
+          if (blank() && !cardThere()) {
             return (
               <View testID="topic-empty" class="min-h-0 flex-1 items-center justify-center gap-[6px] px-8">
                 <Text class="text-center text-base leading-6 font-semibold text-ink">{topicName()}</Text>
@@ -667,6 +682,7 @@ function TaskBody(props: {
               each={ordered()}
               keyExtractor={(item) => item.key}
               {...(own() ? {} : { header: header() })}
+              footer={cardThere() ? <CommandCard cards={cards} scope={scope} presence={cardPresence} onOpen={openTask} /> : undefined}
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
@@ -722,7 +738,7 @@ function TaskBody(props: {
                 isBot() ? (
                   <>
                     <WaitingStrip session={session} />
-                    <BotMessageField session={session} name={() => rowContext()?.botName} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={add} onReflect={() => void session.reflect()} />
+                    <BotMessageField session={session} name={() => rowContext()?.botName} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={add} onReflect={() => void session.reflect()} cards={cards} />
                   </>
                 ) : (
                   <View class={fieldShown(content()) ? "" : "hidden"}>
@@ -733,6 +749,9 @@ function TaskBody(props: {
                       onComposition={(state) => composing.set(state)}
                       onSend={() => void send()}
                       quiet={() => controls.hasPrimary()}
+                      session={session}
+                      cards={cards}
+                      composing={composing}
                     />
                   </View>
                 )

@@ -36,6 +36,7 @@ import { projectSettingsPath, readProjectSettings } from "../tasks/project-setti
 import { checkListenAddresses, readListenSettings, type Interfaces } from "./listen.ts";
 import { NODE_KEY_OBJECT_TYPE } from "./node-keys.ts";
 import { sourceCommitAsync } from "./node-version.ts";
+import { readTelegramSettings } from "./telegram/settings.ts";
 import { telegramStatus } from "./telegram/status.ts";
 import { findLibraryPath } from "./tailnet/ffi.ts";
 import { tailnetReport } from "./tailnet/report.ts";
@@ -61,6 +62,8 @@ export interface DoctorCheck {
   readonly text: string;
   /** The whole line the command prints. */
   readonly line: string;
+  /** Why a failed check failed, for the ones an app words with what to do. */
+  readonly problem?: string;
   readonly path?: string;
   readonly name?: string;
   readonly bot?: string;
@@ -195,6 +198,12 @@ async function answers(url: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** The bot Telegram's chats are bound to, when the home has it. */
+async function defaultTelegramBot(home: string, bots: readonly string[]): Promise<string | undefined> {
+  const read = await readTelegramSettings(home);
+  return read.ok && bots.includes(read.settings.bot) ? read.settings.bot : undefined;
 }
 
 function checkStore(home: string): DoctorCheck {
@@ -860,11 +869,13 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
       { name: String(bots.bots.length) },
     ),
   );
+  const telegramBot = telegram.refused === true ? await defaultTelegramBot(home, bots.ok ? bots.bots.map((bot) => bot.name) : []) : undefined;
   const telegramState: DoctorState = !telegram.ok ? "failed" : telegram.on ? "ok" : "off";
   checks.push(
     check("telegram", "telegram", telegramState, telegram.detail, {
       on: telegram.on,
       connected: telegram.connected,
+      ...(telegram.refused === true && telegramBot !== undefined ? { problem: "token-refused" as const, bot: telegramBot } : {}),
     }),
   );
   for (const bot of bots.bots) {
@@ -923,6 +934,8 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
     if (!existsSync(project.path) || !statSync(project.path).isDirectory()) {
       checks.push(
         check("project", label, "failed", `${project.path} is not a folder`, {
+          // A file in its place is not a missing folder.
+          ...(existsSync(project.path) ? {} : { problem: "no-folder" as const }),
           project: project.id,
           path: project.path,
         }),

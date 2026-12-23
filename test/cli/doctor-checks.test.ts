@@ -1,3 +1,4 @@
+import { writeBotName, writeLastError } from "../../src/connection/telegram/state.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -257,6 +258,26 @@ describe("the doctor's checks and their states", () => {
       if (row.values !== undefined) expect(found, row.name).toMatchObject(row.values);
     });
   }
+
+  test("a missing project folder and a refused Telegram token say why, for the apps to word", async () => {
+    const home = await baseHome();
+    const gone = join(home, "gone");
+    writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { harbor: { path: gone } } }));
+    writeFileSync(join(home, "bots.json"), JSON.stringify({ bots: { helper: { folder: home, agent: "pi" } } }));
+    writeFileSync(join(home, "telegram.json"), JSON.stringify({ users: [42], bot: "helper" }));
+    mkdirSync(join(home, "secrets"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(home, "secrets", "telegram.json"), JSON.stringify({ token: "1:made-up" }), { mode: 0o600 });
+    // The name is kept from the time the token worked.
+    writeBotName(home, "helper_bot");
+    writeLastError(home, "getUpdates: Unauthorized");
+    const checks = await runDoctorChecks(baseOptions(home));
+    expect(checks.find((item) => item.code === "project" && item.project === "harbor")).toMatchObject({ state: "failed", problem: "no-folder", path: "~/gone" });
+    expect(checks.find((item) => item.code === "telegram")).toMatchObject({ state: "failed", problem: "token-refused", bot: "helper" });
+
+    writeLastError(home, "getUpdates: timed out");
+    const again = await runDoctorChecks(baseOptions(home));
+    expect(again.find((item) => item.code === "telegram")?.problem).toBeUndefined();
+  });
 
   test("a table of failing checks holds no path under the user's home", async () => {
     const rows: readonly {

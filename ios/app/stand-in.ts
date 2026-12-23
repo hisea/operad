@@ -70,6 +70,10 @@ export interface StandIn {
   chatOpened: string[];
   /** The query of each open of a chat's stream (`?include=waiting` when the page asks for waiting messages). */
   chatQueries: string[];
+  /** The reads of the card of /queues, /today and /doctor, by path; a path without one is a server that has no such read (404). */
+  card: Record<string, () => Answer>;
+  /** The path and query of each of those reads. */
+  cardReads: string[];
   /** The calls a person's action made: the path and the body. */
   posts: { path: string; body: string }[];
   /** Every call of a person's action with its method and query, in order (the body of a file is not read). */
@@ -132,6 +136,8 @@ export function makeStandIn(): StandIn {
     chatStreams: {},
     chatOpened: [],
     chatQueries: [],
+    card: {},
+    cardReads: [],
     posts: [],
     calls: [],
     answers: {},
@@ -168,7 +174,16 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       if (w.wiki.broken !== undefined) return { status: 409, body: { message: w.wiki.broken } };
       return w.wiki.hook?.(url) ?? answer(url);
     });
+  const card = guard((request) => {
+    const url = new URL(request.url);
+    w.cardReads.push(`${url.pathname}${url.search}`);
+    return w.card[url.pathname]?.() ?? { status: 404, body: { message: "no such call" } };
+  });
   return {
+    [`GET ${server}/v1/queues*`]: card,
+    [`GET ${server}/v1/today*`]: card,
+    [`GET ${server}/v1/doctor`]: card,
+    [`GET ${server}/v1/settings/agents/usage`]: card,
     [`GET ${server}/v1/wiki`]: wiki(() => ({ body: { notes: w.wiki.notes } })),
     [`GET ${server}/v1/wiki/note*`]: wiki((url) => {
       const note = w.wiki.details[url.searchParams.get("path") ?? ""];

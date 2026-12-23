@@ -359,6 +359,7 @@ describe("the queues answer on made states", () => {
         expect(queue?.tasks.map((task) => task.id)).toEqual(["a", "b"]);
         expect(queue?.tasks[0]).toMatchObject({ state: "working", step: "work", queue: "default", since: 1_000 });
         expect(queue?.tasks[1]).toMatchObject({ state: "queued", queue: "default" });
+        expect(queue?.tasks.map((task) => (task as { readonly held?: boolean }).held)).toEqual([true, false]);
         expect(queue?.tasks[1]?.reason).toBe('queue "default" is full');
         expect(queue?.tasks[1]?.reasonLine).toMatchObject({ code: "queue-full", queue: "default" });
         expect(answer.agents).toEqual([{ name: "fake", used: 1 }]);

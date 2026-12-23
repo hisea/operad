@@ -1,0 +1,286 @@
+// `nsh test`: the card of /queues, /today and /doctor in a chat (boards CommandCard, CommandQueues, CommandToday,
+// CommandDoctor), on commandcard-check.tsx: the list "/", each state of the boards, what it reads again and when, and
+// that nothing of it is sent.
+import { expect, open, test } from "nsh/test";
+
+async function page(options: { kind?: "bot" | "project"; example?: string; without?: string[]; messages?: number; language?: "en-US" | "zh-CN"; height?: number; theme?: "light" | "dark" } = {}) {
+  return open("./commandcard-check.tsx", {
+    platform: "macos",
+    width: 900,
+    height: options.height ?? 1100,
+    clock: {},
+    ...(options.theme === undefined ? {} : { colorScheme: options.theme }),
+    host: {
+      params: {
+        ...(options.kind === undefined ? {} : { kind: options.kind }),
+        ...(options.example === undefined ? {} : { example: options.example }),
+        ...(options.without === undefined ? {} : { without: options.without }),
+        ...(options.messages === undefined ? {} : { messages: options.messages }),
+      },
+    },
+    localeSettings: { languages: [options.language ?? "en-US"] },
+  });
+}
+
+type App = Awaited<ReturnType<typeof page>>;
+
+/** The message field of this chat: a bot's and a project's have their own. */
+const field = async (app: App, text: string): Promise<void> => {
+  await app.type("id:draft", text);
+};
+
+/** Opens a card as a person does: its name in the field, then Return. */
+async function command(app: App, name: "/queues" | "/today" | "/doctor"): Promise<void> {
+  await field(app, name);
+  await app.waitFor(`id:command:${name}`);
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:command-card");
+}
+
+const has = (app: App, text: string): boolean => app.texts().some((line) => line.includes(text));
+
+for (const kind of ["bot", "project"] as const) {
+  test(`"/" in a ${kind}'s chat lists the three commands, each with its line`, async () => {
+    const app = await page({ kind });
+    await field(app, "/");
+    await app.waitFor("id:command:/queues");
+    expect(app.shows("id:command:/today")).toBe(true);
+    expect(app.shows("id:command:/doctor")).toBe(true);
+    expect(app.texts()).toContain("Show the queues and what waits in them");
+    expect(app.texts()).toContain("Show what happened today");
+    expect(app.texts()).toContain("Check the server and what it connects to");
+    await app.keyboard.press("Escape");
+    await app.waitFor("id:commands", { state: "gone" });
+  });
+}
+
+test("a server without one of the reads does not list its command", async () => {
+  const app = await page({ kind: "project", without: ["queues", "doctor"] });
+  await field(app, "/");
+  await app.waitFor("id:command:/today");
+  expect(app.shows("id:command:/queues")).toBe(false);
+  expect(app.shows("id:command:/doctor")).toBe(false);
+});
+
+test("the arrows and Return choose a command; nothing is sent, and the field is empty", async () => {
+  const app = await page({ kind: "project" });
+  await field(app, "/");
+  await app.waitFor("id:command:/queues");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:command-card");
+  expect(app.accessibility("id:command-card")?.label).toBe("/today");
+  expect(app.value("id:draft")).toBe("");
+  expect(app.value("id:calls") ?? app.texts().join(" ")).not.toContain("sent:");
+});
+
+test("/queues in a bot's chat shows every project apart, with what each queue does", async () => {
+  const app = await page({ kind: "bot" });
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/claude");
+  expect(app.shows("id:card-project:operad")).toBe(true);
+  expect(app.shows("id:card-project:atlas")).toBe(true);
+  expect(app.texts()).toContain("Only you see this");
+  expect(app.accessibility("id:card-close")?.label).toBe("Close");
+  expect(app.accessibility("id:places:operad/claude")?.label).toBe("2 of 3 places taken");
+  expect(app.texts()).toContain("2/3");
+  expect(app.texts()).toContain("62% left");
+  expect(app.texts()).toContain("mini");
+  expect(app.texts()).toContain("Online");
+  expect(app.shows("id:queue:operad/review")).toBe(true);
+  expect(app.accessibility("id:card-row:operad/claude:261222-k4tn")?.role).toBe("link");
+  expect(app.texts()).toContain("12m");
+  expect(app.texts()).toContain("waiting for tasks: ");
+});
+
+test("/queues in a project's chat shows only that project, without a heading", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/claude");
+  expect(app.shows("id:queue:atlas/claude")).toBe(false);
+  expect(app.shows("id:card-project:atlas")).toBe(false);
+  expect(app.texts()).not.toContain("operad");
+  expect(app.texts().join(" ")).toContain("queues:operad");
+});
+
+test("a node that is away says when it was last seen", async () => {
+  const app = await page({ kind: "project", example: "offline" });
+  await command(app, "/queues");
+  await app.waitFor("id:node:operad/pi");
+  expect(app.texts()).toContain("Last seen 12m ago");
+  // Its queue stays, and its task waits with the reason.
+  expect(app.shows("id:card-row:operad/pi:261222-w9qe")).toBe(true);
+  expect(has(app, "does not answer")).toBe(true);
+});
+
+test("a queue with nothing in it is one line", async () => {
+  const app = await page({ kind: "project", example: "idle" });
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/claude");
+  expect(app.shows("id:queue:operad/review")).toBe(true);
+  expect(app.texts()).toContain("0/3");
+  expect(app.shows("id:card-row:operad/claude:261222-k4tn")).toBe(false);
+});
+
+test("a task whose checks run stands in both queues, each with its command, its own queue named", async () => {
+  const app = await page({ kind: "project", example: "shared" });
+  await command(app, "/queues");
+  await app.waitFor("id:card-row:operad/checks:261222-m2xa");
+  expect(app.accessibility("id:places:operad/pi")?.label).toBe("1 of 1 places taken");
+  expect(app.texts()).toContain("Queue pi");
+  expect(app.texts()).toContain("bun test");
+  expect(app.texts()).toContain("bun run lint");
+  expect(app.texts()).toContain("Running checks");
+});
+
+test("/today in a bot's chat keeps the projects apart", async () => {
+  const app = await page({ kind: "bot" });
+  await command(app, "/today");
+  await app.waitFor("id:card-project:atlas");
+  expect(app.shows("id:card-project:operad")).toBe(true);
+  expect(app.texts()).toContain("operad");
+  expect(app.texts()).toContain("atlas");
+});
+
+test("of what waits the first three show, and N more shows the rest", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/queues");
+  await app.waitFor("id:more:operad/pi");
+  expect(app.shows("id:card-row:operad/pi:261222-bbbb")).toBe(true);
+  expect(app.shows("id:card-row:operad/pi:261222-cccc")).toBe(false);
+  expect(app.texts()).toContain("2 more");
+  await app.press("id:more:operad/pi");
+  await app.waitFor("id:card-row:operad/pi:261222-dddd");
+  expect(app.shows("id:more:operad/pi")).toBe(false);
+});
+
+test("a line of a task opens the task", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/queues");
+  await app.press("id:card-row:operad/claude:261222-p8wd");
+  expect(app.texts()).toContain("went 261222-p8wd");
+});
+
+test("the card is the last thing in the chat, above the field, with no scroll of its own", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/queues");
+  const card = app.layout("id:command-card");
+  const message = app.layout("id:messages");
+  const input = app.layout("id:draft");
+  if (card === null || card === undefined || message === null || message === undefined || input === null || input === undefined) throw new Error("not laid out");
+  expect(card.y + card.height).toBeLessThanOrEqual(input.y);
+  expect(card.y).toBeGreaterThanOrEqual(message.y);
+});
+
+test("opening a card does not move what is read further up", async () => {
+  const app = await page({ kind: "project", messages: 60, height: 700 });
+  await app.waitFor("id:messages");
+  await app.scroll("id:messages", -600);
+  const seen = app.texts().find((line) => /^message number \d+$/.test(line));
+  if (seen === undefined) throw new Error("no message");
+  const before = app.layout(`text:${seen}`)?.y;
+  await field(app, "/queues");
+  await app.waitFor("id:command:/queues");
+  await app.keyboard.press("Enter");
+  await app.wait(500);
+  expect(app.layout(`text:${seen}`)?.y).toBe(before);
+  // The card is there, at the chat's end.
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:command-card");
+});
+
+test("Close takes the card away, and another command puts its card in place of the first", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/queues");
+  await command(app, "/today");
+  await app.waitFor("id:card-section:merged");
+  expect(app.shows("id:queue:operad/claude")).toBe(false);
+  await app.press("id:card-close");
+  await app.wait(200);
+  await app.waitFor("id:command-card", { state: "gone" });
+});
+
+test("the card reads again when the change stream says so, not by a timer", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/claude");
+  await app.press("id:ctl:places");
+  await app.wait(60_000);
+  expect(app.texts()).toContain("2/3");
+  await app.press("id:ctl:emit-queues");
+  await app.wait(300);
+  expect(app.texts()).toContain("2/4");
+});
+
+test("the times run on the app's clock", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/claude");
+  expect(app.texts()).toContain("3m");
+  await app.wait(120_000);
+  expect(app.texts()).toContain("5m");
+});
+
+test("a read that fails says so with Try again, and keeps what it showed", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/claude");
+  await app.press("id:ctl:fail");
+  await app.press("id:ctl:reconnect");
+  await app.wait(300);
+  await app.waitFor("id:card-failed");
+  expect(has(app, "the server does not answer")).toBe(true);
+  expect(app.shows("id:queue:operad/claude")).toBe(true);
+  await app.press("id:ctl:mend");
+  await app.press("id:card-retry");
+  await app.wait(300);
+  await app.waitFor("id:card-failed", { state: "gone" });
+});
+
+test("/today says the counts, what waits, what was merged and what was sent back", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/today");
+  await app.waitFor("id:card-section:waiting");
+  for (const text of ["Working", "Opened today", "Waiting for you", "Merged today", "Sent back most", "16:42", "2h 10m", "sent back 3 times", "waiting for you to accept the task"]) expect(app.texts()).toContain(text);
+  await app.press("id:card-row:merged:261222-h7mc");
+  expect(app.texts()).toContain("went 261222-h7mc");
+});
+
+test("/today on a day with nothing says so under the counts", async () => {
+  const app = await page({ kind: "project", example: "nothing" });
+  await command(app, "/today");
+  await app.waitFor("text:Nothing here");
+  expect(app.shows("id:card-section:waiting")).toBe(false);
+  expect(app.texts()).toContain("Opened today");
+});
+
+test("/doctor with nothing wrong says No problems and one row for each thing", async () => {
+  const app = await page({ kind: "project" });
+  await command(app, "/doctor");
+  await app.waitFor("id:card-check:server");
+  for (const text of ["No problems", "0.9.2", "up 3d 4h", "No errors", "48 MB", "claude, codex", "2 ready", "1 running", "Connected", "Running", "operad.example.ts.net", "1 folder found", "12.4 GB used by operad", "212 GB free"]) {
+    expect(has(app, text)).toBe(true);
+  }
+  expect(app.accessibility("id:command-card")?.label).toBe("/doctor");
+});
+
+test("/doctor puts the problems first, each with what to do", async () => {
+  const app = await page({ kind: "project", example: "problems" });
+  await command(app, "/doctor");
+  await app.waitFor("id:card-check:server");
+  expect(app.texts()).toContain("2 problems");
+  expect(app.texts()).toContain("Telegram refuses the token of the bot Assistant");
+  expect(app.texts()).toContain("Paste a new token in Settings, Telegram.");
+  expect(app.texts()).toContain("The folder of harbor is missing");
+  expect(app.texts()).toContain("It was at ~/code/harbor. Put the folder back, or remove the project.");
+  const problem = app.layout("text:The folder of harbor is missing");
+  const row = app.layout("id:card-check:server");
+  expect(problem !== null && problem !== undefined && row !== null && row !== undefined && problem.y < row.y).toBe(true);
+});
+
+test("the card speaks Chinese in Chinese, and draws in the dark theme", async () => {
+  const app = await page({ kind: "project", language: "zh-CN", theme: "dark" });
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/claude");
+  expect(app.texts()).toContain("只有你能看到");
+});

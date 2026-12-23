@@ -3,6 +3,10 @@
 // field; above the field the buttons of a pending task and what the person is
 // asked about Done or Close. Every target is at least 44, buttons and fields 52.
 import { computed, Image, signal, Text, token, untracked, View } from "nsh";
+import { CommandList } from "./botfield";
+import { cardsFor } from "../../desktop/app/skills";
+import { commandsFor, type Command } from "../../desktop/src/logic/botmenu";
+import type { CommandCards } from "../../desktop/src/logic/commandcard";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef } from "nsh/types";
 import type { Question } from "../../desktop/src/api/operad-api";
@@ -144,9 +148,29 @@ export function MessageField(props: {
   readonly onSend: () => void;
   /** A filled Done is on the page: the send button stays quiet. */
   readonly quiet: () => boolean;
+  readonly session: ChatSession;
+  /** The chat's card, which "/" opens. */
+  readonly cards: CommandCards;
+  readonly composing: () => boolean;
 }) {
   let inputRef: InputRef | undefined;
+  // "/" at the start of the line lists the commands with a card; Return and Send run the first.
+  const cards = cardsFor(props.session.client, () => props.draft().startsWith("/"));
+  const commands = computed((): readonly Command[] => commandsFor(props.draft(), undefined, [], cards()));
+  const run = (command: Command): void => {
+    const card = cards().find((name) => name === command.name);
+    if (card === undefined) return;
+    props.onChange("");
+    props.cards.open(card);
+  };
+  const send = (): void => {
+    const command = untracked(commands)[0];
+    if (command !== undefined && !props.composing()) run(command);
+    else props.onSend();
+  };
   return (
+    <View>
+    <CommandList commands={commands} onChoose={run} />
     <View
       testID="message-field"
       onPress={() => inputRef?.focus()}
@@ -167,7 +191,7 @@ export function MessageField(props: {
         value={props.draft()}
         onChange={({ value }) => props.onChange(value)}
         onCompositionChange={({ composing }) => props.onComposition(composing)}
-        onSubmit={props.onSend}
+        onSubmit={send}
         class="h-11 min-w-0 flex-1 text-base text-ink placeholder:text-weak"
       />
       {() => {
@@ -181,10 +205,11 @@ export function MessageField(props: {
             color={token(kind === "pri" ? "onpri" : kind === "quiet" ? "mid" : "weak")}
             box={kind === "pri" ? "bg-pri" : kind === "quiet" ? "bg-hov" : "bg-well"}
             {...(kind === "pri" ? { style: { boxShadow: shadow("pri") } } : {})}
-            onPress={props.onSend}
+            onPress={send}
           />
         );
       }}
+    </View>
     </View>
   );
 }

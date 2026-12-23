@@ -7,7 +7,8 @@
 import { computed, effect, Image, Picker, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef } from "nsh/types";
-import { skillsFor } from "../../desktop/app/skills";
+import { cardsFor, skillsFor } from "../../desktop/app/skills";
+import type { CommandCards } from "../../desktop/src/logic/commandcard";
 import type { Message } from "../../desktop/src/api/operad-api";
 import { Icon } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
@@ -65,7 +66,7 @@ function StopButton(props: { readonly onPress: () => void }) {
 }
 
 /** The commands "/" at the start of the line lists, above the field; the first is the one Return runs (board BotReview). */
-function CommandList(props: { readonly commands: () => readonly Command[]; readonly onChoose: (command: Command) => void }) {
+export function CommandList(props: { readonly commands: () => readonly Command[]; readonly onChoose: (command: Command) => void }) {
   return (
     <>
       {() => {
@@ -107,6 +108,8 @@ export function BotMessageField(props: {
   readonly onNewTopic: () => void;
   /** /reflect: the bot reflects on its recent chats now. */
   readonly onReflect: () => void;
+  /** The chat's card: /queues, /today and /doctor open it, and are listed where the server has their reads. */
+  readonly cards: CommandCards;
 }) {
   const { session } = props;
   const held = heldOf(session.chat);
@@ -116,7 +119,8 @@ export function BotMessageField(props: {
   const settings = () => session.view()?.settings;
   // "/" at the start of the line lists the commands the server's settings carry; Return and Send run the first.
   const skills = skillsFor(session.client, session.chat, () => held.text().startsWith("/"));
-  const commands = computed((): readonly Command[] => commandsFor(held.text(), settings(), skills()));
+  const cards = cardsFor(session.client, () => held.text().startsWith("/"));
+  const commands = computed((): readonly Command[] => commandsFor(held.text(), settings(), skills(), cards()));
   const run = (command: Command): void => {
     // A skill is only put in the field, where the person writes what it is asked for; nothing is sent.
     if (command.skill !== undefined) {
@@ -125,6 +129,11 @@ export function BotMessageField(props: {
       return;
     }
     held.text.set("");
+    const card = cards().find((name) => name === command.name);
+    if (card !== undefined) {
+      props.cards.open(card);
+      return;
+    }
     switch (command.name) {
       case "/new":
         props.onNewTopic();

@@ -13,7 +13,8 @@ import { contextRing, contextRingSource, ringTokens } from "../src/logic/context
 import { modelTextOf } from "../src/logic/modelnames";
 import { listRoom } from "../src/logic/messagefield";
 import { WORDS } from "../src/logic/words";
-import { skillsFor, toolsFor } from "./skills";
+import type { CommandCards } from "../src/logic/commandcard";
+import { cardsFor, skillsFor, toolsFor } from "./skills";
 import { SkillsMenu, type SettingsPart } from "./skillsmenu";
 import { addFiles, heldOf, incomingOfPaste, removeFile } from "./botfiles";
 import { shadow } from "./raised";
@@ -114,6 +115,8 @@ export function BotField(props: {
   /** The messages that wait, none from an older server. */
   readonly waiting?: () => readonly Message[] | undefined;
   readonly waitingActions?: WaitingActions;
+  /** The chat's card: /queues, /today and /doctor open it, and are listed where the server has their reads. */
+  readonly cards?: CommandCards;
   /** Opens the bot's settings at a part of them; without it the field has no skills menu. */
   readonly onManage?: (part: SettingsPart) => void;
 }) {
@@ -128,7 +131,8 @@ export function BotField(props: {
   const menu = signal<MenuList | "menu" | undefined>(undefined);
   // "/" at the start of the line: the commands it lists, the one marked, and whether Esc put the list away for this text.
   const skills = skillsFor(props.client, props.chat, () => held.text().startsWith("/"));
-  const commands = computed((): readonly Command[] => commandsFor(held.text(), props.settings?.(), skills()));
+  const cards = cardsFor(props.client, () => held.text().startsWith("/"));
+  const commands = computed((): readonly Command[] => commandsFor(held.text(), props.settings?.(), skills(), props.cards === undefined ? [] : cards()));
   const marked = linkedSignal(() => {
     commands();
     return 0;
@@ -149,7 +153,9 @@ export function BotField(props: {
       return;
     }
     held.text.set("");
-    if (command.name === "/new") props.onNewChat?.();
+    const card = cards().find((name) => name === command.name);
+    if (card !== undefined) props.cards?.open(card);
+    else if (command.name === "/new") props.onNewChat?.();
     else if (command.name === "/reflect") props.onReview?.();
     else menu.set(command.name === "/model" ? "model" : "effort");
   };
