@@ -25,9 +25,17 @@ There is no command line for daily work ([ADR 0001](docs/adr/0001-direction.md),
 
 ## Install
 
-You need [Bun](https://bun.com), git, and at least one of the agents above, installed and signed in: operad uses your own agents and logins. The desktop app also needs macOS and [Native Shell](https://nsh.dev) (`nsh`) with Rust to package it.
+On a Mac with Apple Silicon and macOS 14 or newer, download the disk image from the [latest release](https://github.com/hisea/operad/releases/latest) and move operad to Applications, or:
 
-From a clone of this repository:
+```sh
+brew install --cask hisea/tap/operad
+```
+
+Open the app: it brings its server. You also need git and at least one of the agents above, installed and signed in: operad uses your own agents and logins. `brew uninstall` removes the app and the service it installed, and leaves your data in `~/.operad`.
+
+### From source
+
+For Linux and Intel Macs, or to work on operad. You need [Bun](https://bun.com) too; the desktop app needs macOS and [Native Shell](https://nsh.dev) (`nsh`) with Rust to package it. From a clone of this repository:
 
 ```sh
 bun install
@@ -79,7 +87,7 @@ Each task is in a queue. A queue names the agents that work on it and how many o
 
 ## Status
 
-operad is in development. It is a rewrite of [operad-io/operad](https://github.com/operad-io/operad) and has replaced it for its own daily work ([plan](docs/backlog/rewrite.md)). There is no published package or app download yet. Expect rough edges and changes.
+operad is in development. It is a rewrite of [operad-io/operad](https://github.com/operad-io/operad) and has replaced it for its own daily work ([plan](docs/backlog/rewrite.md)). Expect rough edges and changes.
 
 ## License
 

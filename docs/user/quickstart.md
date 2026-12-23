@@ -11,14 +11,16 @@ Both need git, and at least one coding agent signed in on the same computer: Cla
 
 ## Install the app
 
-A published download is not there yet. A release of the app is made from a clone, as said below.
+It needs macOS 14 or newer. Download the disk image from the [latest release](https://github.com/hisea/operad/releases/latest), or run `brew install --cask hisea/tap/operad`, which also puts `operad` on the PATH.
 
 1. Move `operad.app` to the Applications folder and open it.
 2. It asks once whether to keep operad running on this computer. Say yes.
 
 The app copies its server to `~/Library/Application Support/io.operad.desktop/server/` and the server runs from there, so the app can be moved or replaced while the server runs. A newer app copies its newer server and restarts it. A server that was installed from source is never changed by the app.
 
-For `operad` in a terminal, link the program the app holds into a folder the shell looks in:
+`brew upgrade` keeps the service; the app gives it the newer server at its next start. `brew uninstall` removes the app and the service it installed, and leaves `~/.operad`.
+
+For `operad` in a terminal without brew, link the program the app holds into a folder the shell looks in:
 
 ```sh
 ln -s /Applications/operad.app/Contents/Resources/bin/operad /usr/local/bin/operad
@@ -52,7 +54,7 @@ On a Mac with Apple Silicon, with the tailscale library built (`bash scripts/bui
 bun scripts/desktop-package.ts --release --sign "Developer ID Application: <name> (<team>)"
 ```
 
-The result in `dist/desktop/` carries the server and Bun, and is what a person downloads.
+The result in `dist/desktop/` carries the server and Bun. The published download is made and checked by `bun scripts/release.ts`, as the repository's `CONTRIBUTING.md` says.
 
 ## To a first task
 
