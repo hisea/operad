@@ -77,7 +77,7 @@ describe("Telegram in serve", () => {
     ]);
   });
 
-  test("the three card commands are answered by the server from its own reads, and reach no bot", async () => {
+  test("the four card commands are answered by the server from its own reads, and reach no bot", async () => {
     const root = await tempRoot();
     const home = join(root, "home");
     const folder = join(root, "helper");
@@ -90,10 +90,11 @@ describe("Telegram in serve", () => {
     const api = new QueuedApi();
     const serve = await startServe({ home, port: 0, log: () => undefined, doctorPath: "", telegram: { api, wait: instant } });
     running.push(serve);
-    api.deliver(update(100, 42, 42, "/queues"), update(101, 42, 42, "/today"), update(102, 42, 42, "/doctor"));
-    await api.until(() => api.sent.length === 3);
-    expect(api.sent.map((message) => message.text.split("\n", 1)[0]?.split(" ", 1)[0])).toEqual(["/queues", "/today", "/doctor"]);
+    api.deliver(update(100, 42, 42, "/queues"), update(101, 42, 42, "/today"), update(102, 42, 42, "/doctor"), update(103, 42, 42, "/usage"));
+    await api.until(() => api.sent.length === 4);
+    expect(api.sent.map((message) => message.text.split("\n", 1)[0]?.split(" ", 1)[0])).toEqual(["/queues", "/today", "/doctor", "/usage"]);
     expect(api.sent[2]?.text).toContain("OK · Database: No errors");
+    expect(api.sent[3]?.text).toContain("Not current: no usage source for fake");
     expect((await serve.chats.get("bot-helper"))?.messages ?? []).toEqual([]);
   });
 

@@ -444,3 +444,46 @@ field, rows of 36 below, arrows, Return and Esc.
   commands.
 - Nothing in it changes or ends something. It brings no new word; the
   dialog's accessible name is "operad".
+
+Updated 2026-12-23: **a project has no chat of its own** (the owner's
+decision; boards and words approved the same day). A bot is where a person
+talks about a project. The board `Project`, which draws a project's chat, is
+out of date; so is the "New bot" card of `Setup`.
+
+- `ProjectTasks`, `ProjectTasksEmpty` (light and dark) and `ProjectNoBot`: a
+  project opens on its tasks. It is the Tasks page of one project: the
+  project's name as the title, the groups Pending, Working and Queued, the
+  same rows, and the pills Active, Done and Closed. With no task yet: "No task
+  yet", the line "Tasks are opened by your bots. Ask one to open the first
+  task." and the button below it.
+- `ProjectAsk` and `ProjectAskChat` (light and dark): one button left of the
+  pills. With one bot it reads "Ask" and the bot's name; with several, "Ask a
+  bot" with a menu of the bots; with none there is no button, and an empty
+  project says "Tasks are opened by your bots. Make a bot first." above "New
+  bot". A press opens the bot's Main chat with "About" and the project's name,
+  a colon and a space in the message field, the cursor after it. Nothing is
+  sent.
+- `SetupBot`, `SetupBotDark`, `SetupBotZh`: the first run makes the first
+  bot on the page of the agents. The "New bot" card holds Name, filled with
+  "Assistant", and Agent, filled with the first agent that is logged in, and
+  the button "Create". With no agent ready the card is as `SetupNone` draws
+  it.
+- `FirstBotChat`, `FirstBotChatDark`, `FirstBotChatAdd`: the bot's chat opens
+  after Create. Before the first message Main's line reads "No message yet"
+  and the chat shows the bot's name with "is ready", the line "Write to it
+  below, or start with one of these." and three rows: "Make something new"
+  ("Say what you want. No code needed."), "Add a project" ("Give it a folder.
+  It opens tasks there and follows them.") and "Do something on a schedule"
+  ("Every morning, a summary of what was merged."). A press puts the start of
+  a message in the field and sends nothing: "I want to make ", "Add the
+  project in the folder ", "Every morning at 9, ". The rows go with the first
+  message.
+- In Chinese: 问 and the bot's name, 问 Bot, 关于 and the project's name with
+  a full-width colon, 还没有任务, 任务由你的 Bot 来开。让其中一个开第一个任务。,
+  任务由你的 Bot 来开。请先新建一个 Bot。, 助手, 还没有消息, the bot's name and
+  已就绪, 在下面给它写消息，或者从这几项开始。, 做个新东西 (说说你想要什么，
+  不需要懂代码。, 我想做一个), 添加一个项目 (给它一个文件夹。它会在那里开任务
+  并跟进。, 添加这个文件夹里的项目：), 定时做一件事 (每天早上，总结合并了什么。,
+  每天早上 9 点，).
+- The phone's boards are `ios/design/boards/PhoneProject*` and
+  `PhoneFirstChat*`.

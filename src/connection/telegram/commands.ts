@@ -268,7 +268,7 @@ export function doctorText(answer: DoctorAnswer, now: number): string {
   return lines.join("\n");
 }
 
-const windowName = (window: SubscriptionUsageWindow): string => (window.group === undefined ? window.label : `${window.label} ${window.group}`);
+const windowName = (window: SubscriptionUsageWindow): string => (window.group === undefined ? window.label : `${window.label}, ${window.group}`);
 const atLimit = (window: SubscriptionUsageWindow): boolean => window.limited === true || window.leftPercent <= 0;
 const percentLeft = (window: SubscriptionUsageWindow): number => Math.round(Math.min(100, Math.max(0, window.leftPercent)));
 /** A time to or since, to the nearest minute, as the apps' rows say it. */
