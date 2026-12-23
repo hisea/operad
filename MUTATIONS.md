@@ -6077,3 +6077,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-bhsf-M36 | ios/app/root.tsx | the chat standing where a bot's page would was not told it is covered | `ios/app/commandcard.test.tsx: the chat that stands where a bot's page would, on a server without one, closes its card too` |
 | 261223-bhsf-M37 | ios/app/root.tsx | a task or topic page was not told it is covered | `ios/app/commandcard.test.tsx: a bot's chat closes its card too, when a task is opened from it` |
 | 261223-bhsf-M38 | ios/app/commandcard.tsx | a long machine name pushed the node's state off the card | `ios/app/commandcard.test.tsx: PhoneQueues 8: on a screen of 320 a long machine name is cut and its state stays whole` |
+| 261223-ca3u-M1 | desktop/app/botshell.tsx | the column scroll began at the first row, clipping its border | `desktop/app/App.test.tsx: a bot's page gives the first row room for its selected border` |
+| 261223-ca3u-M2 | desktop/src/logic/botpage.ts | a chat's second line kept its Markdown as written | `desktop/test/logic/botpage.test.ts: a chat's second line is the text a reader sees, with no Markdown marks and on one line` |
+| 261223-ca3u-M3 | desktop/src/logic/words.ts | the Chinese Monday was named in English | `desktop/test/logic/botpage.test.ts: a time of yesterday at the same hour is not said as today's` |

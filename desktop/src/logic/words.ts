@@ -853,6 +853,18 @@ const zhHans: Words = {
   logInFirst: "请先登录一个 Agent。",
 };
 
+/** The weekdays' names, Monday first (1 to 7 in the API). */
+export const WEEKDAYS: Readonly<Record<Language, { readonly short: readonly string[]; readonly long: readonly string[] }>> = {
+  en: {
+    short: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    long: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+  },
+  "zh-Hans": {
+    short: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
+    long: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
+  },
+};
+
 /** The words of each language, for a test or a table to read whole. */
 export const WORD_TABLES: Readonly<Record<Language, Words>> = { en, "zh-Hans": zhHans };
 
