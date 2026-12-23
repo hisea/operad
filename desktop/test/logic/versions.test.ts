@@ -35,13 +35,12 @@ describe("the version lines at the bottom of Settings", () => {
 describe("the server's version", () => {
   /** A client whose answers the test gives one by one. */
   function held() {
-    const pending: PromiseWithResolvers<RunningVersion>[] = [];
+    const pending: { readonly resolve: (answer: RunningVersion) => void; readonly reject: (error: Error) => void }[] = [];
     const client = {
-      readVersion: (): Promise<RunningVersion> => {
-        const next = Promise.withResolvers<RunningVersion>();
-        pending.push(next);
-        return next.promise;
-      },
+      readVersion: (): Promise<RunningVersion> =>
+        new Promise((resolve, reject) => {
+          pending.push({ resolve, reject });
+        }),
     };
     const seen: (string | undefined)[] = [];
     const version = new ServerVersion((value) => seen.push(value));
