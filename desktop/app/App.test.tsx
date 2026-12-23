@@ -638,7 +638,9 @@ test("on first open with no server, asks once, registers the service and waits f
   ]);
   expect(w.ran.some((args) => args.length === 2 && args[1] === "serve")).toBe(false);
   expect(w.items.get(LOCAL)).toBe("t-local");
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
+  // The server has a bot and a project: once they are read, the app notes that its first run needs no page.
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").setupDone !== undefined);
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"], askedService: true });
   await app.waitUntil(() => w.trays.at(-1) === "2");
 });
 
