@@ -383,6 +383,41 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 | Dreaming | 梦境整理 |
 | Once a night at 03:30, Dreaming looks at the bot's memory and proposes how to tidy it. | 每天凌晨 3:30 看一遍 Bot 的记忆，提议怎么整理。 |
 | Dream now | 立即整理 |
+| Show the queues and what waits in them | 查看队列和在其中等待的任务 |
+| Show what happened today | 查看今天发生了什么 |
+| Check the server and what it connects to | 看看服务器和它连接的东西是否正常 |
+| Only you see this | 只有你能看到 |
+| 2 of 3 places taken (2 of 3) | 已占 2 个空位，共 3 个 |
+| 4 more (4) | 还有 4 个 |
+| Queue pi (pi) | 队列 pi |
+| Queued, waiting | 排队，等待中 |
+| asks a question | 提了一个问题 |
+| Opened today | 今天新开 |
+| Waiting for you | 等你处理 |
+| Merged today | 今天合并 |
+| Sent back most | 退回最多 |
+| sent back 1 time (1) | 退回 1 次 |
+| No problems | 没有问题 |
+| 1 problem (1) | 1 个问题 |
+| 2 problems (2) | 2 个问题 |
+| OK | 正常 |
+| Problem | 问题 |
+| Database | 数据库 |
+| Telegram | Telegram |
+| Tailscale | Tailscale |
+| Disk | 磁盘 |
+| up 3d 4h (3 days 4 hours) | 已运行 3 天 4 小时 |
+| No errors | 没有错误 |
+| 2 ready (2) | 2 个可用 |
+| 1 running (1) | 1 个在运行 |
+| 1 folder found (1) | 找到 1 个文件夹 |
+| 3 folders found (3) | 找到 3 个文件夹 |
+| 12.4 GB used by operad (12.4 GB) | operad 占用 12.4 GB |
+| 212 GB free (212 GB) | 剩余 212 GB |
+| Telegram refuses the token of the bot Assistant (Assistant) | Telegram 拒绝了 Bot Assistant 的 token |
+| Paste a new token in Settings, Telegram. | 在设置的 Telegram 里填入新的 token。 |
+| The folder of harbor is missing (harbor) | harbor 的文件夹不见了 |
+| It was at ~/code/harbor. Put the folder back, or remove the project. (a path) | 它原来在 ~/code/harbor。把文件夹放回去，或者移除这个项目。 |
 | Worker nodes | Worker 节点 |
 | Online | 在线 |
 | Offline | 离线 |
@@ -542,6 +577,7 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 - The line that refuses a plain HTTP address beyond this network, on Pair in the desktop and phone apps: "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address." (HTTP 只能用于本网络里的地址：私有 IP、.local 名字，或不带点的名字。这个地址请用 https。); owner, 2026-12-22. The apps send nothing to such an address, typed, linked, scanned or saved earlier. Plain HTTP is for loopback, private and link-local IP addresses, `.local` names and names without a dot; a public address, `*.ts.net` and 100.64.0.0/10 need https. The desktop app alone takes `*.ts.net` and Tailscale IP addresses in plain HTTP too: a server whose tailnet has no HTTPS certificates gives out an `http://` address, and the computer's own Tailscale encrypts the way there.
 - The line of a stream that was stopped because one line or event of it was over 16 MiB, shown where a person sees a stream's failure (the desktop's Terminal page): "an event of the stream is larger than 16 MiB" (收到的一条数据超过 16 MiB，已停止读取); owner, 2026-12-22.
 - "Expand the message box" (放大输入框) and "Collapse the message box" (收起输入框), the tooltip and the screen-reader name of the line on the top right corner of every message field of the desktop (a bot's chat, a project's chat, a task's message), which tells a screen reader whether the field is expanded; approved by the owner 2026-12-22.
+- The card of `/queues`, `/today` and `/doctor` in the apps and the same three commands in Telegram (task 261223-bhsf; boards `Command*`, and `PhoneQueues`, `PhoneToday`, `PhoneDoctor`; English words approved by the owner 2026-12-22). The three are in the list "/" opens in every chat, with the lines "Show the queues and what waits in them" (查看队列和在其中等待的任务), "Show what happened today" (查看今天发生了什么) and "Check the server and what it connects to" (看看服务器和它连接的东西是否正常). What an app does with them is its own: nothing is sent to an agent or stored in the chat. The card says "Only you see this" (只有你能看到) and has the existing "Close"; a task that waits for tasks says the server's present "waiting for tasks: …". The other words of the card are the English rows of the table below that came with it. A code of the server that an app has no words for shows the server's own line. Telegram answers in English, only in the person's own chat with the bot. The Chinese of all these words was drafted by this task and waits for the owner.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
