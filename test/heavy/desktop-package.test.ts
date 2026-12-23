@@ -2,19 +2,23 @@
 // scripts/desktop-publish.ts), for real: the desktop app of this repository's
 // commit, in a repository of its own, packaged once with `nsh package`,
 // signed ad hoc with the Hardened Runtime, and published into a feed with a
-// throwaway updater key made in this test's folder. It needs a Mac with nsh
-// (MAC_TEST_FILES), and runs alone (SERIAL_TEST_FILES): the first package of a
-// folder builds nsh's release runner and the app's native crates, minutes of
-// compiling, which is why the tests that may package have long timeouts. Every
-// case uses the one folder `dist`, so only that first package compiles. Each
-// case makes what it needs (the updater key, the packaged app) when no case
-// before it did, so one can be run alone, as the check reruns a failed test.
+// throwaway updater key made in this test's folder; then a release build, from
+// a clone of this repository, whose `operad` runs with nothing of this machine.
+// It needs a Mac with nsh (MAC_TEST_FILES), and runs alone (SERIAL_TEST_FILES):
+// the first package of a folder builds nsh's release runner and the app's
+// native crates, minutes of compiling, which is why the tests that may package
+// have long timeouts. Every case but the release one uses the one folder
+// `dist`, so only the first package there compiles. Each case makes what it
+// needs (the updater key, the packaged app) when no case before it did, so one
+// can be run alone, as the check reruns a failed test.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { readPng } from "../../desktop/scripts/macos-icon.ts";
 import { signatureProblems } from "../../scripts/desktop-package.ts";
+import { BUN_VERSION } from "../../scripts/desktop-release.ts";
 
 const ROOT = resolve(import.meta.dir, "../..");
 // Off while no app package is released (owner, 2026-12-22): it builds for many
@@ -250,5 +254,93 @@ test.skipIf(!ready)("packages the real desktop app with its icon and its themes"
   for (const theme of themes) {
     const tokens = JSON.parse(readFileSync(join(ROOT, "desktop/themes", theme), "utf8")) as { $description: string };
     expect([theme, bundle.includes(tokens.$description)]).toEqual([theme, true]);
+  }
+}, BUILD_MS);
+
+// The tailscale library is built apart (scripts/build-libtailscale.sh, which
+// needs Go) and not committed: this checkout's, or the main checkout's of a
+// work tree. Without it a release cannot be made, and the test is skipped.
+const LIBRARY = "src/connection/tailnet/native/darwin-arm64/libtailscale.dylib";
+const MAIN = dirname(run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]).out.trim());
+const library = [ROOT, MAIN].map((folder) => join(folder, LIBRARY)).find((file) => existsSync(file));
+const releasable = ready && process.arch === "arm64" && library !== undefined;
+if (ready && !releasable) console.warn(`no release build here: it needs Apple Silicon and ${LIBRARY}`);
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address();
+  await new Promise<void>((done) => server.close(() => done()));
+  if (typeof address !== "object" || address === null) throw new Error("no port");
+  return address.port;
+}
+
+/** This repository's commit, cloned with only desktop/app checked out, and the throwaway updater key committed on top. */
+function keyedClone(name: string): string {
+  const clone = join(root, name);
+  const cloned = run(["git", "clone", "-q", "--shared", "--no-checkout", ROOT, clone]);
+  expect(cloned.out).toBe("");
+  run(["git", "-C", clone, "sparse-checkout", "set", "desktop/app"]);
+  expect(run(["git", "-C", clone, "checkout", "-q"]).code).toBe(0);
+  expect(run([process.execPath, "scripts/desktop-package.ts", "set-key", join(keys, "updater.pub"), "--repo", clone]).code).toBe(0);
+  const keyed = run(["git", "-C", clone, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qam", "the updater key"]);
+  expect(keyed.code).toBe(0);
+  return clone;
+}
+
+test.skipIf(!releasable)("a release build carries a server that runs with nothing of this machine", async () => {
+  const clone = keyedClone("release");
+  const out = join(root, "release-dist");
+  const given = process.versions.bun === BUN_VERSION ? ["--bun", process.execPath] : [];
+  const done = run([process.execPath, "scripts/desktop-package.ts", "--release", "--sign", "-", "--repo", clone, "--out", out, "--tailscale", library ?? "", ...given]);
+  expect(done.out).toContain("Made");
+  expect(done.code).toBe(0);
+  const app = join(out, "operad.app");
+  const server = join(app, "Contents/Resources/server");
+  expect(existsSync(join(server, "node_modules/@anthropic-ai/claude-agent-sdk"))).toBe(false);
+  expect(existsSync(join(server, "node_modules/@earendil-works/pi-coding-agent/package.json"))).toBe(true);
+
+  // An empty home, only the system's PATH, and no way to read this machine's checkouts or homes.
+  const work = join(root, "elsewhere");
+  const home = join(work, "home");
+  mkdirSync(home, { recursive: true });
+  const link = join(work, "operad");
+  symlinkSync(join(app, "Contents/Resources/bin/operad"), link);
+  const denied = [ROOT, MAIN, clone, ...[".operad", ".bun", ".pi"].map((name) => join(homedir(), name))];
+  const profile = join(work, "deny.sb");
+  writeFileSync(profile, `(version 1)\n(allow default)\n(deny file-read* ${denied.map((folder) => `(subpath ${JSON.stringify(folder)})`).join(" ")})\n`);
+  const sandbox = ["/usr/bin/sandbox-exec", "-f", profile];
+  expect(run([...sandbox, "/bin/cat", join(ROOT, "package.json")]).code).not.toBe(0);
+  const port = String(await freePort());
+  const operad = (...args: string[]): string[] => [
+    "/usr/bin/env", "-i", `HOME=${home}`, "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+    "OPERAD_SERVICE_LABEL=io.operad.test.desktop-release", `OPERAD_SERVICE_DIR=${join(work, "agents")}`,
+    ...sandbox, link, ...args,
+  ];
+
+  const before = run(operad("doctor", "--port", port), work);
+  expect(before.out).toContain("agent pi: runs inside the server");
+  const copies = join(home, "Library/Application Support/io.operad.desktop/server");
+  expect(readdirSync(copies)).toHaveLength(1);
+
+  const serve = Bun.spawn({ cmd: operad("serve", "--port", port), cwd: work, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  try {
+    let said = "";
+    await new Promise<void>((up, failed) => {
+      const read = async (stream: ReadableStream<Uint8Array>): Promise<void> => {
+        for await (const chunk of stream) {
+          said += Buffer.from(chunk).toString("utf8");
+          if (said.includes("serving on ")) up();
+        }
+      };
+      void Promise.all([read(serve.stdout), read(serve.stderr)]).then(() => failed(new Error(`the server ended: ${said}`)), failed);
+    });
+    expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBeLessThan(500);
+    expect(run(operad("doctor", "--port", port), work).out).toContain("agent pi: runs inside the server");
+    const paired = run(operad("pair", "--port", port, "--show-token"), work);
+    expect(paired.code).toBe(0);
+  } finally {
+    serve.kill();
+    await serve.exited;
   }
 }, BUILD_MS);

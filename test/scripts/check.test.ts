@@ -167,6 +167,7 @@ describe("scripts/check.ts path table", () => {
     expect(isSharedPath("src/connection/api.json")).toBe(true);
     expect(isSharedPath("desktop/src/api/operad-api.ts")).toBe(true);
     expect(isSharedPath("desktop/src/api/other.ts")).toBe(true);
+    expect(isSharedPath("desktop/test/fixtures.ts")).toBe(true);
     expect(isSharedPath("desktop/src/logic/session.ts")).toBe(false);
     expect(isSharedPath("src/connection/http.ts")).toBe(false);
   });

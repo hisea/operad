@@ -26,11 +26,11 @@ operad mcp --url http://127.0.0.1:8766/mcp --token-file <file>
 
 `OPERAD_TOKEN` can hold the token instead of a file, and `OPERAD_MCP_URL` the address.
 
-The repository's `skills/lead` folder is a skill that says how to lead. Link it into the agent's skills folder.
+The `skills/lead` folder is a skill that says how to lead. From a clone of the repository, link it into the agent's skills folder. With the app, it is under `~/Library/Application Support/io.operad.desktop/server/<version>/`; the version changes with the app, so copy the folder, and copy it again after an update.
 
 ## Its tools
 
-- `list_projects`, `list_tasks`, `read_task` and `list_inbox` read.
+- `list_projects`, `list_tasks`, `read_task`, `queue_status` and `list_inbox` read. `list_tasks` names each task's queue.
 - `open_task` opens a task: what to do, what it comes after, when it starts, its queue, model and checks. `open_review` opens a review of one.
 - `reply_to_task`, `rename_task`, `move_task_to_front`, `run_checks_again` and `close_task` steer it.
 - `accept_task` accepts one, when `openerMayAccept` of the project allows it, or passes on the person's own words.

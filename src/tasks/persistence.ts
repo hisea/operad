@@ -305,6 +305,7 @@ function decodeTask(id: string, data: JsonObject, beside: Beside): Task {
   const lastFailure = optionalText(data.lastFailure);
   const acceptedBy = optionalText(data.acceptedBy) as AcceptedBy | undefined;
   const result = optionalText(textOf("result"));
+  const stepAt = optionalNumber(data.stepAt);
   const mergingRevision = optionalNumber(data.mergingRevision);
   const prepareRun = optionalNumber(data.prepareRun) ?? 0;
   const failures = optionalNumber(data.failures);
@@ -383,6 +384,7 @@ function decodeTask(id: string, data: JsonObject, beside: Beside): Task {
     ...(result === undefined ? {} : { result }),
     ...(mergingRevision === undefined ? {} : { mergingRevision }),
     ...(changed === undefined ? {} : { changed }),
+    ...(stepAt === undefined ? {} : { stepAt }),
     ...(model === undefined ? {} : { model }),
     ...(agentModel === undefined ? {} : { agentModel }),
     ...(agent === undefined ? {} : { agent }),
@@ -554,6 +556,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.reports !== undefined) data.reports = task.reports.map((report) => ({ ...report }));
   if (task.reason !== undefined) data.reason = task.reason;
   if (task.step !== undefined) data.step = task.step;
+  if (task.stepAt !== undefined) data.stepAt = task.stepAt;
   if (task.lastFailure !== undefined) data.lastFailure = task.lastFailure;
   if (task.acceptedBy !== undefined) data.acceptedBy = task.acceptedBy;
   if (task.mergingRevision !== undefined) data.mergingRevision = task.mergingRevision;
@@ -832,9 +835,19 @@ export function saveTask(store: Store, task: Task, cause: string): Task {
 }
 
 /** Saves several tasks as `saveTask` saves one, all in one store write: every one of them is stored, or none. */
+function withStepAt(task: Task, before: Task | undefined): Task {
+  if (before !== undefined && (before.state !== task.state || before.step !== task.step)) {
+    return { ...task, stepAt: task.updatedAt };
+  }
+  if (task.stepAt !== undefined) return task;
+  if (before === undefined) return { ...task, stepAt: task.updatedAt };
+  return { ...task, stepAt: before.stepAt ?? before.updatedAt ?? task.createdAt };
+}
+
 export function saveTasks(store: Store, tasks: readonly Task[], cause: string): readonly Task[] {
   const copy = copyOf(store);
-  const pending = tasks.map((task) => taskWrites(store, task));
+  const timed = tasks.map((task) => withStepAt(task, copy.entry(task.id)?.task));
+  const pending = timed.map((task) => taskWrites(store, task));
   const stored = store.putMany(pending.flatMap((item) => item.writes), cause);
   let end = 0;
   return pending.map(({ task, beside, writes }) => {

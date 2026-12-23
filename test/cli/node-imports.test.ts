@@ -47,6 +47,8 @@ describe("the worker node's command", () => {
       "src/platform/index.ts",
       "src/platform/job-object.ts",
       "src/platform/load.ts",
+      // Whether this folder is a server the desktop app carries: the search for pi asks it, to find the pi shipped with one.
+      "src/platform/packaged.ts",
       "src/platform/path-program.ts",
       "src/platform/process-group.ts",
       "src/platform/process-tree.ts",

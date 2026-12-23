@@ -14,7 +14,7 @@ describe("renaming a task", () => {
       title: "new title",
     });
     expect((await ok(f, "list_tasks")).tasks).toEqual([
-      { task, project: "alpha", title: "new title", state: "working", step: "work" },
+      { task, project: "alpha", title: "new title", queue: "default", state: "working", step: "work" },
     ]);
     expect(await ok(f, "read_task", { task })).toMatchObject({
       task,

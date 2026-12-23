@@ -5,6 +5,7 @@
 import { expect, open, test } from "nsh/test";
 import { event, makeStandIn, routes, SERVER, TOKEN } from "./stand-in";
 import { longChat, NOW, pairByHand, visibleRow } from "./steps-fixture";
+import { message } from "../../desktop/test/fixtures";
 
 async function forget(): Promise<void> {
   const check = await open("./sim-check.tsx", { network: {} });
@@ -21,7 +22,7 @@ for (const [where, drag] of [["at the end", 0], ["in the middle", 500]] as const
       longChat(w);
       w.chatStreams["chat-t1"] = {
         body: "",
-        parts: meanwhile ? [{ delay: 1_000, body: event(6, { type: "message", message: { id: "m60", from: "agent", text: "Message number 60", attachments: [], time: NOW } }) }] : [],
+        parts: meanwhile ? [{ delay: 1_000, body: event(6, { type: "message", message: message("m60", "Message number 60", { time: NOW }) }) }] : [],
       };
       const app = await open("./App.tsx", { network: routes(w) });
       try {

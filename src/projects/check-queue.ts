@@ -103,8 +103,30 @@ export function giveCheckPlaceSlot(
 
 type CheckRunKind = "task" | "merge";
 
-interface Waiter {
+/** What one held place belongs to, for the queues answer and its change event. */
+export interface CheckPlaceEntry {
+  readonly queue: string;
   readonly kind: CheckRunKind;
+  readonly taskId?: string | undefined;
+  readonly taskIds?: readonly string[] | undefined;
+  readonly commands?: readonly string[] | undefined;
+}
+
+interface ActiveEntry extends CheckPlaceEntry {
+  readonly token: number;
+  readonly projectPath: string;
+}
+
+interface PlaceMeta {
+  readonly queue: string;
+  readonly kind: CheckRunKind;
+  readonly taskId?: string | undefined;
+  readonly taskIds?: readonly string[] | undefined;
+  readonly commands?: readonly string[] | undefined;
+  readonly onAcquired?: ((token: number) => void) | undefined;
+}
+
+interface Waiter extends PlaceMeta {
   readonly resolve: (acquired: boolean) => void;
   readonly onWait?: ((reason: string) => void) | undefined;
   readonly onStart?: (() => void) | undefined;
@@ -113,12 +135,48 @@ interface Waiter {
 
 interface CheckQueueState {
   active: number;
+  entries: ActiveEntry[];
   waiters: Waiter[];
   capacity: number | undefined;
   queue: string | undefined;
+  readonly projectPath: string;
 }
 
 const states = new Map<string, CheckQueueState>();
+const changeListeners = new Set<() => void>();
+let nextToken = 1;
+
+/** Calls `listener` after a check or command place is taken or given back. */
+export function watchCheckQueue(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => void changeListeners.delete(listener);
+}
+
+function notifyChange(): void {
+  for (const listener of [...changeListeners]) {
+    try {
+      listener();
+    } catch {
+      // A listener that fails does not stop the place change.
+    }
+  }
+}
+
+function addEntry(state: CheckQueueState, meta: PlaceMeta): void {
+  const taskIds = meta.taskIds ?? (meta.taskId === undefined ? [] : [meta.taskId]);
+  const entry: ActiveEntry = {
+    token: nextToken++,
+    projectPath: state.projectPath,
+    queue: meta.queue,
+    kind: meta.kind,
+    ...(taskIds.length === 0 ? {} : { taskId: taskIds[0], taskIds }),
+    ...(meta.commands === undefined ? {} : { commands: meta.commands }),
+  };
+  state.entries.push(entry);
+  state.active = state.entries.length;
+  meta.onAcquired?.(entry.token);
+  notifyChange();
+}
 
 function pump(key: string, state: CheckQueueState): void {
   for (;;) {
@@ -130,7 +188,7 @@ function pump(key: string, state: CheckQueueState): void {
     if (waiter === undefined) return;
     state.waiters.splice(at, 1);
     waiter.removeAbort();
-    state.active += 1;
+    addEntry(state, waiter);
     waiter.onStart?.();
     waiter.resolve(true);
   }
@@ -148,6 +206,13 @@ export interface AcquireCheckPlaceOptions extends CheckWaitHooks {
   readonly signal?: AbortSignal | undefined;
   /** The queue's own line, when it is not the project's checks queue. */
   readonly line?: string | undefined;
+  /** The tasks whose check or command step takes this place, for the queues answer. */
+  readonly taskId?: string | undefined;
+  readonly taskIds?: readonly string[] | undefined;
+  /** The commands that run in this place, for the queues answer. */
+  readonly commands?: readonly string[] | undefined;
+  /** Receives the place's token, to give back this exact place. */
+  readonly onAcquired?: ((token: number) => void) | undefined;
 }
 
 /**
@@ -158,7 +223,14 @@ export function acquireCheckPlace(options: AcquireCheckPlaceOptions): Promise<bo
   const key = lineKey(options.projectPath, options.line);
   let state = states.get(key);
   if (state === undefined) {
-    state = { active: 0, waiters: [], capacity: options.places, queue: options.queue };
+    state = {
+      active: 0,
+      entries: [],
+      waiters: [],
+      capacity: options.places,
+      queue: options.queue,
+      projectPath: canonicalPath(options.projectPath),
+    };
     states.set(key, state);
   }
   state.queue = options.queue;
@@ -172,10 +244,18 @@ export function acquireCheckPlace(options: AcquireCheckPlaceOptions): Promise<bo
     state.waiters.length === 0 &&
     (state.capacity === undefined || state.active < state.capacity)
   ) {
-    state.active += 1;
+    addEntry(state, options);
     options.onStart?.();
     return Promise.resolve(true);
   }
+  const meta: PlaceMeta = {
+    queue: options.queue,
+    kind: options.kind,
+    ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+    ...(options.taskIds === undefined ? {} : { taskIds: options.taskIds }),
+    ...(options.commands === undefined ? {} : { commands: options.commands }),
+    ...(options.onAcquired === undefined ? {} : { onAcquired: options.onAcquired }),
+  };
   return new Promise<boolean>((resolve) => {
     let waiter: Waiter | undefined;
     const onAbort = (): void => {
@@ -187,7 +267,7 @@ export function acquireCheckPlace(options: AcquireCheckPlaceOptions): Promise<bo
       cleanupIfIdle(key, state);
     };
     waiter = {
-      kind: options.kind,
+      ...meta,
       resolve,
       ...(options.onWait === undefined ? {} : { onWait: options.onWait }),
       ...(options.onStart === undefined ? {} : { onStart: options.onStart }),
@@ -202,13 +282,41 @@ export function acquireCheckPlace(options: AcquireCheckPlaceOptions): Promise<bo
 }
 
 /** Gives back one place taken in the project's checks queue, or in another queue's line. */
-export function releaseCheckPlace(projectPath: string, line?: string): void {
+export function releaseCheckPlace(projectPath: string, line?: string, token?: number): void {
   const key = lineKey(projectPath, line);
   const state = states.get(key);
   if (state === undefined) return;
-  if (state.active > 0) state.active -= 1;
+  const at = token === undefined
+    ? state.entries.findIndex((entry) => entry.projectPath === canonicalPath(projectPath))
+    : state.entries.findIndex((entry) => entry.token === token);
+  if (at >= 0) state.entries.splice(at, 1);
+  if (at >= 0) {
+    state.active = state.entries.length;
+    notifyChange();
+  } else if (state.active > 0) {
+    state.active -= 1;
+  }
   pump(key, state);
   cleanupIfIdle(key, state);
+}
+
+/** Every place held now in a project's queues, with what holds it. */
+export function checkQueueEntries(projectPath: string): readonly CheckPlaceEntry[] {
+  const path = canonicalPath(projectPath);
+  const entries: CheckPlaceEntry[] = [];
+  for (const state of states.values()) {
+    if (state.projectPath !== path) continue;
+    for (const entry of state.entries) {
+      entries.push({
+        queue: entry.queue,
+        kind: entry.kind,
+        ...(entry.taskId === undefined ? {} : { taskId: entry.taskId }),
+        ...(entry.taskIds === undefined ? {} : { taskIds: entry.taskIds }),
+        ...(entry.commands === undefined ? {} : { commands: entry.commands }),
+      });
+    }
+  }
+  return entries;
 }
 
 /** Applies a project's changed settings to the queues its command runs wait in. */

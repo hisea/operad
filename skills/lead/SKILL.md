@@ -10,7 +10,7 @@ them in the task, not only in prose.
 
 ## The tools
 
-Use `list_projects`, `list_tasks`, `read_task`, `open_task`, `open_review`,
+Use `list_projects`, `list_tasks`, `read_task`, `queue_status`, `open_task`, `open_review`,
 `reply_to_task`, `answer_question`, `rename_task`, `report_on_task`,
 `accept_task`, `dismiss_findings`, `close_task`, `move_task_to_front`,
 `run_checks_again` and `list_inbox`. Read before you act: `read_task` returns the rules, state, step,

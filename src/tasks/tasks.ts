@@ -604,6 +604,14 @@ class TaskService implements Tasks {
     return this.places.queuePlacesUsed(queue);
   }
 
+  activeTaskPlaces(owner: TaskOwner): readonly { readonly queue: string; readonly taskId: string }[] {
+    return this.places.activeTaskPlaces(owner);
+  }
+
+  agentSessionCounts(owners?: readonly TaskOwner[]): Readonly<Record<string, number>> {
+    return this.places.runningAgentCounts(owners);
+  }
+
   tick(now?: number): TickResult {
     const reopened = this.schedules.fireRepeats(now);
     const started = this.starting.startQueued(now);

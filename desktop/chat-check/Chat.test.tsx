@@ -3,6 +3,8 @@
 // stream's events. The app's clock is manual: only `app.wait` moves it.
 import { expect, open, test } from "nsh/test";
 import { MOTION_MS } from "../src/logic/motion";
+import { chat as fixtureChat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
+import type { ChainLink, Chat, ChatSkill, ChatTools, LinkProgress, Message, MessageToolItem, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 
 interface Call {
   readonly name: string;
@@ -11,19 +13,8 @@ interface Call {
 
 type Answer = { readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string } };
 
-const message = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, from: "agent", text, attachments: [], time: 1, ...extra });
-
-const task = (state: string, extra: Record<string, unknown> = {}) => ({
-  id: "t9",
-  title: "Fix the login page",
-  owner: { type: "project", id: "p1" },
-  state,
-  queue: "default",
-  chat: "chat-task-aaaa",
-  createdAt: 1,
-  updatedAt: 1,
-  ...extra,
-});
+const task = (state: TaskState, extra: Partial<TaskSummary> = {}): TaskSummary =>
+  fixtureTask("t9", { title: "Fix the login page", state, chat: "chat-task-aaaa", ...extra });
 
 /** The box of a view the page drew; a test that asks for one that is not there fails. */
 const boxOf = (app: { layout: (id: string) => { x: number; y: number; width: number; height: number } | null }, id: string) => {
@@ -35,17 +26,8 @@ const boxOf = (app: { layout: (id: string) => { x: number; y: number; width: num
 // A person's message and the reply to it: nothing runs, so the field's button is Send.
 const answered = [message("m1", "Fix the login page", { from: "person" }), message("m0", "Done.")];
 
-const chat = (extra: Record<string, unknown> = {}) => ({
-  id: "chat-task-aaaa",
-  kind: "bot",
-  owner: "scout",
-  agent: "claude",
-  messages: [message("m1", "Fix the login page", { from: "person" })],
-  questions: [],
-  answered: [],
-  lastEventId: "5",
-  ...extra,
-});
+const chat = (extra: Partial<Chat> = {}): Chat =>
+  fixtureChat({ id: "chat-task-aaaa", owner: "scout", messages: [message("m1", "Fix the login page", { from: "person" })], ...extra });
 
 interface World {
   read: unknown;
@@ -581,21 +563,20 @@ test("the brief embedded in the first task message folds into one Brief line and
     }),
   );
   w.answers["readTask"] = () => ({
-    value: {
-      ...task("working", { step: "work" }),
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: ["Fix the bug"],
-      brief: ".operad/brief/work.md",
-      reports: [],
-    },
+    delay: 1_000,
+    value: taskDetail(task("working", { step: "work" }), { instructions: ["Fix the bug"], brief: ".operad/brief/work.md" }),
   });
-  const { app } = await openChat(w);
+  const { app, named, push } = await openChat(w);
   await app.waitFor("id:brief:m1");
+  // Before readTask answers: the person's text is shown, the brief is folded and its file is not yet named.
+  expect(app.shows("id:message:m1 >> text:Fix the bug")).toBe(true);
   expect(app.shows("id:brief:m1 >> text:Brief")).toBe(true);
-  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
+  expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(false);
+  expect(app.shows("id:brief-body:m1")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("Commit your changes"))).toBe(false);
+  await app.wait(1_000);
+  await app.waitFor("id:brief:m1 >> text:.operad/brief/work.md");
   expect(app.shows("id:message:m1 >> text:Fix the bug")).toBe(true);
   expect(app.shows("id:brief-body:m1")).toBe(false);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
@@ -604,6 +585,18 @@ test("the brief embedded in the first task message folds into one Brief line and
   await app.waitFor("id:brief-body:m1");
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(true);
   expect(app.texts().some((line) => line.includes("Commit your changes before finishing."))).toBe(true);
+  // Events of the running task leave it open, and once folded it stays folded.
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "message", message: message("m2", "Looking at the tests.") }, "6");
+  await push(1, { type: "item", index: 0, at: 0, item: step("read_file", "a.ts") }, "7");
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:run:2:0");
+  expect(app.shows("id:brief-body:m1")).toBe(true);
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1", { state: "gone" });
+  await push(1, { type: "item", index: 1, at: 0, item: step("run_command", "bun test") }, "8");
+  await app.waitFor("id:run:2:0 >> text:2 steps");
+  expect(app.shows("id:brief-body:m1")).toBe(false);
 });
 
 test("a chip in a task's brief is a chip too, in the brief's small text, and does not make its line taller", async () => {
@@ -617,7 +610,7 @@ test("a chip in a task's brief is a chip too, in the brief's small text, and doe
       }),
     );
   const w = brief(`After ${A}.`);
-  w.answers["readTask"] = () => ({ value: { ...task("working", { step: "work" }), after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: ["Fix the bug"], brief: ".operad/brief/work.md", reports: [] } });
+  w.answers["readTask"] = () => ({ value: taskDetail(task("working", { step: "work" }), { instructions: ["Fix the bug"], brief: ".operad/brief/work.md" }) });
   const { app } = await openChat(w);
   await app.host.send("known", [held(A, "done")]);
   await app.waitFor("id:brief:m1");
@@ -747,6 +740,34 @@ test("while a question is open it docks at the chat's foot in place of the messa
   await app.waitUntil(() => app.viewStyle("id:send")?.backgroundColor !== "#efeff3ff");
 });
 
+test("a docked question keeps its typed answer and pick across live events, then sends what was typed", async () => {
+  const choices = [{ label: "Keep them" }, { label: "Clear them" }];
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: task("working", { step: "work" }),
+      questions: [{ id: "q1", text: "Keep old chats?", askedAt: 1, freeText: true, multiple: true, choices }],
+    }),
+  );
+  w.answers["answerQuestion"] = (args) => ({ value: { chat: args[0], question: args[1] } });
+  const { app, named, push } = await openChat(w);
+  await app.waitFor("id:answer:q1");
+  await app.type("id:answer:q1", "half-written");
+  await app.press("id:choice:q1:0");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  expect(app.viewStyle("id:choice:q1:0")?.cornerRadii).toEqual([12, 12, 12, 12]);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  await push(1, { type: "message", message: message("m2", "Looking at the tests.") }, "6");
+  await push(1, { type: "item", index: 0, at: 0, item: step("read_file", "a.ts") }, "7");
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:run:2:0");
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  await app.press("id:submit-answer:q1");
+  await app.waitUntil(() => named("answerQuestion").length === 1);
+  expect(named("answerQuestion")[0]?.args).toEqual(["chat-task-aaaa", "q1", { choices: ["Keep them"], text: "half-written" }]);
+});
+
 test("an agent's message shows its agent's mark in a round and a Copy button that copies its Markdown source", async () => {
   const markdown = "Fix **the parser** with `bun test`.";
   const w = world(
@@ -798,16 +819,7 @@ test("a task's chat signs an agent's message with the agent's mark, which carrie
 test("a task chat shows Checks and After it metadata rows from readTask and queued tasks", async () => {
   const w = world(chat({ kind: "task", owner: "t9", task: task("pending", { reason: "Waiting for acceptance" }) }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...task("pending", { reason: "Waiting for acceptance" }),
-      after: [],
-      checks: ["bun test"],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      check: { passed: false, current: true, reason: "test failed", logTail: "assertion failed at line 42" },
-    },
+    value: taskDetail(task("pending", { reason: "Waiting for acceptance" }), { checks: ["bun test"], check: { passed: false, current: true, reason: "test failed", logTail: "assertion failed at line 42" } }),
   });
   w.answers["listTasks"] = () => ({
     value: {
@@ -852,17 +864,7 @@ test("a failed readTask shows the error while keeping the brief folded, and relo
       return { refusal: { status: 503, message: "task store unavailable" } };
     }
     return {
-      value: {
-        ...pendingTask,
-        after: [],
-        checks: ["bun test"],
-        doneBy: "accept",
-        openerMayAccept: false,
-        instructions: ["Fix the bug"],
-        brief: ".operad/brief/work.md",
-        reports: [],
-        check: { passed: true, current: true },
-      },
+      value: taskDetail(pendingTask, { checks: ["bun test"], instructions: ["Fix the bug"], brief: ".operad/brief/work.md", check: { passed: true, current: true } }),
     };
   };
   const { app, named, push } = await openChat(w);
@@ -935,7 +937,7 @@ test("a task whose detail could not be read is read again when its page is left 
   w.answers["readTask"] = () => {
     attempts += 1;
     if (attempts === 1) return { refusal: { status: 503, message: "task store unavailable" } };
-    return { value: { ...pendingTask, after: [], doneBy: "accept", openerMayAccept: false, instructions: ["Fix the bug"], brief: ".operad/brief/work.md", reports: [], check: { passed: true, current: true } } };
+    return { value: taskDetail(pendingTask, { instructions: ["Fix the bug"], brief: ".operad/brief/work.md", check: { passed: true, current: true } }) };
   };
   const { app } = await openChat(w);
   await app.waitFor("id:detail-error");
@@ -973,17 +975,7 @@ test("a failed readTask shows Try again beside the error while keeping the brief
       return { refusal: { status: 503, message: "task store unavailable" } };
     }
     return {
-      value: {
-        ...pendingTask,
-        after: [],
-        checks: ["bun test"],
-        doneBy: "accept",
-        openerMayAccept: false,
-        instructions: ["Fix the bug"],
-        brief: ".operad/brief/work.md",
-        reports: [],
-        check: { passed: true, current: true },
-      },
+      value: taskDetail(pendingTask, { checks: ["bun test"], instructions: ["Fix the bug"], brief: ".operad/brief/work.md", check: { passed: true, current: true } }),
     };
   };
   const { app } = await openChat(w);
@@ -1041,21 +1033,12 @@ test("a 200-line failed check log keeps its own bounded box while the header scr
     }),
   );
   w.answers["readTask"] = () => ({
-    value: {
-      ...task("pending", { reason: "its checks failed twice" }),
-      after: [],
-      checks: ["bun test"],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      check: {
+    value: taskDetail(task("pending", { reason: "its checks failed twice" }), { checks: ["bun test"], check: {
         passed: false,
         current: true,
         reason: "2 tests failed in verify.sh",
         logTail: logLines.join("\n"),
-      },
-    },
+      } }),
   });
   const { app } = await openChat(w, undefined, { width: 700, height: 500 });
   await app.waitFor("id:message:m20");
@@ -1098,16 +1081,7 @@ test("a task that is working again hides an earlier failed check from its header
   const pendingTask = task("pending", { reason: "its checks failed" });
   const w = world(chat({ kind: "task", owner: "t9", task: pendingTask }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...pendingTask,
-      after: [],
-      checks: ["bun test"],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      check: { passed: false, current: true, reason: "test failed", logTail: "FAIL old.test.ts" },
-    },
+    value: taskDetail(pendingTask, { checks: ["bun test"], check: { passed: false, current: true, reason: "test failed", logTail: "FAIL old.test.ts" } }),
   });
   const { app, named, push } = await openChat(w);
   await app.waitFor("id:check-failure");
@@ -1141,7 +1115,7 @@ test("Done on a task with a waiting task shows 'Merging. When it is merged, <nex
   expect(app.shows("id:status:t9 >> text:Merging. When it is merged, Next step starts.")).toBe(true);
 });
 
-const step = (name: string, summary: string, extra: Record<string, unknown> = {}) => ({ kind: "tool", name, summary, result: "ok", ...extra });
+const step = (name: string, summary: string, extra: Partial<MessageToolItem> = {}): MessageToolItem => ({ kind: "tool", name, summary, result: "ok", ...extra });
 
 test("a run of 140 steps is one folded line whose opened list has no inner scroll and is reachable by scrolling the page; folding keeps its line in view", async () => {
   const items = Array.from({ length: 140 }, (_, index) => step(index % 2 === 0 ? "read_file" : "run_command", `call ${index + 1}`));
@@ -1197,7 +1171,6 @@ test("a run of 140 steps is one folded line whose opened list has no inner scrol
   await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
   expect(Math.round(app.layout("id:run:1:0")?.y ?? -1)).toBeLessThan(200);
 });
-
 
 test("Return opens a focused run line too", async () => {
   const w = world(
@@ -1370,15 +1343,7 @@ test("a queued task with no chat shows its instructions as person messages in or
   const queuedTask = task("queued", { title: "Not started yet" });
   const queued = world(chat({ kind: "task", owner: "t9", task: queuedTask, messages: [] }));
   queued.answers["readTask"] = () => ({
-    value: {
-      ...queuedTask,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: ["First instruction", "Second instruction"],
-      reports: [],
-    },
+    value: taskDetail(queuedTask, { instructions: ["First instruction", "Second instruction"] }),
   });
   const { app: queuedApp, named: queuedNamed, push: queuedPush } = await openChat(queued);
   await queuedApp.waitFor("id:message:instruction:0");
@@ -1411,15 +1376,7 @@ test("a queued task with no chat shows its instructions as person messages in or
     }),
   );
   started.answers["readTask"] = () => ({
-    value: {
-      ...startedTask,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: ["First instruction", "Second instruction"],
-      reports: [],
-    },
+    value: taskDetail(startedTask, { instructions: ["First instruction", "Second instruction"] }),
   });
   const { app: startedApp } = await openChat(started);
   await startedApp.waitFor("id:message:m2");
@@ -1660,7 +1617,7 @@ test("busy task chat: 600 events of the reply make no part of the page again, an
   const w = world(chat({ kind: "task", owner: "t9", task: task("working"), messages: BUSY_MESSAGES }));
   // The server's detail of the task changes in what the page does not show with every task event, as it does for real.
   let reads = 0;
-  w.answers["readTask"] = () => ({ value: { ...task("working"), after: [], checks: [], doneBy: "accept", openerMayAccept: true, instructions: [], reports: [], updatedAt: (reads += 1) } });
+  w.answers["readTask"] = () => ({ value: taskDetail(task("working"), { openerMayAccept: true, updatedAt: (reads += 1) }) });
   const { app, push } = await startBusyReply(w);
   const built = async (): Promise<Record<string, number>> => {
     const before = w.builds.length;
@@ -1751,16 +1708,7 @@ test("an opened running task ends with a working line: action, object and time, 
   const running = task("working", { step: "work" });
   const w = world(chat({ kind: "task", owner: "t9", task: running }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...running,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      links: [{ number: 1, kind: "code", state: "open", startedAt: 869_750 }],
-    },
+    value: taskDetail(running, { links: [{ number: 1, kind: "code", state: "open", startedAt: 869_750 }] }),
   });
   const { app, push } = await openChat(w, undefined, { time: 1_000_000 });
   await app.waitFor("id:working-line");
@@ -1838,16 +1786,7 @@ test("the working line is inside the scrolling list after the last message, foll
   );
   const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...running,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      links: [{ number: 1, kind: "code", state: "open", startedAt: 0 }],
-    },
+    value: taskDetail(running, { links: [{ number: 1, kind: "code", state: "open", startedAt: 0 }] }),
   });
   const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 100_000 });
   await app.waitFor("id:working-line");
@@ -1875,7 +1814,7 @@ test("the working line is inside the scrolling list after the last message, foll
 });
 
 // A task's id in a chat's text is a chip (boards Chat and ChipCopy; 261219-7tv3).
-const held = (id: string, state: string, extra: Record<string, unknown> = {}) => task(state, { id, chat: `chat-${id}`, ...extra });
+const held = (id: string, state: TaskState, extra: Partial<TaskSummary> = {}) => task(state, { id, chat: `chat-${id}`, ...extra });
 const A = "261219-aaaa";
 const B = "261219-bbbb";
 const chipOf = (id: string) => `id:chip:${id}`;
@@ -1883,13 +1822,13 @@ const idOf = (id: string) => `id:chip-id:${id}`;
 const stepsOf = (id: string) => `id:chip-steps:${id}`;
 
 /** A chat whose first message is `text`, shown with the tasks the app holds. */
-async function openChips(text: string, tasks: readonly Record<string, unknown>[], messages: readonly unknown[] = [], clipboardFails = false) {
+async function openChips(text: string, tasks: readonly TaskSummary[], messages: readonly Message[] = [], clipboardFails = false) {
   const w = world(chat({ messages: [message("m1", text), ...messages] }));
   const opened = await openChat(w, undefined, { width: 900, height: 600, time: 1_000_000, ...(clipboardFails ? { clipboardFails } : {}) });
   await opened.app.waitFor("id:message:m1");
   if (tasks.length > 0) {
     await opened.app.host.send("known", tasks);
-    await opened.app.waitFor(chipOf(String((tasks[0] as { id: unknown }).id)));
+    await opened.app.waitFor(chipOf(tasks[0]?.id ?? ""));
   }
   return { ...opened, w };
 }
@@ -2131,8 +2070,8 @@ test("a reply being written: a chip appears once the id is whole, and no event m
 test("the person's messages, the agent's replies and operad's messages show chips; an id the app does not know stays text, and goes back to text when the app forgets it", async () => {
   const { app } = await openChips(`Agent: ${A}.`, [], [
     message("m2", `Person: ${A}.`, { from: "person" }),
-    message("m3", `Session: ${A}, and 261219-cccc.`, { from: "session" }),
-    message("m4", `Server: \`${A}\`.`, { from: "server" }),
+    message("m3", `Session: ${A}, and 261219-cccc.`, { from: "person", sender: { type: "session", id: "s1" } }),
+    message("m4", `Server: \`${A}\`.`, { from: "person", sender: { type: "server" } }),
   ]);
   await app.waitFor("id:message:m4");
   expect(app.count(chipOf(A))).toBe(0);
@@ -3135,30 +3074,20 @@ test("the strip, the model's name and the list of commands are the board's sizes
 
 test("a chain's strip is made once while it stands: scroll steps and the events of the task make no new one, and the chat's list is not made again", async () => {
   const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
-  const progress = [
+  const progress: LinkProgress[] = [
     { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
     { kind: "check", doer: "exec", state: "passed", runs: 1, failures: 0, sentBack: 0 },
   ];
   const running = task("working", { step: "check", title: "Fix the login page", progress });
   const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...running,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      chain: [
+    value: taskDetail(running, { chain: [
         { kind: "code", doer: "agent", changes: true, reviews: false },
         { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
-      ],
-      links: [
+      ], links: [
         { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
         { number: 2, kind: "check", state: "passed", startedAt: 1_000, endedAt: 1_500 },
-      ],
-    },
+      ] }),
   });
   const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 2_000 });
   await app.waitFor("id:message:m30");
@@ -3185,7 +3114,7 @@ test("a chain's strip is made once while it stands: scroll steps and the events 
 
 test("a bot's chat and a project's own chat have no strip of steps, at the end of a long chat or anywhere in it", async () => {
   const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
-  for (const kind of ["bot", "project"]) {
+  for (const kind of ["bot", "project"] as const) {
     const { app } = await openChat(world(chat({ kind, owner: kind === "bot" ? "scout" : "p1", messages })), undefined, { width: 1000, height: 600 });
     await app.waitFor("id:message:m30");
     expect(app.shows("id:link-strip")).toBe(false);
@@ -3247,30 +3176,20 @@ async function moves(app: Awaited<ReturnType<typeof openChat>>["app"], w: World)
 
 const strippedWorld = (): World => {
   const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
-  const progress = [
+  const progress: LinkProgress[] = [
     { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
     { kind: "check", doer: "exec", state: "passed", runs: 1, failures: 0, sentBack: 0 },
   ];
   const running = task("working", { step: "check", title: "Fix the login page", progress });
   const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...running,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      chain: [
+    value: taskDetail(running, { chain: [
         { kind: "code", doer: "agent", changes: true, reviews: false },
         { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
-      ],
-      links: [
+      ], links: [
         { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
         { number: 2, kind: "check", state: "passed", startedAt: 1_000, endedAt: 1_500 },
-      ],
-    },
+      ] }),
   });
   return w;
 };
@@ -3825,4 +3744,554 @@ test("at the end of a chat, expanding and collapsing the field keeps the end in 
   await app.wait(1_000);
   expect(under()).toBe(before);
   expect(app.shows("id:jump")).toBe(false);
+});
+
+// --- A turn that runs in a chat with no task shows the working line, as a task's chat does ---------------------
+
+/** A bot's chat whose last message is the person's: a turn runs. */
+const turnWorld = (extra: Partial<Chat> = {}): World => world(chat({ messages: [message("m1", "Status?", { from: "person" })], waiting: [], ...extra }));
+
+test("the working line of a turn goes when reply text arrives, and stays gone once the text is the message", async () => {
+  const { app, push } = await openChat(turnWorld());
+  await app.waitFor("id:working-line");
+  await push(1, { type: "output", from: 0, text: "Hel" });
+  await app.waitUntil(() => app.shows("text:Hel"));
+  expect(app.count("id:working-line")).toBe(0);
+  await push(1, { type: "message", message: message("m2", "Done.") }, "6");
+  await app.waitFor("id:message:m2");
+  expect(app.count("id:working-line")).toBe(0);
+});
+
+test("the working line of a turn goes when the turn ends with a failure line", async () => {
+  const { app, push } = await openChat(turnWorld());
+  await app.waitFor("id:working-line");
+  await push(1, { type: "message", message: message("m2", "It failed.", { failed: true }) }, "6");
+  await app.waitFor("id:message:m2");
+  expect(app.count("id:working-line")).toBe(0);
+});
+
+test("the working line of a turn goes when the person stops it", async () => {
+  const w = turnWorld();
+  w.answers["stopChat"] = () => ({ value: { chat: "chat-task-aaaa", stopped: true } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:working-line");
+  await app.press("id:stop");
+  await app.waitFor("id:working-line", { state: "gone" });
+});
+
+test("the working line of a turn goes when the agent asks a question, and a task's chat is unchanged", async () => {
+  const { app, push } = await openChat(turnWorld());
+  await app.waitFor("id:working-line");
+  await push(1, { type: "question", question: { id: "q1", text: "Keep going?", askedAt: 1 } }, "6");
+  await app.waitFor("id:question-card:q1");
+  expect(app.count("id:working-line")).toBe(0);
+
+  const own = task("working", { step: "work" });
+  const { app: tasks } = await openChat(world(chat({ kind: "task", owner: "t9", task: own, messages: [message("m1", "Go", { from: "person" })], waiting: [] })));
+  await tasks.waitFor("id:working-line");
+  expect(tasks.count("id:working-line")).toBe(1);
+});
+
+test("a chat with no turn running shows no working line", async () => {
+  const { app } = await openChat(world(chat({ messages: answered, waiting: [] })));
+  await app.waitFor("id:message:m0");
+  expect(app.count("id:working-line")).toBe(0);
+});
+
+// --- A bot's skills in the list "/" ------------------------------------------
+
+/** A bot's chat with settings, and a server that says these skills of it; none set answers as an older server does. */
+function skillListWorld(skills?: ChatSkill[]): World {
+  const w = world(
+    chat({
+      messages: answered,
+      waiting: [],
+      settings: { model: { isDefault: true }, effort: { isDefault: true }, access: { isDefault: true }, options: { models: ["a/one"], typed: false, efforts: ["low"], access: ["plan"] } },
+    }),
+  );
+  w.answers["readChatTools"] = () => (skills === undefined ? { refusal: { status: 404, message: "no such call" } } : { value: { skills, toolServers: [] } });
+  return w;
+}
+
+test('"/" lists the bot\'s skills after the commands, and choosing one puts its name in the field and sends nothing', async () => {
+  const w = skillListWorld([{ name: "pdf", description: "Reads PDF files." }, { name: "new", description: "Named like a command." }]);
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:draft");
+  // The field has read once, for its skills button.
+  await app.waitUntil(() => named("readChatTools").length === 1);
+  const before = named("readChatTools").length;
+  await app.type("id:draft", "/");
+  await app.waitFor("id:command:/pdf");
+  expect(app.shows("id:command:/pdf >> text:Reads PDF files.")).toBe(true);
+  expect(app.layout("id:command:/pdf")?.y ?? 0).toBeGreaterThan(app.layout("id:command:/reflect")?.y ?? 0);
+  expect(app.shows("id:command:/new >> text:Named like a command.")).toBe(false);
+  await app.type("id:draft", "p");
+  await app.waitFor("id:command:/model", { state: "gone" });
+  await app.press("id:command:/pdf");
+  await app.waitFor("id:commands", { state: "gone" });
+  expect(app.value("id:draft")).toBe("/pdf ");
+  // The caret is at the end: what is typed next follows the name.
+  await app.keyboard.press("x");
+  expect(app.value("id:draft")).toBe("/pdf x");
+  expect(named("sendMessage")).toEqual([]);
+  expect(named("readChatTools").length).toBe(before + 1);
+  // Asked again the next time, so a skill added since shows.
+  w.answers["readChatTools"] = () => ({ value: { skills: [{ name: "tea" }], toolServers: [] } });
+  for (let left = "/pdf x".length; left > 0; left -= 1) await app.keyboard.press("Backspace");
+  await app.type("id:draft", "/");
+  await app.waitFor("id:command:/tea");
+  expect(named("readChatTools").length).toBe(before + 2);
+});
+
+test("a long list of skills scrolls, and the arrows keep the marked row in view", async () => {
+  const { app } = await openChat(skillListWorld(Array.from({ length: 30 }, (_, index) => ({ name: `skill-${String(index).padStart(2, "0")}` }))));
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "/skill");
+  await app.waitFor("id:command:/skill-00");
+  expect(app.layout("id:command-rows")?.height ?? 999).toBeLessThanOrEqual(240);
+  await app.keyboard.press("ArrowUp");
+  const box = boxOf(app, "id:command-rows");
+  const last = boxOf(app, "id:command:/skill-29");
+  expect(last.y + last.height).toBeLessThanOrEqual(box.y + box.height + 1);
+  // Return chooses the marked skill.
+  await app.keyboard.press("Enter");
+  expect(app.value("id:draft")).toBe("/skill-29 ");
+});
+
+test("a server that says nothing of skills lists only the commands", async () => {
+  const { app, named } = await openChat(skillListWorld());
+  await app.waitFor("id:draft");
+  await app.waitUntil(() => named("readChatTools").length === 1);
+  await app.type("id:draft", "/");
+  await app.waitFor("id:command:/model");
+  await app.waitUntil(() => named("readChatTools").length === 2);
+  expect(app.shows("id:command:/pdf")).toBe(false);
+  expect(app.shows("id:command:/reflect")).toBe(true);
+});
+
+// --- The skills menu (board ComposerSkills) ----------------------------------
+
+const SKILLS: ChatSkill[] = [
+  { name: "review", description: "Read the recent chats and propose what to remember." },
+  { name: "learn-link", description: "Fetch a page, a post or a video, write a summary in two languages and file it in the wiki with its tags and the notes it relates to." },
+  { name: "weread" },
+];
+const SERVERS: ChatTools["toolServers"] = [
+  { name: "wiki", state: "on" },
+  { name: "calendar", state: "waiting" },
+  { name: "linear", state: "off" },
+];
+
+/** A claude bot whose chat has the skills and tool servers given; `takes` is what the server's options say of claude. */
+function skillWorld(skills: ChatSkill[] | null = SKILLS, servers = SERVERS, takes = true): World {
+  const w = skillListWorld();
+  w.answers["readChatTools"] = () => (skills === null ? { refusal: { status: 404, message: "no such call" } } : { value: { skills, toolServers: servers } });
+  w.answers["readBotOptions"] = () => ({ value: { agents: [{ name: "claude", access: ["plan", "edits", "full"], efforts: ["low"], skills: takes, models: ["opus"], typed: false }], skills: [], folder: "" } });
+  return w;
+}
+
+async function openSkills(w: World) {
+  const opened = await openChat(w, undefined, { width: 1000, height: 800 });
+  await opened.app.waitFor("id:skills-menu");
+  await opened.app.press("id:skills-menu");
+  await opened.app.waitFor("id:skills-popup");
+  return opened;
+}
+
+const marked = (app: Opened): string | undefined => SKILLS.map((skill) => skill.name).find((name) => app.accessibility(`id:skill-row:${name}`)?.selected === true);
+
+test("the skills button stands between the plus and the model's name, and its menu lists the skills and the tool servers over the field", async () => {
+  const { app } = await openSkills(skillWorld());
+  const plus = boxOf(app, "id:add-file");
+  const button = boxOf(app, "id:skills-menu");
+  expect([button.width, button.height]).toEqual([32, 32]);
+  expect(button.x).toBe(plus.x + plus.width + 2);
+  expect(boxOf(app, "id:model-menu").x).toBeGreaterThan(button.x + button.width);
+  const popup = boxOf(app, "id:skills-popup");
+  const field = boxOf(app, "id:message-field");
+  // 360 wide with 6 of padding, its bottom 8 above the field, 22 in from the field's left edge.
+  expect(popup.width).toBe(360 - 12);
+  expect(popup.x).toBe(field.x + 22 + 6);
+  expect(popup.y + popup.height + 6 + 8).toBe(field.y);
+  expect(app.shows("id:skill-row:review >> text:Read the recent chats and propose what to remember.")).toBe(true);
+  // At most two lines of a description, 16 each.
+  expect(boxOf(app, "id:skill-description:learn-link").height).toBe(32);
+  expect(app.shows("id:skills-popup >> text:Tool servers")).toBe(true);
+  expect(app.shows("id:manage-skills >> text:Manage skills")).toBe(true);
+});
+
+test("with messages waiting over the field, the skills menu still opens 8 above the field and 22 in", async () => {
+  const w = skillWorld();
+  w.read = chat({ messages: answered, waiting: ["First", "Second"].map((text, index) => message(`w${index}`, text, { from: "person", time: 2_000 + index })) });
+  const { app } = await openSkills(w);
+  const popup = boxOf(app, "id:skills-popup");
+  const field = boxOf(app, "id:message-field");
+  expect(boxOf(app, "id:waiting").height).toBeGreaterThan(0);
+  expect(popup.x).toBe(field.x + 22 + 6);
+  expect(popup.y + popup.height + 6 + 8).toBe(field.y);
+});
+
+test("choosing a skill puts its name in place of the /word, keeps the rest, closes the menu, sends nothing and leaves the caret at the end", async () => {
+  const { app, named } = await openChat(skillWorld(), undefined, { width: 1000, height: 800 });
+  await app.waitFor("id:skills-menu");
+  await app.type("id:draft", "/old about tea");
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skills-popup");
+  await app.press("id:skill-row:learn-link");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  expect(app.value("id:draft")).toBe("/learn-link about tea");
+  await app.keyboard.press("x");
+  expect(app.value("id:draft")).toBe("/learn-link about teax");
+  expect(named("sendMessage")).toEqual([]);
+});
+
+test("in the skills menu the arrows, Home and End mark a skill and Return chooses it", async () => {
+  const { app, named } = await openSkills(skillWorld());
+  expect(marked(app)).toBe("review");
+  await app.keyboard.press("ArrowDown");
+  expect(marked(app)).toBe("learn-link");
+  await app.keyboard.press("ArrowUp");
+  await app.keyboard.press("ArrowUp");
+  expect(marked(app)).toBe("weread");
+  await app.keyboard.press("Home");
+  expect(marked(app)).toBe("review");
+  await app.keyboard.press("End");
+  expect(marked(app)).toBe("weread");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  expect(app.value("id:draft")).toBe("/weread ");
+  expect(named("sendMessage")).toEqual([]);
+});
+
+test("Escape closes the skills menu and gives the focus back to its button", async () => {
+  const { app } = await openSkills(skillWorld());
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  // Return presses what has the focus.
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:skills-popup");
+});
+
+test("the search narrows the skills and leaves the tool servers, says when no skill fits, and starts empty again", async () => {
+  const { app } = await openSkills(skillWorld());
+  await app.type("id:skill-search", "wiki");
+  await app.waitFor("id:skill-row:review", { state: "gone" });
+  expect(app.shows("id:skill-row:learn-link")).toBe(true);
+  expect(app.shows("id:tool-server:linear")).toBe(true);
+  await app.clear("id:skill-search");
+  await app.type("id:skill-search", "zz");
+  await app.waitFor("id:skills-empty");
+  expect(app.shows("id:skills-popup >> text:Nothing here")).toBe(true);
+  expect(app.shows("id:tool-server:wiki")).toBe(true);
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skill-row:review");
+  expect(app.value("id:skill-search")).toBe("");
+});
+
+test("a long list in the skills menu is 252 high and scrolls with the arrows", async () => {
+  const { app } = await openSkills(skillWorld(Array.from({ length: 30 }, (_, index) => ({ name: `skill-${String(index).padStart(2, "0")}` }))));
+  expect(boxOf(app, "id:skill-rows").height).toBe(252);
+  await app.keyboard.press("End");
+  const rows = boxOf(app, "id:skill-rows");
+  const last = boxOf(app, "id:skill-row:skill-29");
+  expect(last.y + last.height).toBeLessThanOrEqual(rows.y + rows.height + 1);
+});
+
+test("an agent that takes skills and has none, and no tool server, gets the menu with no search field", async () => {
+  const w = skillWorld([], []);
+  const { app } = await openSkills(w);
+  expect(app.shows("id:skill-search")).toBe(false);
+  expect(app.shows("id:skills-empty")).toBe(true);
+  expect(app.shows("id:tool-servers-empty")).toBe(true);
+  expect(app.shows("id:skills-popup >> text:Nothing here >> nth=1")).toBe(true);
+  // The keyboard is in the menu: Return presses its row to the bot's settings.
+  await app.keyboard.press("Enter");
+  await app.waitUntil(() => w.routes.length === 1);
+  expect(w.routes[0]).toMatchObject({ page: "botsettings", bot: "scout" });
+});
+
+for (const [name, made] of [
+  ["a server that cannot say", () => skillWorld(null, [])],
+  ["an agent that takes neither skills nor tool servers", () => skillWorld([], [], false)],
+] as const) {
+  test(`${name}: there is no skills button`, async () => {
+    const { app, named } = await openChat(made());
+    await app.waitUntil(() => named("readChatTools").length > 0);
+    expect(app.shows("id:add-file")).toBe(true);
+    expect(app.shows("id:skills-menu")).toBe(false);
+  });
+}
+
+test("the skills menu's list is read again each time it opens", async () => {
+  const w = skillWorld();
+  const { app } = await openSkills(w);
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  w.answers["readChatTools"] = () => ({ value: { skills: [{ name: "tea" }], toolServers: [{ name: "files", state: "on" }] } });
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skill-row:tea");
+  expect(app.shows("id:skill-row:review")).toBe(false);
+  expect(app.shows("id:tool-server:files")).toBe(true);
+});
+
+test('the list "/" is away while the skills menu is open', async () => {
+  const { app } = await openChat(skillWorld(), undefined, { width: 1000, height: 800 });
+  await app.waitFor("id:skills-menu");
+  await app.type("id:draft", "/");
+  await app.waitFor("id:commands");
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skills-popup");
+  await app.waitFor("id:commands", { state: "gone" });
+});
+
+for (const height of [800, 560]) {
+  test(`over an expanded message field the skills menu still opens 8 above it and stays in the chat area, in a window ${height} high`, async () => {
+    const { app } = await openChat(skillWorld(SKILLS, Array.from({ length: 8 }, (_, at) => ({ name: `server-${at}`, state: "on" as const }))), undefined, { width: 1100, height });
+    await app.waitFor("id:skills-menu");
+    await app.press("id:expand");
+    await app.press("id:skills-menu");
+    await app.waitFor("id:skills-popup");
+    await app.wait(MOTION_MS.popupIn);
+    const popup = boxOf(app, "id:skills-popup");
+    const field = boxOf(app, "id:message-field");
+    expect(popup.y + popup.height + 6 + 8).toBe(field.y);
+    expect(popup.y - 6).toBeGreaterThanOrEqual(boxOf(app, "id:chat-area").y);
+    expect(popup.x).toBe(field.x + 22 + 6);
+    // What gives way scrolls: the way to the bot's settings stays in the menu.
+    expect(app.layout("id:manage-skills")?.clipped).toBe(false);
+  });
+}
+
+// --- The button that jumps to the end of a chat or a running output (boards ChatJump) ---------------------------
+
+/** A task chat of 40 messages whose task is a chain; `links` are its records, and `progress` how each link stands. */
+function jumpWorld(progress: readonly LinkProgress[], links: readonly TaskLink[], chain: readonly ChainLink[]): World {
+  const running = task("pending", { title: "Four icons", reason: "waiting for acceptance", progress });
+  const w = world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: running,
+      messages: Array.from({ length: 40 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 })),
+    }),
+  );
+  w.answers["readTask"] = () => ({ value: taskDetail(running, { chain, links }) });
+  w.answers["readLinkFiles"] = () => ({ value: { files: [] } });
+  w.answers["readLinkOutput"] = (args) => ({ value: { number: Number(args[1]), kind: "check", state: "passed", output: "all passed" } });
+  return w;
+}
+
+const KINDS_OF_JUMP = [
+  { kind: "code", doer: "agent" },
+  { kind: "check", doer: "exec" },
+  { kind: "review", doer: "agent" },
+] as const;
+const stripChain: ChainLink[] = KINDS_OF_JUMP.map(({ kind, doer }) => ({ kind, doer, changes: kind === "code", reviews: kind === "review", ...(doer === "exec" ? { commands: ["bun test"] } : {}) }));
+const passed: LinkProgress[] = KINDS_OF_JUMP.map(({ kind, doer }) => ({ kind, doer, state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 0, endedAt: 1_000 }));
+const passedLinks: TaskLink[] = KINDS_OF_JUMP.map(({ kind }, index) => ({ number: index + 1, kind, state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" }));
+
+async function openStrip(w: World = jumpWorld(passed, passedLinks, stripChain)) {
+  const opened = await openChat(w, undefined, { width: 1000, height: 800, time: 100_000 });
+  await opened.app.waitFor("id:message:m40");
+  await opened.app.waitFor("id:link-strip");
+  return opened;
+}
+
+const later = (id: string, text = `A later message ${id}.`) => ({ type: "message", message: message(id, text, { time: 9_000_000 }) });
+const listHeight = (app: Opened): number => boxOf(app, "id:messages").height;
+/** Whether the message's row ends inside the list's view. */
+const inView = (app: Opened, id: string): boolean => {
+  const list = app.layout("id:messages");
+  const row = app.layout(`id:message:${id}`);
+  return list !== null && row !== null && !row.clipped && row.y + row.height <= list.y + list.height + 0.5;
+};
+const places = (app: Opened): string =>
+  Array.from({ length: 41 }, (_, i) => `m${i + 1}`)
+    .flatMap((id) => {
+      const box = app.layout(`id:message:${id}`);
+      return box === null || box.clipped ? [] : [`${id}@${box.y}`];
+    })
+    .join(" ");
+const near = (value: number, wanted: number) => Math.abs(value - wanted) <= 1;
+
+test("jump: nothing at the end or within one screen of it, the button from more than a screen away; it takes no room", async () => {
+  const { app } = await openStrip();
+  const height = listHeight(app);
+  expect(app.shows("id:jump")).toBe(false);
+  await app.scroll("id:messages", -(height - 10));
+  expect(app.shows("id:jump")).toBe(false);
+  await app.scroll("id:messages", -20);
+  await app.waitFor("id:jump");
+  expect(app.accessibility("id:jump")?.label).toBe("Jump to the latest");
+  expect(app.shows("id:jump-dot")).toBe(false);
+  expect(listHeight(app)).toBe(height);
+  await app.scroll("id:messages", 30);
+  await app.waitFor("id:jump", { state: "gone" });
+});
+
+test("jump: 32 round, on the reading column's centre, 12 above the message field, with a tooltip", async () => {
+  const { app } = await openStrip();
+  await app.scroll("id:messages", -100_000);
+  await app.waitFor("id:jump");
+  const button = boxOf(app, "id:jump");
+  const field = boxOf(app, "id:message-field");
+  const column = boxOf(app, "id:chat-header");
+  expect([button.width, button.height]).toEqual([32, 32]);
+  expect(near(button.x + 16, column.x + column.width / 2)).toBe(true);
+  expect(near(field.y - (button.y + button.height), 12)).toBe(true);
+  await app.hover("id:jump");
+  await app.wait(1_000);
+  await app.waitFor("text:Jump to the latest");
+});
+
+test("jump: a press from the top of a long chat, whose rows were never drawn, is at the very end, and new messages are followed again", async () => {
+  const { app, push } = await openStrip();
+  await app.scroll("id:messages", -100_000);
+  await app.waitFor("id:jump");
+  await app.press("id:jump");
+  await app.waitFor("id:jump", { state: "gone" });
+  expect(inView(app, "m40")).toBe(true);
+  const list = boxOf(app, "id:messages");
+  const last = boxOf(app, "id:message:m40");
+  // The list's own 16 of padding stands under the last message.
+  expect(near(list.y + list.height - (last.y + last.height), 16)).toBe(true);
+  await push(1, later("m41"), "6");
+  await app.waitFor("id:message:m41");
+  expect(inView(app, "m41")).toBe(true);
+  expect(app.shows("id:jump")).toBe(false);
+});
+
+test("jump: a message that comes while the person reads above moves nothing and puts the dot, which a press takes away", async () => {
+  const { app, push } = await openStrip();
+  await app.scroll("id:messages", -1_500);
+  await app.waitFor("id:jump");
+  const before = places(app);
+  expect(before).not.toBe("");
+  await push(1, later("m41", "A new message.\n\nWith more lines.\n\nAnd more."), "6");
+  await app.waitFor("id:jump-dot");
+  expect(places(app)).toBe(before);
+  expect(app.accessibility("id:jump")?.label).toBe("Jump to the latest, new messages below");
+  const button = app.layout("id:jump");
+  const dot = app.layout("id:jump-dot");
+  // 8 seen inside a ring of 2 in the sheet's colour, one point out at the top right.
+  expect([dot?.width, dot?.height]).toEqual([12, 12]);
+  expect([(dot?.x ?? 0) + (dot?.width ?? 0) - ((button?.x ?? 0) + 32), (button?.y ?? 0) - (dot?.y ?? 0)]).toEqual([3, 3]);
+  expect(app.viewStyle("id:jump-dot")?.backgroundColor).toBe("#35569eff");
+  await app.press("id:jump");
+  await app.waitFor("id:jump", { state: "gone" });
+  expect(inView(app, "m41")).toBe(true);
+  await app.scroll("id:messages", -1_500);
+  await app.waitFor("id:jump");
+  expect(app.shows("id:jump-dot")).toBe(false);
+});
+
+test("jump: the keyboard reaches the button, and cmd+down goes to the end while no text field has the keyboard", async () => {
+  const { app } = await openStrip();
+  await app.scroll("id:messages", -100_000);
+  await app.waitFor("id:jump");
+  // A click in the message field gives it the keyboard: cmd+down is the field's own then.
+  await app.press("id:draft");
+  await app.keyboard.press("cmd+down");
+  expect(app.shows("id:jump")).toBe(true);
+  expect(inView(app, "m40")).toBe(false);
+  // Shift+Tab from the field reaches the button, which stands just before it: its ring shows, and Return presses it.
+  const ring = (): string => JSON.stringify(app.viewStyle("id:jump")?.boxShadow ?? null);
+  const plain = ring();
+  let reached = false;
+  for (let step = 0; step < 4 && !reached; step += 1) {
+    await app.keyboard.press("shift+tab");
+    reached = ring() !== plain;
+  }
+  expect(reached).toBe(true);
+  await app.keyboard.press("enter");
+  await app.waitFor("id:jump", { state: "gone" });
+  expect(inView(app, "m40")).toBe(true);
+  // With the keyboard out of the field, cmd+down does the same.
+  await app.scroll("id:messages", -100_000);
+  await app.waitFor("id:jump");
+  await app.keyboard.press("cmd+down");
+  await app.waitFor("id:jump", { state: "gone" });
+  expect(inView(app, "m40")).toBe(true);
+});
+
+test("jump: another link and back keeps the reading place, and the button and dot are right for it", async () => {
+  const { app, push } = await openStrip();
+  await app.scroll("id:messages", -1_500);
+  await app.waitFor("id:jump");
+  const place = app.layout("id:message:m20")?.y ?? Number.NaN;
+  expect(Number.isNaN(place)).toBe(false);
+  await app.press("id:link-strip >> id:link:3");
+  await app.waitFor("id:link-panel:review");
+  await push(1, later("m41"), "6");
+  await app.press("id:chat-header >> id:link:1");
+  await app.waitFor("id:message:m20");
+  await app.waitUntil(() => near(app.layout("id:message:m20")?.y ?? -1000, place));
+  await app.waitFor("id:jump-dot");
+});
+
+test("jump: a chat left at its end comes back to its end with what arrived, and no button", async () => {
+  const { app, push } = await openStrip();
+  // Just above the end: still following.
+  await app.scroll("id:messages", -20);
+  await app.press("id:link-strip >> id:link:3");
+  await app.waitFor("id:link-panel:review");
+  await push(1, later("m41"), "6");
+  await app.press("id:chat-header >> id:link:1");
+  await app.waitFor("id:message:m41");
+  expect(inView(app, "m41")).toBe(true);
+  expect(app.shows("id:jump")).toBe(false);
+});
+
+test("jump: a command's output has the button above the field; it goes to the end of the output, which follows again, and new output puts the dot", async () => {
+  const lines = (count: number): string => Array.from({ length: count }, (_, i) => `line ${i + 1}`).join("\n");
+  let output = lines(200);
+  const w = jumpWorld(passed, passedLinks.map((link) => (link.number === 2 ? { ...link, state: "open" as const } : link)), stripChain);
+  w.answers["readLinkOutput"] = () => ({ value: { number: 2, kind: "check", state: "open", output } });
+  const { app } = await openChat(w, undefined, { width: 1000, height: 800, time: 100_000 });
+  await app.waitFor("id:link-log");
+  expect(app.shows("id:jump")).toBe(false);
+  await app.scroll("id:link-log-scroll", -2_000);
+  await app.waitFor("id:jump");
+  const button = boxOf(app, "id:jump");
+  const field = boxOf(app, "id:message-field");
+  expect(near(field.y - (button.y + button.height), 12)).toBe(true);
+  expect(app.shows("id:jump-dot")).toBe(false);
+  const top = app.layout("id:link-log")?.y;
+  output = lines(230);
+  await app.wait(5_000);
+  await app.waitFor("id:jump-dot");
+  expect(app.layout("id:link-log")?.y).toBe(top);
+  await app.press("id:jump");
+  await app.waitFor("id:jump", { state: "gone" });
+  const box = app.layout("id:link-log-scroll");
+  const end = (): number => app.layout("id:link-log-end")?.y ?? Number.NaN;
+  expect(end() <= (box?.y ?? 0) + (box?.height ?? 0)).toBe(true);
+  output = lines(260);
+  await app.wait(5_000);
+  await app.waitUntil(() => end() <= (box?.y ?? 0) + (box?.height ?? 0) && app.texts().some((text) => text.includes("line 260")));
+  expect(app.shows("id:jump")).toBe(false);
+});
+
+test("jump: a long page of a link, at its top as it opens, has the button, and the press reaches its end", async () => {
+  const chain: ChainLink[] = [
+    { kind: "Image", doer: "agent", changes: true, reviews: false },
+    { kind: "Look", doer: "person", changes: false, reviews: false },
+    { kind: "Page", doer: "agent", changes: true, reviews: false },
+  ];
+  const progress: LinkProgress[] = (["passed", "waiting", "later"] as const).map((state, index) => ({ kind: chain[index]?.kind ?? "", doer: chain[index]?.doer ?? "", state, runs: state === "later" ? 0 : 1, failures: 0, sentBack: 0 }));
+  const result = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of the draft.`).join("\n\n");
+  const links: TaskLink[] = [
+    { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 1_000 },
+    { number: 2, kind: "Look", state: "open", startedAt: 60_000, asks: { result, files: [] } },
+  ];
+  const { app } = await openChat(jumpWorld(progress, links, chain), undefined, { width: 1000, height: 800, time: 100_000 });
+  await app.waitFor("id:link-panel:person");
+  await app.waitFor("id:jump");
+  await app.press("id:jump");
+  await app.waitFor("id:jump", { state: "gone" });
+  const list = boxOf(app, "id:link-scroll");
+  const panel = boxOf(app, "id:link-panel:person");
+  expect(near(panel.y + panel.height + 12, list.y + list.height)).toBe(true);
 });

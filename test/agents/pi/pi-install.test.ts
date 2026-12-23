@@ -221,6 +221,30 @@ describe("findPi", () => {
     expect(((await loadPi(found)) as unknown as { marker: string }).marker).toBe("home-pi");
   });
 
+  test("a server the desktop app carries falls back to its own pi, after the home's; a checkout does not", async () => {
+    const root = await tempRoot();
+    const server = join(root, "server");
+    const dir = join(server, "node_modules", PI_PACKAGE);
+    mkdirSync(join(dir, "dist"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: PI_PACKAGE, version: PI_VERSION, exports: "./dist/index.js", bin: { pi: "dist/index.js" } }),
+    );
+    writeFileSync(join(dir, "dist", "index.js"), "");
+    const home = join(root, "home");
+    const options = { home, path: "", root: server };
+
+    expect(piPresent(home, "", server)).toBe(false);
+    expect(() => findPi("pi", options)).toThrow(PiInstallError);
+
+    writeFileSync(join(server, "server.json"), JSON.stringify({ version: "1.0.0" }));
+    expect(piPresent(home, "", server)).toBe(true);
+    expect(findPi("pi", options).realPath).toBe(dir);
+
+    const own = installHomePi(root);
+    expect(findPi("pi", options).realPath).toBe(own.dir);
+  });
+
   test("a pi on PATH wins over the home's pi", async () => {
     const root = await tempRoot();
     const user = installPi(root, "npm", { version: "1.5.0" });
@@ -371,11 +395,11 @@ describe("findPi", () => {
     ).toBe("'C:\\Program Files\\bun\\bun.exe' --no-env-file '--config=\\\\.\\nul' 'C:\\home\\cli.js'");
   });
 
-  test("the pinned pi version is the package's optional peer", () => {
+  test("the pinned pi version is the one the package ships", () => {
     const manifest = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as {
-      devDependencies?: Record<string, string>;
+      dependencies?: Record<string, string>;
     };
-    expect(manifest.devDependencies?.[PI_PACKAGE]).toBe(PI_VERSION);
+    expect(manifest.dependencies?.[PI_PACKAGE]).toBe(PI_VERSION);
   });
 
   test("piPresent sees a pi on PATH or installed in the home", async () => {

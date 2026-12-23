@@ -2,15 +2,31 @@
 
 Answers: what operad needs, how it is installed, and how the person gets to a first task.
 
-## What it needs
+## Two ways to install
 
-- [Bun](https://bun.com) and git.
-- At least one coding agent, installed and signed in on the same computer: Claude Code, Codex, pi, Grok or Antigravity (agy). operad uses these logins and has none of its own. pi runs inside the server and needs no program of its own.
-- For the desktop app: macOS, [Native Shell](https://nsh.dev) (`nsh`) and Rust, to package it. There is no download yet.
+- The app (a Mac with Apple Silicon): one download that carries the server. No clone, Bun, `nsh` or Rust.
+- From source: a clone of the repository, for Linux and Intel Macs, or to work on operad itself.
 
-## Install the server
+Both need git, and at least one coding agent signed in on the same computer: Claude Code, Codex, pi, Grok or Antigravity (agy). operad uses these logins and has none of its own. pi runs inside the server and needs no program of its own.
 
-From a clone of the repository:
+## Install the app
+
+A published download is not there yet. A release of the app is made from a clone, as said below.
+
+1. Move `operad.app` to the Applications folder and open it.
+2. It asks once whether to keep operad running on this computer. Say yes.
+
+The app copies its server to `~/Library/Application Support/io.operad.desktop/server/` and the server runs from there, so the app can be moved or replaced while the server runs. A newer app copies its newer server and restarts it. A server that was installed from source is never changed by the app.
+
+For `operad` in a terminal, link the program the app holds into a folder the shell looks in:
+
+```sh
+ln -s /Applications/operad.app/Contents/Resources/bin/operad /usr/local/bin/operad
+```
+
+## Install from source
+
+It needs [Bun](https://bun.com) too. From a clone of the repository:
 
 ```sh
 bun install
@@ -20,13 +36,23 @@ operad serve install
 
 `bun link` puts `operad` on the PATH. `operad serve install` runs [the server](server.md) as the user's service, which starts again at login.
 
-## Install the desktop app
+The desktop app of this way runs that `operad`. It needs macOS, [Native Shell](https://nsh.dev) (`nsh`) and Rust to package it:
 
 ```sh
 bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)"
 ```
 
 Then move `operad.app` from `dist/desktop/` to the Applications folder. `--sign -` signs it for this computer only. For an app that updates itself, make the updater key first: see [Updates](updates.md).
+
+### Make a release of the app
+
+On a Mac with Apple Silicon, with the tailscale library built (`bash scripts/build-libtailscale.sh darwin-arm64`, which needs Go):
+
+```sh
+bun scripts/desktop-package.ts --release --sign "Developer ID Application: <name> (<team>)"
+```
+
+The result in `dist/desktop/` carries the server and Bun, and is what a person downloads.
 
 ## To a first task
 

@@ -130,7 +130,7 @@ describe("schema 5 moves a task's long texts and what sessions were told", () =>
     const seq = store.lastSeq();
     saveTask(store, { ...task, title: "another" }, "test");
     expect(store.readSync({ after: seq }).map((fact) => fact.object?.type)).toEqual(["task"]);
-    expect(readTask(store, "pending-all")).toEqual({ ...task, title: "another" });
+    expect(readTask(store, "pending-all")).toEqual({ ...task, title: "another", stepAt: task.updatedAt });
     store.close();
   });
 

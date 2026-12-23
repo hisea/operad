@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
+import { OperadApiError, readEvents, type ChangeEvent } from "../../desktop/src/api/operad-api.ts";
 import {
   fingerprintOf,
   makeKeyPair,
@@ -18,7 +18,7 @@ import {
 } from "../../src/connection/node-crypto.ts";
 import { createJoinCode, JOIN_CODE_OBJECT_TYPE, JOIN_CODE_TTL_MS, loadServerKey, type ServerKey } from "../../src/connection/node-keys.ts";
 import { openStore } from "../../src/store/index.ts";
-import { CHALLENGE_TTL_MS, startNodeLink, type NodeLink } from "../../src/connection/node-link.ts";
+import { CHALLENGE_TTL_MS, codeArchive, startNodeLink, type NodeLink } from "../../src/connection/node-link.ts";
 import { NodeRefusal, openConnection, type Connection, type NodeConfig } from "../../src/cli/node-daemon.ts";
 import { cleanupTempRoots, manualClock, tempRoot, type ManualClock } from "../support.ts";
 import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
@@ -268,6 +268,42 @@ describe("the worker node endpoint", () => {
     await w.f.stop();
   });
 
+  test("the change stream is told to read the queues when a node connects, is seen, goes away or is removed", async () => {
+    const w = await world();
+    const node = await joined(w);
+    const abort = new AbortController();
+    const response = await w.f.api.changeEvents(undefined, abort.signal);
+    const events = readEvents<ChangeEvent>(response);
+    const nextQueues = async (): Promise<void> => {
+      for (;;) {
+        const result = await events.next();
+        if (result.done === true) throw new Error("the change stream ended");
+        if (result.value.data.type === "queues") {
+          expect(result.value.data).toEqual({ type: "queues" });
+          return;
+        }
+      }
+    };
+    try {
+      const connection = await openConnection(node.config, node.privatePem, w.commit);
+      await nextQueues();
+      // Within the store's write interval only the node link's own watcher sees this sight.
+      w.setNow(w.now() + 5_000);
+      expect((await heartbeat(w, connection)).status).toBe(204);
+      await nextQueues();
+      connection.close();
+      await nextQueues();
+      const again = await openConnection(node.config, node.privatePem, w.commit);
+      await nextQueues();
+      expect(await w.f.api.removeWorkerNode("linux")).toMatchObject({ name: "linux", online: false });
+      await nextQueues();
+      again.close();
+    } finally {
+      abort.abort();
+      await w.f.stop();
+    }
+  });
+
   test("a node reaches neither MCP nor the apps' resources", async () => {
     const w = await world();
     const node = await joined(w);
@@ -321,5 +357,21 @@ describe("join codes in the running server", () => {
       link.stop();
       store.close();
     }
+  });
+});
+
+describe("the code a node takes", () => {
+  test("from a server the desktop app carries is its folder, without its Bun, packages and library", async () => {
+    const root = await tempRoot("operad-carried-");
+    for (const folder of ["src/connection/tailnet/native", "node_modules/pi", "bin"]) mkdirSync(join(root, folder), { recursive: true });
+    for (const file of ["server.json", "bun", "bin/operad.ts", "node_modules/pi/index.js", "src/connection/tailnet/native/lib.dylib"]) {
+      writeFileSync(join(root, file), file === "server.json" ? JSON.stringify({ version: "1.0.0" }) : file);
+    }
+    const listing = Bun.spawn({ cmd: ["tar", "-tf", "-"], stdin: codeArchive({ commit: "0".repeat(40), root }), stdout: "pipe" });
+    const names = (await new Response(listing.stdout).text()).split("\n").map((name) => name.replace(/^\.\//, ""));
+    expect(await listing.exited).toBe(0);
+    expect(names).toContain("bin/operad.ts");
+    expect(names).toContain("server.json");
+    expect(names.filter((name) => name === "bun" || name.startsWith("node_modules") || name.startsWith("src/connection/tailnet/native"))).toEqual([]);
   });
 });

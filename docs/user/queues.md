@@ -44,6 +44,14 @@ Every task of a project is in one queue, set in `.operad/project.json`. A task t
 
 A change to either file counts at once. Every field is in [Project settings](settings-project.md).
 
+## Seeing the queues
+
+`GET /v1/queues` reads them, and the read-only tool `queue_status` gives the same answer to an agent session, for only the projects its token may see. An optional `project` narrows it to one project.
+
+For each project it lists the queues in the order of the settings, including empty ones: the queue's name, its places, how many are taken, and the [worker node](worker-nodes.md) it names, when it names one. Each queue lists its queued and working tasks in queue order, what holds a place first: id, title, state, step, model, the task's own queue, when it entered the step, the same reason and reason line a task shows in `GET /v1/tasks` while it waits, and the ids of the tasks it waits for. A task that waits for a person is in no queue: it takes no place and waits for none. A task whose check or review takes or waits for a place is listed in that queue, naming its own queue; at its review step the reviewed task is listed in place of its review task. A task whose checks run in two queues at once is listed in both, with the check that runs or waits in each; its places are still counted once in each queue. The same answer gives each agent how many sessions of tasks run now on every machine, and each worker node's state from `GET /v1/worker-nodes`.
+
+A queue on a worker node lists its checks, command steps, reviews and agents. When the node does not answer the queue stays in the answer with its places, and its tasks say why they wait (`worker node "linux" does not answer`). A queue that names a node the server does not know keeps its name in the answer and its tasks say so. The change stream says `queues` when a place changes or a worker node connects or goes away, so a client reads this again.
+
 ## Why a task waits
 
 A task starts when the tasks it comes after are done, its time has come, and its queue has a free place. Until then it is queued and says why:

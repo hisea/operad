@@ -25,6 +25,7 @@
 import { NODE_AGENTS } from "../agents/adapter.ts";
 import { randomId, serverProofText, nodeProofText, signText, verifyText, isPublicKey, NODE_HEARTBEAT_MS, NODE_MISSED_HEARTBEATS, NODE_PATHS, NODE_SESSION_HEADER, type Challenge } from "./node-crypto.ts";
 import { dropExpiredJoinCodes, JOIN_CODE_TTL_MS, JoinRefusal, listNodeKeys, markNodeSeen, nodeKey, NODE_KEY_OBJECT_TYPE, NODE_REMOVED_CAUSE, useJoinCode, type ServerKey } from "./node-keys.ts";
+import { packagedServer } from "../platform/packaged.ts";
 import type { Clock } from "../platform/process-group.ts";
 import type { WorkerNodeHost } from "../projects/node-session.ts";
 import { createNodeWork, WORK_PATHS } from "./node-work.ts";
@@ -80,6 +81,8 @@ export interface NodeLink {
   nodes(): readonly NodeState[];
   /** The nodes as the checks reach them: their work goes over their connections. */
   readonly host: WorkerNodeHost;
+  /** Calls `listener` when a node connects, goes away or is seen. */
+  watch(listener: () => void): () => void;
   /** Ends every connection. */
   stop(): void;
 }
@@ -128,9 +131,20 @@ export function agentsSaid(value: unknown): string {
   return said.length === 0 ? ", with no agent" : `, with ${said.join(" and ")}`;
 }
 
-function gitArchive(version: ServerVersion): ReadableStream<Uint8Array> {
+/** What a packaged server holds that a node does not take: it has its own Bun, and needs no packages. */
+const NOT_FOR_NODES = ["./bun", "./node_modules", "./src/connection/tailnet/native"] as const;
+
+/**
+ * The server's code as a tar: its commit from a source checkout, and from a
+ * server the desktop app carries, which has no git, its own folder.
+ */
+export function codeArchive(version: ServerVersion): ReadableStream<Uint8Array> {
+  const cmd =
+    packagedServer(version.root) === undefined
+      ? ["git", "-C", version.root, "archive", "--format=tar", version.commit]
+      : ["tar", "-cf", "-", ...NOT_FOR_NODES.map((name) => `--exclude=${name}`), "-C", version.root, "."];
   const child = Bun.spawn({
-    cmd: ["git", "-C", version.root, "archive", "--format=tar", version.commit],
+    cmd,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",
@@ -141,13 +155,23 @@ function gitArchive(version: ServerVersion): ReadableStream<Uint8Array> {
 export function startNodeLink(options: NodeLinkOptions): NodeLink {
   const { store, key, clock, now, log } = options;
   const heartbeatMs = options.heartbeatMs ?? NODE_HEARTBEAT_MS;
-  const archive = options.archive ?? gitArchive;
+  const archive = options.archive ?? codeArchive;
   const challenges = new Map<string, { readonly node: string; readonly challenge: Challenge }>();
   const sessions = new Map<string, Session>();
   const byNode = new Map<string, Session>();
   const ready = (node: string): boolean => {
     const session = byNode.get(node);
     return session !== undefined && options.version !== undefined && session.commit === options.version.commit;
+  };
+  const watchers = new Set<() => void>();
+  const notify = (): void => {
+    for (const listener of [...watchers]) {
+      try {
+        listener();
+      } catch {
+        // A watcher that fails does not stop the connection.
+      }
+    }
   };
   const work = createNodeWork(
     {
@@ -176,6 +200,7 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
     if (nodeKey(store, session.node) !== undefined) markNodeSeen(store, session.node, session.lastSeenAt, true);
     log(`worker node ${session.node}: offline (${why})`);
     session.close();
+    notify();
   };
 
   const armWatch = (session: Session): void => {
@@ -285,6 +310,7 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
         const current = commit === serverCommit;
         send({ type: "welcome", session: made.id, commit: serverCommit, heartbeatMs, runs: current ? work.runsOf(node) : [] });
         if (current) work.connected(node);
+        notify();
       },
       cancel() {
         if (session !== undefined) end(session, "disconnected");
@@ -307,6 +333,7 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
     session.lastSeenAt = now();
     markNodeSeen(store, session.node, session.lastSeenAt);
     armWatch(session);
+    notify();
     return new Response(null, { status: 204 });
   };
 
@@ -374,6 +401,10 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
       });
     },
     host: work.host,
+    watch(listener) {
+      watchers.add(listener);
+      return () => void watchers.delete(listener);
+    },
     stop() {
       stopWatch();
       clock.clearTimeout(sweepTimer);

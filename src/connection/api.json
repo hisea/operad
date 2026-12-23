@@ -218,6 +218,19 @@
         }
       }
     },
+    "/v1/queues": {
+      "get": {
+        "operationId": "listQueues",
+        "summary": "The projects' queues in the order of their settings, including empty ones: each queue's name, places, how many are taken, the worker node it names and its queued and working tasks in queue order, those holding a place first. Each task has its id, title, state, step, model, own queue, when it entered the step, its waiting reason and reason line with the task ids it waits for, and for checks the commands that run or wait there. A task that waits for a person is in no queue: it takes no place and waits for none. A task whose check or review takes or waits for a place is listed in that queue, naming its own queue; at its review step the reviewed task is listed in place of its review task. Also each agent's task sessions running now on every machine, and each worker node's state. An optional project names one project.",
+        "parameters": [
+          { "name": "project", "in": "query", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The queues.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QueuesAnswer" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/tasks": {
       "get": {
         "operationId": "listTasks",
@@ -2137,15 +2150,23 @@
         "required": ["type"],
         "additionalProperties": false
       },
+      "QueuesChange": {
+        "type": "object",
+        "description": "Something the queues answer shows changed: a check or command took or gave back a place, or a worker node connected, went away or was seen. Read the queues again.",
+        "properties": { "type": { "type": "string", "enum": ["queues"] } },
+        "required": ["type"],
+        "additionalProperties": false
+      },
       "ChangeEvent": {
-        "description": "One event of the change stream, by type: task, question, bot, login, projects and topics. It names what changed and carries no content.",
+        "description": "One event of the change stream, by type: task, question, bot, login, projects, topics and queues. It names what changed and carries no content.",
         "oneOf": [
           { "$ref": "#/components/schemas/TaskChange" },
           { "$ref": "#/components/schemas/QuestionChange" },
           { "$ref": "#/components/schemas/BotChange" },
           { "$ref": "#/components/schemas/LoginChange" },
           { "$ref": "#/components/schemas/ProjectsChange" },
-          { "$ref": "#/components/schemas/TopicsChange" }
+          { "$ref": "#/components/schemas/TopicsChange" },
+          { "$ref": "#/components/schemas/QueuesChange" }
         ],
         "discriminator": { "propertyName": "type" }
       },
@@ -2328,6 +2349,67 @@
           "lastUsedAt": { "type": "integer" }
         },
         "required": ["name", "projects", "createdAt"],
+        "additionalProperties": false
+      },
+      "QueueTask": {
+        "type": "object",
+        "description": "One queued or working task as a queue shows it: its state and step, when it entered the step, its waiting reason and the ids of the tasks it waits for, and the checks that run or wait in this queue.",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/TaskState" },
+          "step": { "$ref": "#/components/schemas/TaskStep" },
+          "model": { "type": "string" },
+          "queue": { "type": "string", "description": "The task's own queue." },
+          "since": { "type": "integer", "description": "When the task entered this state and step." },
+          "reason": { "type": "string" },
+          "reasonLine": { "$ref": "#/components/schemas/ServerLine" },
+          "waitsFor": { "type": "array", "items": { "type": "string" }, "description": "The ids of the tasks it waits for." },
+          "checks": { "type": "array", "items": { "type": "string" }, "description": "The checks that run or wait in this queue." }
+        },
+        "required": ["id", "state", "queue", "since", "waitsFor"],
+        "additionalProperties": false
+      },
+      "Queue": {
+        "type": "object",
+        "description": "One queue of a project, with its places, how many are taken now, the worker node it names when one, and its queued and working tasks.",
+        "properties": {
+          "name": { "type": "string" },
+          "places": { "type": "integer" },
+          "used": { "type": "integer", "description": "How many of its places are taken now." },
+          "workerNode": { "type": "string", "description": "The worker node the queue runs its checks, command steps and agents on; absent for the server's computer." },
+          "tasks": { "type": "array", "items": { "$ref": "#/components/schemas/QueueTask" } }
+        },
+        "required": ["name", "places", "used", "tasks"],
+        "additionalProperties": false
+      },
+      "QueueProject": {
+        "type": "object",
+        "properties": {
+          "project": { "type": "string" },
+          "queues": { "type": "array", "items": { "$ref": "#/components/schemas/Queue" } }
+        },
+        "required": ["project", "queues"],
+        "additionalProperties": false
+      },
+      "QueueAgent": {
+        "type": "object",
+        "description": "How many sessions of tasks of one agent run now, on every machine.",
+        "properties": {
+          "name": { "type": "string" },
+          "used": { "type": "integer" }
+        },
+        "required": ["name", "used"],
+        "additionalProperties": false
+      },
+      "QueuesAnswer": {
+        "type": "object",
+        "properties": {
+          "projects": { "type": "array", "items": { "$ref": "#/components/schemas/QueueProject" } },
+          "agents": { "type": "array", "items": { "$ref": "#/components/schemas/QueueAgent" } },
+          "nodes": { "type": "array", "items": { "$ref": "#/components/schemas/WorkerNode" } }
+        },
+        "required": ["projects", "agents", "nodes"],
         "additionalProperties": false
       },
       "WorkerNode": {

@@ -73,6 +73,7 @@ async function takePlace(
   name: string | undefined,
   tree: string,
   commit: string,
+  commands: readonly string[],
 ): Promise<ExecPlace | CheckRunResult> {
   const { projectPath, settings, signal, wait } = options;
   const here: ExecPlace = { tree, release: () => undefined };
@@ -82,6 +83,7 @@ async function takePlace(
     return here;
   }
   if (queue.workerNode === undefined) {
+    let token: number | undefined;
     const held = await acquireCheckPlace({
       projectPath,
       queue: queue.queue,
@@ -89,9 +91,17 @@ async function takePlace(
       line: queue.line,
       kind: "task",
       signal,
+      taskId: options.task.id,
+      taskIds: [options.task.id],
+      commands,
+      onAcquired: (granted) => {
+        token = granted;
+      },
       ...wait,
     });
-    return held ? { tree, release: () => releaseCheckPlace(projectPath, queue.line) } : CANCELLED;
+    return held
+      ? { tree, release: () => releaseCheckPlace(projectPath, queue.line, token) }
+      : CANCELLED;
   }
   const ready = await acquireWorkerPlace({
     home: options.home,
@@ -106,6 +116,9 @@ async function takePlace(
     timerClock: options.timerClock,
     nodes: options.nodes,
     env: options.env,
+    taskId: options.task.id,
+    taskIds: [options.task.id],
+    commands,
   });
   if (ready.kind === "cancelled") return CANCELLED;
   if (ready.kind === "failed") return { passed: false, reason: ready.reason };
@@ -130,7 +143,8 @@ export async function runExecLink(options: ExecLinkOptions): Promise<CheckRunRes
   if (commit === undefined) throw new Error("the task branch has no commit to check");
   const left = store === undefined ? undefined : readExecRun(store, projectPath, task.id);
   if (left?.running === true) await endLeftRun(left.run, options.timerClock ?? systemClock);
-  const place = await takePlace(options, at.link.queue, worktree.path, commit);
+  const commands = (at.link.commands ?? []).map((command) => (typeof command === "string" ? command : command.run));
+  const place = await takePlace(options, at.link.queue, worktree.path, commit, commands);
   if ("passed" in place) return place;
   const logName = execLogName(task, at.record) ?? at.record.id;
   const runLine = async (onLine: RunLine): Promise<RunEnd> => {

@@ -39,6 +39,11 @@ export interface NodeCheckTarget {
   readonly timerClock?: Clock | undefined;
   readonly nodes?: WorkerNodeHost | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  /** The tasks whose check or command step this place belongs to. */
+  readonly taskId?: string | undefined;
+  readonly taskIds?: readonly string[] | undefined;
+  /** The commands that run in this place. */
+  readonly commands?: readonly string[] | undefined;
 }
 
 export interface NodePlace {
@@ -260,13 +265,14 @@ async function openReadyNode(
   | { readonly kind: "wait"; readonly reason: string }
   | { readonly kind: "cancelled" }
   | { readonly kind: "failed"; readonly reason: string }
-  | { readonly kind: "ready"; readonly tree: string; readonly slot: number }
+  | { readonly kind: "ready"; readonly tree: string; readonly slot: number; readonly token?: number | undefined }
 > {
   const probe = await session.probe(target.signal);
   if (target.signal.aborted) return { kind: "cancelled" };
   if (!probe.ok) return { kind: "wait", reason: workerNodeDoesNotAnswer(name) };
   const checks = checksWorkerNode(target.settings, target.queue);
   if (checks === undefined) return { kind: "failed", reason: workerNodeDoesNotAnswer(name) };
+  let token: number | undefined;
   const acquired = await acquireCheckPlace({
     projectPath: target.projectPath,
     queue: checks.queue,
@@ -274,6 +280,12 @@ async function openReadyNode(
     kind: target.kind,
     signal: target.signal,
     line: checks.line,
+    ...(target.taskId === undefined ? {} : { taskId: target.taskId }),
+    ...(target.taskIds === undefined ? {} : { taskIds: target.taskIds }),
+    ...(target.commands === undefined ? {} : { commands: target.commands }),
+    onAcquired: (granted) => {
+      token = granted;
+    },
     ...(target.wait?.onWait === undefined ? {} : { onWait: target.wait.onWait }),
     ...(target.wait?.onStart === undefined ? {} : { onStart: target.wait.onStart }),
   });
@@ -291,12 +303,12 @@ async function openReadyNode(
   });
   if (!brought.ok) {
     giveCheckPlaceSlot(target.projectPath, slot, checks.places, checks.line);
-    releaseCheckPlace(target.projectPath, checks.line);
+    releaseCheckPlace(target.projectPath, checks.line, token);
     if (target.signal.aborted || brought.detail === "cancelled") return { kind: "cancelled" };
     if (brought.kind === "unreachable") return { kind: "wait", reason: workerNodeDoesNotAnswer(name) };
     return { kind: "failed", reason: workerNodeCouldNotTake(name) };
   }
-  return { kind: "ready", tree: brought.tree, slot };
+  return { kind: "ready", tree: brought.tree, slot, ...(token === undefined ? {} : { token }) };
 }
 
 /**
@@ -335,7 +347,7 @@ export async function acquireWorkerPlace(target: NodeCheckTarget): Promise<NodeC
       if (released) return;
       released = true;
       giveCheckPlaceSlot(target.projectPath, slot, held.places, held.line);
-      releaseCheckPlace(target.projectPath, held.line);
+      releaseCheckPlace(target.projectPath, held.line, ready.token);
     };
     const place: NodePlace = {
       tree: ready.tree,

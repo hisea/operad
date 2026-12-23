@@ -3,8 +3,10 @@
 // desktop/test/logic/jump.test.ts.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
-import { event, makeStandIn, type StandIn } from "./stand-in";
+import { chatIn, event, makeStandIn, type StandIn } from "./stand-in";
 import { chained, longChat, NOW, withFindings } from "./steps-fixture";
+import { message } from "../../desktop/test/fixtures";
+import type { Finding, MessageItem } from "../../desktop/src/api/operad-api";
 
 async function openTask(w: StandIn, options: { readonly languages?: string[] } = {}): Promise<App> {
   const app = await openPhone("./App.tsx", w, {
@@ -17,13 +19,13 @@ async function openTask(w: StandIn, options: { readonly languages?: string[] } =
   return app;
 }
 
-const later = (id: string, text = `A later message ${id}.`) => event(6, { type: "message", message: { id, from: "agent", text, attachments: [], time: NOW } });
+const later = (id: string, text = `A later message ${id}.`) => event(6, { type: "message", message: message(id, text, { time: NOW }) });
 
 /** A task chat of 60 messages; `after` is what its stream sends after that many milliseconds. */
 function world(after?: { readonly delay: number; readonly body: string }, question = false): StandIn {
   const w = makeStandIn();
   longChat(w);
-  if (question) w.chats["chat-t1"] = { ...(w.chats["chat-t1"] as Record<string, unknown>), questions: [{ id: "q1", text: "Keep old chats?", askedAt: 1, freeText: true }] };
+  if (question) w.chats["chat-t1"] = { ...chatIn(w, "chat-t1"), questions: [{ id: "q1", text: "Keep old chats?", askedAt: 1, freeText: true }] };
   if (after !== undefined) w.chatStreams["chat-t1"] = { body: "", parts: [after] };
   return w;
 }
@@ -130,9 +132,9 @@ test("with a question docked the button stands above the dock", async () => {
 test("a run opened just above the end of the chat does not bring the button under the finger; it comes with the next scroll", async () => {
   const w = makeStandIn();
   longChat(w);
-  const chat = w.chats["chat-t1"] as { readonly messages: readonly unknown[] };
-  const items = Array.from({ length: 60 }, (_, i) => ({ kind: "tool", name: i % 2 === 0 ? "read_file" : "run_command", summary: `call ${i}`, result: "ok" }));
-  w.chats["chat-t1"] = { ...chat, messages: [...chat.messages, { id: "run", from: "agent", text: "Done.", attachments: [], time: NOW, items }] };
+  const read = chatIn(w, "chat-t1");
+  const items: MessageItem[] = Array.from({ length: 60 }, (_, i) => ({ kind: "tool", name: i % 2 === 0 ? "read_file" : "run_command", summary: `call ${i}`, result: "ok" }));
+  w.chats["chat-t1"] = { ...read, messages: [...read.messages, message("run", "Done.", { time: NOW, items })] };
   const app = await openTask(w);
   await app.waitFor("id:message:run");
   // Away from the end, where the list does not follow it, and within a screen of it.
@@ -160,7 +162,7 @@ test("after another step and back the reading place and the button are as they w
 
 test("a long page of a step, at its top as it opens, has the button, and the press reaches its end", async () => {
   const w = makeStandIn();
-  const findings = Array.from({ length: 30 }, (_, i) => ({ severity: "minor", file: `f${i}.ts`, line: i, summary: `Finding ${i}`, fix: "Mend it." }));
+  const findings: Finding[] = Array.from({ length: 30 }, (_, i) => ({ severity: "minor", file: `f${i}.ts`, line: i, summary: `Finding ${i}`, fix: "Mend it." }));
   chained(w, "done", { links: withFindings(findings) });
   const app = await openTask(w);
   await app.press("id:step:review");
