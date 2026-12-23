@@ -368,6 +368,24 @@ describe("the steps of a running reply", () => {
     expect(reply.rejected.join()).not.toContain("2345678");
   });
 
+  test("a thrown round error is masked for the store and the senders with the values known after the deliveries", async () => {
+    const reply = await writing();
+    reply.mask.begin("one", ["token-1"]);
+    const deliver = reply.holdDelivery();
+    // An event the chat cannot read breaks the round.
+    await reply.emit({
+      type: "thinking",
+      get text(): string {
+        throw new Error(`broke ${SECRET}`);
+      },
+    });
+    reply.mask.begin("two", [SECRET]);
+    deliver();
+    expect((await reply.ended()).failureMessage).toBe("broke ***");
+    expect(reply.rejected.join()).toContain("broke ***");
+    expect(reply.rejected.join()).not.toContain("2345678");
+  });
+
   test("with 500 steps and 20 secrets all steps are masked again only when the set changes", () => {
     const made = spyOn(MessageItemBuilder.prototype, "stored" as never);
     const secrets = Array.from({ length: 20 }, (_, at) => `secret-value-${at}`);

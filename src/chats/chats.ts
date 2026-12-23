@@ -1496,9 +1496,7 @@ class ChatService implements Chats {
       }
       this.settleMessageOutcome(chatId, reply);
     } catch (caught) {
-      const error = this.maskedError(caught);
-      await this.breakRound(active, pending, reply, error);
-      throw error;
+      throw await this.breakRound(active, pending, reply, caught);
     } finally {
       this.leaveRound(active);
     }
@@ -1698,18 +1696,20 @@ class ChatService implements Chats {
   /**
    * Ends a round that broke, in the order of one that did not: its questions,
    * then a failed reply when none was stored, then its senders. A write that
-   * fails here too must not keep the senders waiting.
+   * fails here too must not keep the senders waiting. Gives the error to go on with, without a secret value.
    */
   private async breakRound(
     active: ActiveRun,
     pending: readonly ChatMessage[],
     reply: ChatMessage | undefined,
-    error: unknown,
-  ): Promise<void> {
+    caught: unknown,
+  ): Promise<unknown> {
     const { chatId } = active;
     active.ended = true;
     active.resolveSession(undefined);
     await deliveriesSettled(active);
+    // Masked after the wait: a value may have become secret during it.
+    const error = this.maskedError(caught);
     try {
       this.closeQuestions(chatId, active);
     } catch {
@@ -1726,6 +1726,7 @@ class ChatService implements Chats {
       // The round's senders must still be settled.
     }
     this.rejectMessageWaiters(chatId, [...active.taken], error);
+    return error;
   }
 
   private leaveRound(active: ActiveRun): void {
