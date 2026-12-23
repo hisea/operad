@@ -5,7 +5,7 @@
  */
 
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { operadClient, readEvents, type ChangeEvent, type ChatEvent } from "../../desktop/src/api/operad-api.ts";
 import { main } from "../../src/cli/main.ts";
@@ -18,8 +18,6 @@ import { injectableListen } from "../injectable-listener.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
-
-const SHORT_PATH = "/usr/bin:/bin";
 
 /** A `claude` that is logged in, names one model and answers one turn, noting each turn it was given. */
 function scriptedClaude(turns: string): string {
@@ -56,13 +54,17 @@ test("a claude installed after a server with a short PATH started is found by th
   const userHome = join(root, "user");
   const bin = join(userHome, ".local", "bin");
   const turns = join(root, "turns");
+  // The short PATH holds the shell alone, so that no `claude` of this machine can stand before the scripted one.
+  const shortPath = join(root, "short-path");
+  mkdirSync(shortPath);
+  symlinkSync("/bin/sh", join(shortPath, "sh"));
   mkdirSync(home, { recursive: true });
   mkdirSync(userHome, { recursive: true });
   // Claude alone, so that no other program of this machine is asked anything.
   writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { claude: {} } }));
 
   const before = { PATH: process.env.PATH, HOME: process.env.HOME, config: process.env.CLAUDE_CONFIG_DIR };
-  process.env.PATH = SHORT_PATH;
+  process.env.PATH = shortPath;
   process.env.HOME = userHome;
   delete process.env.CLAUDE_CONFIG_DIR;
 
