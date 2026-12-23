@@ -52,12 +52,12 @@ import { runMcp, option } from "./mcp.ts";
 import { renameProject, renameReport } from "./rename-project.ts";
 import { clearServeStopping, readRunFile, startServe, writeServeStopping } from "./serve.ts";
 import {
-  DEFAULT_SERVICE_LABEL,
   installService,
   realServiceHost,
   restartService,
   servicePathForInstall,
   serviceStatus,
+  serviceSpecFor,
   stopService,
   uninstallService,
   type ServiceHost,
@@ -123,16 +123,7 @@ export function settingsOf(args: readonly string[], env: Env): Settings {
 
 /** The service of this home. A unique label and folder let a test keep clear of the real one. */
 export function serviceSpecOf(settings: Settings, env: Env, platform: NodeJS.Platform = process.platform): ServiceSpec {
-  const script = resolve(import.meta.dir, "../../bin/operad.ts");
-  return {
-    platform,
-    label: env.OPERAD_SERVICE_LABEL ?? DEFAULT_SERVICE_LABEL,
-    program: [process.execPath, script],
-    home: settings.home,
-    port: settings.port,
-    path: env.PATH ?? "",
-    serviceDir: env.OPERAD_SERVICE_DIR,
-  };
+  return serviceSpecFor(settings, env, platform);
 }
 
 function say(line: string): void {

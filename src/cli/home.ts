@@ -59,3 +59,33 @@ export const storePath = (home: string): string => join(home, "store.sqlite");
 export const lockPath = (home: string): string => join(home, "serve.lock");
 /** Written while a serve runs: its pid and port. */
 export const runFilePath = (home: string): string => join(home, "serve.json");
+
+/** What `serve.json` holds while a serve runs. */
+export interface RunFile {
+  readonly pid: number;
+  readonly port: number;
+  readonly url: string;
+  /** When the server started, in milliseconds; absent from an older server. */
+  readonly startedAt?: number | undefined;
+  /** The version (commit) the server runs; absent from an older server. */
+  readonly version?: string | undefined;
+}
+
+/** Reads a run file's text, or undefined when it is not one this serve wrote. */
+export function readRunFile(text: string): RunFile | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== "object" || value === null) return undefined;
+    const { pid, port, url, startedAt, version } = value as Record<string, unknown>;
+    if (typeof pid !== "number" || typeof port !== "number" || typeof url !== "string") return undefined;
+    return {
+      pid,
+      port,
+      url,
+      ...(typeof startedAt === "number" && Number.isFinite(startedAt) ? { startedAt } : {}),
+      ...(typeof version === "string" && version.length > 0 ? { version } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}

@@ -39,6 +39,7 @@ import type { InputSchema, PropertySchema } from "./arguments.ts";
 import { queueStatus } from "./queues.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
 import type { NodeState } from "./node-link.ts";
+import type { DoctorAnswer } from "../cli/doctor.ts";
 
 /** One project this server serves, under the id its tasks and tokens name. */
 export interface ServedProject {
@@ -77,6 +78,8 @@ export interface ToolContext {
   readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
   /** The worker nodes with whether each is connected, for queue_status. */
   readonly workerNodes?: (() => readonly NodeState[]) | undefined;
+  /** The server's doctor answer, shared with GET /v1/doctor. */
+  readonly doctor?: (() => Promise<DoctorAnswer>) | undefined;
 }
 
 /** A call the server refuses, with the reason the agent reads. */
@@ -398,6 +401,11 @@ function listQueues(args: Record<string, unknown>, context: ToolContext): unknow
     agentNames: context.agentNames ?? [],
     ...(context.workerNodes === undefined ? {} : { workerNodes: context.workerNodes }),
   });
+}
+
+function doctorAnswer(_args: Record<string, unknown>, context: ToolContext): Promise<DoctorAnswer> {
+  if (context.doctor === undefined) throw new ToolRefused("this server cannot check itself");
+  return context.doctor();
 }
 
 function listTasks(args: Record<string, unknown>, context: ToolContext): unknown {
@@ -960,6 +968,13 @@ export const TOOLS: readonly ToolDefinition[] = [
       project: string("Only this project."),
     }),
     run: listQueues,
+  },
+  {
+    name: "doctor",
+    description:
+      "Check the server and what it connects to, with the same checks and answer as GET /v1/doctor and operad doctor. Read only: each check has its code, state, line and values; answers may be kept for a short time and say ageMs.",
+    inputSchema: schema({}),
+    run: doctorAnswer,
   },
   {
     name: "read_task",

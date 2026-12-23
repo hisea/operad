@@ -14,6 +14,29 @@ import { killProcessGroup, systemClock, type Clock } from "../platform/process-g
 
 export const DEFAULT_SERVICE_LABEL = "io.operad.next";
 
+export interface ServiceSpecSettings {
+  readonly home: string;
+  readonly port: number;
+}
+
+/** The service of a home with this build's program and the environment it runs with. */
+export function serviceSpecFor(
+  settings: ServiceSpecSettings,
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): ServiceSpec {
+  const script = join(import.meta.dir, "..", "..", "bin", "operad.ts");
+  return {
+    platform,
+    label: env.OPERAD_SERVICE_LABEL ?? DEFAULT_SERVICE_LABEL,
+    program: [process.execPath, script],
+    home: settings.home,
+    port: settings.port,
+    path: env.PATH ?? "",
+    serviceDir: env.OPERAD_SERVICE_DIR,
+  };
+}
+
 export interface ServiceSpec {
   readonly platform: NodeJS.Platform;
   /** The id that names the service in its manager. */

@@ -71,6 +71,7 @@ import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { offeredMessages, replyToTask } from "../tasks/reply.ts";
 import { noteLine, scheduleZone, taskReasonLineFor } from "./lines.ts";
+import type { DoctorAnswer } from "../cli/doctor.ts";
 import { queueStatus } from "./queues.ts";
 import { localZone, readStart } from "../tasks/schedule.ts";
 import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
@@ -180,6 +181,8 @@ export interface ResourcesOptions {
   readonly reviews?: Pick<BotReviews, "start"> | undefined;
   /** Dreaming (bot-dreaming.ts); without it a start of it is refused. */
   readonly dreaming?: Pick<BotDreaming, "request"> | undefined;
+  /** The server's doctor answer, shared with the doctor tool and kept for a short time. */
+  readonly doctor?: (() => Promise<DoctorAnswer>) | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -1467,6 +1470,10 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   deleteBot: async (input, options) => botJson(await removeBotFromHome(botContext(options), param(input, "bot")), options.models),
   listProjects: (_input, options) => ({ projects: options.projects.map(projectJson) }),
   readProject: (input, options) => projectJson(projectNamed(options, param(input, "project"))),
+  readDoctor: async (_input, options) => {
+    if (options.doctor === undefined) throw new HttpRefusal(503, "this server cannot check itself");
+    return await options.doctor();
+  },
   listQueues: (input, options) => {
     const only = input.query.get("project");
     const served = only === null ? options.projects : [projectNamed(options, only)];

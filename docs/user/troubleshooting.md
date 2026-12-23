@@ -2,7 +2,7 @@
 
 Answers: what a message of operad means and what to do about it. Search for the words of the message.
 
-First run `operad doctor`: it prints `FAIL` beside what is wrong. The server's own words are in `serve.log` in the home (`~/.operad`).
+First run `operad doctor`, or `/doctor` in a chat while the server runs: it prints `FAIL` beside what is wrong. The server's own words are in `serve.log` in the home (`~/.operad`).
 
 ## The server does not start
 

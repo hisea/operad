@@ -84,7 +84,7 @@ describe("doctor", () => {
     const bin = join(root, "bin");
     mkdirSync(bin);
     writeFileSync(join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
-    expect((await lines(root, { path: bin })).get("agent claude")?.detail).toBe(join(bin, "claude"));
+    expect((await lines(root, { path: bin })).get("agent claude")?.detail).toBe("~/bin/claude");
   });
 
   test("doctor shows the one line of a failed claude download", async () => {
@@ -162,11 +162,11 @@ describe("doctor", () => {
     writeFileSync(join(root, "projects.json"), JSON.stringify({ projects: { p: { path: "repo" } } }));
     expect((await lines(root)).get("project p logs")).toMatchObject({
       ok: true,
-      detail: join(root, "logs", "p"),
+      detail: "~/logs/p",
     });
     mkdirSync(join(repo, ".operad", "logs"), { recursive: true });
     const found = (await lines(root)).get("project p logs");
-    expect(found?.detail).toContain(join(root, "logs", "p"));
+    expect(found?.detail).toContain("~/logs/p");
     expect(found?.detail).toContain("can be removed by hand");
   });
 
@@ -282,7 +282,7 @@ describe("doctor", () => {
     const found = await lines(root);
     expect(found.get("bot helper")).toMatchObject({
       ok: false,
-      detail: `${missing} is not a folder`,
+      detail: "~/gone is not a folder",
     });
   });
 

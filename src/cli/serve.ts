@@ -56,7 +56,9 @@ import { SecretMask, type Chats } from "../chats/index.ts";
 import type { Tasks } from "../tasks/types.ts";
 import { makeHomeAdapters } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
-import { earlierHomeRefusal, lockPath, runFilePath, storePath } from "./home.ts";
+import { earlierHomeRefusal, lockPath, readRunFile, runFilePath, storePath, type RunFile } from "./home.ts";
+export { readRunFile, type RunFile } from "./home.ts";
+import { realServiceHost, serviceSpecFor, type ServiceHost, type ServiceSpec } from "./service.ts";
 import { noteStartStep, startTotalLine, timeStartStep } from "./start-time.ts";
 import { repeatWithClock } from "../platform/watch.ts";
 
@@ -86,6 +88,13 @@ export interface ServeOptions {
     | undefined;
   /** Test injection: the version worker nodes are given; production uses this source folder's commit. */
   readonly nodeVersion?: ServerVersion | undefined;
+  /** Test injection: the service the doctor reads, its host and the PATH agent checks use. */
+  readonly serviceSpec?: ServiceSpec | undefined;
+  readonly serviceHost?: ServiceHost | undefined;
+  readonly doctorPath?: string | undefined;
+  /** Test injection: when the server started and which version it runs, for the doctor. */
+  readonly startedAt?: number | undefined;
+  readonly version?: string | undefined;
   /** Test injection for the tailnet node; production uses the real binding. */
   readonly tailnet?: {
     readonly binding?: TailscaleBinding | undefined;
@@ -115,13 +124,6 @@ export interface RunningServe {
   stop(): Promise<void>;
 }
 
-/** What `serve.json` holds while a serve runs. */
-export interface RunFile {
-  readonly pid: number;
-  readonly port: number;
-  readonly url: string;
-}
-
 /** The file a stopping serve leaves while it finishes its running work. */
 export const SERVE_STOPPING_FILE = "serve-stopping.json";
 
@@ -149,19 +151,6 @@ export function writeServeStopping(home: string, pid: number): void {
 export function clearServeStopping(home: string, pid?: number): void {
   if (pid !== undefined && readServeStopping(home) !== pid) return;
   rmSync(serveStoppingPath(home), { force: true });
-}
-
-/** The running serve of a home as its run file says; the file may be stale. */
-export function readRunFile(text: string): RunFile | undefined {
-  try {
-    const value: unknown = JSON.parse(text);
-    if (typeof value !== "object" || value === null) return undefined;
-    const { pid, port, url } = value as Record<string, unknown>;
-    if (typeof pid !== "number" || typeof port !== "number" || typeof url !== "string") return undefined;
-    return { pid, port, url };
-  } catch {
-    return undefined;
-  }
 }
 
 export class ServeAlreadyRunning extends Error {
@@ -486,6 +475,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         alsoListenOn: listening.addresses.slice(1),
         ...(options.listen === undefined ? {} : { listen: options.listen }),
         log,
+        startedAt: options.startedAt ?? begun,
+        version: options.version ?? commit,
+        service: options.serviceSpec ?? serviceSpecFor({ home, port: options.port }, process.env, process.platform),
+        serviceHost: options.serviceHost ?? realServiceHost(),
+        doctorPath: options.doctorPath ?? process.env.PATH,
         resources: {
           tasks: runner.tasks,
           bots,
@@ -577,7 +571,13 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     runningTailnet = tailnet;
     undo.push(() => tailnet.stop());
     time("server address", () => {
-      const run: RunFile = { pid: process.pid, port, url: mcp.url };
+      const run: RunFile = {
+        pid: process.pid,
+        port,
+        url: mcp.url,
+        startedAt: begun,
+        ...(commit === undefined ? {} : { version: commit }),
+      };
       writeJsonAtomicSync(runFilePath(home), run);
     });
 
