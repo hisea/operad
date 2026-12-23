@@ -1,7 +1,7 @@
 /** The second guard: a round of a bot that leaves its memory or skills different from what was accepted says so in the chat, and changes nothing back. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
@@ -82,6 +82,25 @@ describe("a round that changed the bot's memory or skills", () => {
     say(f, "person", "again");
     say(f, "agent", "done again");
     expect(await notes(f)).toHaveLength(1);
+    guard.close();
+  });
+
+  test("a change through a skill folder that is a symbolic link is told where it leads", async () => {
+    const f = await fixture();
+    open = f;
+    const home = join(f.root, "home");
+    const target = join(f.root, "outside-skills", "pdf");
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, "SKILL.md"), "# pdf\n");
+    const link = join(f.root, "linked-pdf");
+    symlinkSync(target, link);
+    const ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake", skillPaths: [link] });
+    f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
+    const guard = openBotFileGuard({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line) });
+    say(f, "person", "hello");
+    writeFileSync(join(target, "SKILL.md"), "# pdf changed\n");
+    say(f, "agent", "done");
+    expect(await notes(f)).toEqual([`Changed without a proposal: ${join(target, "SKILL.md")}.`]);
     guard.close();
   });
 

@@ -4,7 +4,7 @@ import type { Bot, Project, TaskSummary, Topic } from "../api/operad-api";
 import { chainFailed, chainRows } from "./chain";
 import { entryScore, matchPositions, type FuzzyEntry } from "./fuzzy";
 import { withoutTemplates } from "./scheduled";
-import { namedStateIcon, stateIcon, type StateIcon } from "./stateicon";
+import { stateIcon, type StateIcon } from "./stateicon";
 import { taskListRows } from "./tasks";
 import { topicTitle } from "./topics";
 import { WORDS } from "./words";
@@ -200,7 +200,7 @@ function taskRows(sources: CommandSources, query: string, expanded: ReadonlySet<
         target: { kind: "task", chat: task.chat },
         title,
         marks: matchPositions(query, entry),
-        state: asking && task.state !== "working" ? namedStateIcon("state-asking") : stateIcon(task, { checksFailed: chainFailed(task), asking }),
+        state: stateIcon(task, { checksFailed: chainFailed(task), asking }),
         beside: ownerName(task),
         end: task.id,
       },
@@ -223,7 +223,7 @@ export function commandList(sources: CommandSources, typed: string, expanded: Re
 }
 
 /** The selected row: the one chosen while it is listed, else the first. */
-export function selectedRow(rows: readonly CommandRow[], chosen: string | undefined): CommandRow | undefined {
+export function selectedRow<T extends { readonly key: string }>(rows: readonly T[], chosen: string | undefined): T | undefined {
   return rows.find((row) => row.key === chosen) ?? rows[0];
 }
 
@@ -236,17 +236,4 @@ export function movedRow(keys: readonly string[], chosen: string | undefined, st
 /** What a screen reader is told of a row: every text of it. */
 export function rowName(row: CommandRow): string {
   return [row.title, row.beside, row.end].filter((part) => part !== undefined && part !== "").join(", ");
-}
-
-/** A title cut into the parts that matched and the parts that did not, by code point. */
-export function markParts(text: string, marks: readonly number[]): readonly { readonly text: string; readonly marked: boolean }[] {
-  const set = new Set(marks);
-  const parts: { text: string; marked: boolean }[] = [];
-  [...text].forEach((char, index) => {
-    const marked = set.has(index);
-    const last = parts[parts.length - 1];
-    if (last !== undefined && last.marked === marked) last.text += char;
-    else parts.push({ text: char, marked });
-  });
-  return parts;
 }

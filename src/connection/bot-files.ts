@@ -21,6 +21,7 @@ import {
   botOfApartChat,
   botProtectedFolders,
   getBot,
+  linkedSkillTargetsOf,
   listBots,
   memoryDirectory,
   sharedProfilePath,
@@ -37,12 +38,21 @@ import { chatOfStoredTask } from "./bot-session.ts";
 /** Most files one fingerprint reads: a folder with more is not followed further. */
 const MOST_FILES = 5000;
 
-/** Every file under the bot's protected folders, by absolute path, with the hash of its text. Links are not followed. */
+/** The folders whose files a bot's round is watched through: its protected folders and where its linked skill folders lead. */
+function watchedFoldersOf(bot: Bot): readonly string[] {
+  return [...new Set([...botProtectedFolders(bot), ...linkedSkillTargetsOf(bot)].map((folder) => resolve(folder)))];
+}
+
+/** Every file under the watched folders, by absolute path, with the hash of its text. Links are not followed. */
 export function fingerprintOf(bot: Bot): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   const visit = (directory: string): void => {
     let names: string[];
     try {
+      if (lstatSync(directory).isSymbolicLink()) {
+        found.set(directory, "link");
+        return;
+      }
       names = readdirSync(directory);
     } catch {
       return;
@@ -60,7 +70,7 @@ export function fingerprintOf(bot: Bot): ReadonlyMap<string, string> {
       }
     }
   };
-  for (const folder of botProtectedFolders(bot)) visit(resolve(folder));
+  for (const folder of watchedFoldersOf(bot)) visit(folder);
   return found;
 }
 
@@ -120,7 +130,7 @@ interface Seen {
   readonly files: Map<string, string>;
 }
 
-const placesOf = (bot: Bot): string => botProtectedFolders(bot).map((folder) => resolve(folder)).join("\u0000");
+const placesOf = (bot: Bot): string => watchedFoldersOf(bot).join("\u0000");
 
 /** The key the shared profile is kept under beside the bots: no bot's name holds a NUL. */
 const PROFILE_KEY = "\u0000profile";

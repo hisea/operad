@@ -16,8 +16,8 @@ export const LOCAL_CLIENT = "operad desktop";
 /** How often, and how far apart, a started server is asked whether it answers: 10 seconds in all. */
 export const START_TRIES = 200;
 export const START_GAP_MS = 50;
-/** The longest a yes is waited on: more than the limit of the install itself (`OPERAD_TIMEOUT_MS`) and the tries after it. */
-export const START_LIMIT_MS = 150_000;
+/** The longest a yes is waited on: more than the install and token commands (`OPERAD_TIMEOUT_MS`) and the tries after the install. */
+export const START_LIMIT_MS = 270_000;
 
 /** The origin the home's running server answers on, from its `serve.json`. */
 export function runFileOrigin(text: string | undefined): string | undefined {
@@ -115,9 +115,15 @@ const TOO_LONG: Readonly<Record<Stage, string>> = {
 };
 
 /** The app's token for the server at `url`: the one in the keychain, or one made now and kept once the server takes it. */
-async function withToken(ports: ServicePorts, url: string, keep: KeepToken | undefined): Promise<LocalResult> {
+async function withToken(ports: ServicePorts, url: string, keep: KeepToken | undefined, expired: () => boolean = () => false): Promise<LocalResult> {
+  const stopped = (): LocalResult => ({ state: "failed", message: TOO_LONG.token });
   const kept = await ports.keychain.get(url).catch(() => null);
-  if (kept !== null && (await takes(url, kept, ports.fetch))) return { state: "running", url, token: kept };
+  if (expired()) return stopped();
+  if (kept !== null && (await takes(url, kept, ports.fetch))) {
+    if (expired()) return stopped();
+    return { state: "running", url, token: kept };
+  }
+  if (expired()) return stopped();
 
   let made: CommandResult | undefined;
   try {
@@ -125,6 +131,7 @@ async function withToken(ports: ServicePorts, url: string, keep: KeepToken | und
   } catch (error) {
     return { state: "failed", message: `the app's token could not be made: ${messageOf(error)}` };
   }
+  if (expired()) return stopped();
   if (made === undefined) {
     return { state: "failed", message: "operad is not installed on this computer, so the app cannot make its token" };
   }
@@ -133,10 +140,19 @@ async function withToken(ports: ServicePorts, url: string, keep: KeepToken | und
     return { state: "failed", message: `the app's token could not be made: ${made.stderr.trim() || "no token"}` };
   }
   if (!(await takes(url, token, ports.fetch))) {
+    if (expired()) return stopped();
     return { state: "failed", message: "the app's token could not be made: the server refused it" };
   }
+  if (expired()) return stopped();
   try {
-    await (keep ?? ((server, made) => ports.keychain.set(server, made)))(url, token);
+    if (keep !== undefined) await keep(url, token);
+    else {
+      await ports.keychain.set(url, token);
+      if (expired()) {
+        await ports.keychain.delete(url).catch(() => undefined);
+        return stopped();
+      }
+    }
   } catch (error) {
     return { state: "failed", message: messageOf(error) };
   }
@@ -144,13 +160,14 @@ async function withToken(ports: ServicePorts, url: string, keep: KeepToken | und
 }
 
 /** Registers the service, waits until it answers and takes the app's token; `at` is told how far it is. */
-async function register(ports: ServicePorts, keep: KeepToken | undefined, at: (stage: Stage) => void): Promise<LocalResult> {
+async function register(ports: ServicePorts, keep: KeepToken | undefined, at: (stage: Stage) => void, expired: () => boolean): Promise<LocalResult> {
   let installed: CommandResult | undefined;
   try {
     installed = await ports.operad(["serve", "install"]);
   } catch (error) {
     return { state: "failed", message: `the server could not start: ${messageOf(error)}` };
   }
+  if (expired()) return { state: "failed", message: TOO_LONG.install };
   if (installed === undefined) {
     return { state: "failed", message: "operad is not installed on this computer, and no server answers" };
   }
@@ -162,11 +179,14 @@ async function register(ports: ServicePorts, keep: KeepToken | undefined, at: (s
   let url: string | undefined;
   for (let attempt = 0; attempt < START_TRIES && url === undefined; attempt += 1) {
     await ports.wait(START_GAP_MS);
+    if (expired()) return { state: "failed", message: TOO_LONG.answer };
     url = await answeringServer(ports);
+    if (expired()) return { state: "failed", message: TOO_LONG.answer };
   }
   if (url === undefined) return { state: "failed", message: TOO_LONG.answer };
+  if (expired()) return { state: "failed", message: TOO_LONG.answer };
   at("token");
-  return withToken(ports, url, keep);
+  return withToken(ports, url, keep, expired);
 }
 
 /**
@@ -193,9 +213,15 @@ export async function ensureService(ports: ServicePorts, options: { readonly ask
   if (here !== undefined) void ports.operad([]).catch(() => undefined);
   if (!(await ports.ask())) return { state: "declined" };
   let stage: Stage = "install";
+  let over = false;
   return Promise.race([
-    register(ports, options.keep, (next) => (stage = next)),
-    ports.wait(START_LIMIT_MS).then((): LocalResult => ({ state: "failed", message: TOO_LONG[stage] })),
+    register(ports, options.keep, (next) => {
+      if (!over) stage = next;
+    }, () => over),
+    ports.wait(START_LIMIT_MS).then((): LocalResult => {
+      over = true;
+      return { state: "failed", message: TOO_LONG[stage] };
+    }),
   ]);
 }
 

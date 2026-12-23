@@ -139,6 +139,27 @@ export function matchPositions(query: string, entry: FuzzyEntry): readonly numbe
   return matchEntry(wordsOf(query), entry)?.name ?? [];
 }
 
+/**
+ * Cuts `text` into runs of marked and unmarked characters, `marks` counted by code point or by UTF-16 code unit.
+ */
+export function markedRuns(
+  text: string,
+  marks: readonly number[],
+  units: "codePoint" | "codeUnit" = "codePoint",
+): readonly { readonly text: string; readonly marked: boolean }[] {
+  const set = new Set(marks);
+  const runs: { text: string; marked: boolean }[] = [];
+  const add = (char: string, at: number): void => {
+    const marked = set.has(at);
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.marked === marked) last.text += char;
+    else runs.push({ text: char, marked });
+  };
+  if (units === "codeUnit") for (let at = 0; at < text.length; at += 1) add(text[at] ?? "", at);
+  else [...text].forEach((char, at) => add(char, at));
+  return runs;
+}
+
 /** How well an entry matches `query` (higher first), or undefined when a word of the query matches none of its three texts. */
 export function entryScore(query: string, entry: FuzzyEntry): number | undefined {
   return matchEntry(wordsOf(query), entry)?.score;

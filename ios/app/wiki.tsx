@@ -11,9 +11,10 @@ import type { TextViewCodeBlock } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { OperadApiError, type OperadClient, type WikiNote } from "../../desktop/src/api/operad-api";
 import { messageOf } from "../../desktop/src/logic/host";
+import { markedRuns } from "../../desktop/src/logic/fuzzy";
 import { httpsLink } from "../../desktop/src/logic/links";
 import { folderAt, folderEntries, searchRows, withoutImages, type FolderEntry, type SearchRow, type WikiPlace } from "../../desktop/src/logic/phonewiki";
-import { backlinkName, bodyWithoutTitle, folderLine, markedName, markedParts, WIKILINK_EXTENSION, WikiLinks, wikiTree } from "../../desktop/src/logic/wiki";
+import { backlinkName, bodyWithoutTitle, folderLine, markedParts, WIKILINK_EXTENSION, WikiLinks, wikiTree } from "../../desktop/src/logic/wiki";
 import { WORDS } from "../../desktop/src/logic/words";
 import { codeStyle, headingStyle, readStyle } from "../../desktop/app/typeface";
 import { clock, type Connection } from "./connection";
@@ -176,7 +177,7 @@ function FoundRow(props: { readonly row: SearchRow; readonly query: string; read
       class={`min-h-[52px] w-full justify-center py-[11px] focus-visible:ring-2 focus-visible:ring-now ${props.last ? "" : "border-b border-ink/9"}`}
     >
       <Text testID={`found-name:${row.path}`} class="text-base leading-[22px] font-semibold text-ink line-clamp-1">
-        {markedName(row.name, row.marks).map((part) => (part.marked ? <Text class="text-now">{part.text}</Text> : part.text))}
+        {markedRuns(row.name, row.marks, "codeUnit").map((part) => (part.marked ? <Text class="text-now">{part.text}</Text> : part.text))}
       </Text>
       {row.snippet === undefined ? null : (
         <Text testID={`found-text:${row.path}`} class="text-sm leading-5 text-mid line-clamp-2">

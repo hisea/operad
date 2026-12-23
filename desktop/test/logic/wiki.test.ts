@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { markedRuns } from "../../src/logic/fuzzy";
 import {
   backlinkName,
   bodyWithoutTitle,
   folderLine,
   foldersOf,
-  markedName,
   markedParts,
   WikiLinks,
   wikilinkParts,
@@ -74,7 +74,7 @@ describe("a note's text", () => {
   });
 
   test("a found name marks the characters the server matched", () => {
-    expect(markedName("agent-memory", [6, 7, 8])).toEqual([
+    expect(markedRuns("agent-memory", [6, 7, 8], "codeUnit")).toEqual([
       { text: "agent-", marked: false },
       { text: "mem", marked: true },
       { text: "ory", marked: false },

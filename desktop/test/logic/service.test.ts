@@ -224,8 +224,34 @@ describe("while the server is started", () => {
     });
   }
 
-  test("the limit of a yes is longer than the install and the tries after it may take", () => {
-    expect(START_LIMIT_MS).toBeGreaterThan(OPERAD_TIMEOUT_MS + START_GAP_MS * START_TRIES);
+  test("a token command that ends after the limit is not kept", async () => {
+    const w = world({ startsAfter: 1 });
+    let limit: () => void = () => undefined;
+    let finishToken: (result: CommandResult) => void = () => undefined;
+    let startedToken: () => void = () => undefined;
+    const tokenStarted = new Promise<void>((done) => (startedToken = done));
+    const ports: ServicePorts = {
+      ...w.ports,
+      operad: (args) => {
+        if (args[1] === "token") {
+          startedToken();
+          return new Promise<CommandResult>((done) => (finishToken = done));
+        }
+        return w.ports.operad(args);
+      },
+      wait: (ms) => (ms === START_LIMIT_MS ? new Promise<void>((done) => (limit = done)) : w.ports.wait(ms)),
+    };
+    const result = ensureService(ports, { ask: true });
+    await tokenStarted;
+    limit();
+    expect(await result).toEqual({ state: "failed", message: "the app's token could not be made: no token" });
+    finishToken({ code: 0, stdout: "t-made\n", stderr: "" });
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+    expect(w.items.size).toBe(0);
+  });
+
+  test("the limit of a yes is longer than the install, the tries after it and the token command may take", () => {
+    expect(START_LIMIT_MS).toBeGreaterThan(OPERAD_TIMEOUT_MS * 2 + START_GAP_MS * START_TRIES);
   });
 
   test("runs the carried copy's operad once beside the question, with nothing to do", async () => {

@@ -14,13 +14,13 @@ import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { OperadClient, WikiEntry, WikiFoundNote, WikiHit, WikiNote } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
+import { markedRuns } from "../src/logic/fuzzy";
 import { messageOf } from "../src/logic/host";
 import {
   backlinkName,
   bodyWithoutTitle,
   folderLine,
   foldersOf,
-  markedName,
   markedParts,
   WIKILINK_EXTENSION,
   WikiLinks,
@@ -508,7 +508,7 @@ function FindNote(props: {
           class={`h-9 flex-row items-center gap-3 rounded-(--radius-10) px-3 ${active() === index ? "bg-fill" : "hover:bg-fill"}`}
         >
           <Text class="shrink-0 text-(length:--fs-ui-13) font-medium text-ink">
-            {markedName(note.name, note.marks).map((part) =>
+            {markedRuns(note.name, note.marks, "codeUnit").map((part) =>
               part.marked ? <Text class="font-semibold text-now">{part.text}</Text> : part.text,
             )}
           </Text>

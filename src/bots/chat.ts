@@ -30,15 +30,20 @@ export function botProtectedFolders(bot: Bot): readonly string[] {
   return [memoryDirectory(bot.ownFolder), ...botSkillFolders(bot)];
 }
 
-/** Where the skill folders that are symbolic links really are: an agent can name a file there by that path too. */
-function linkedSkillTargets(bot: Bot, bots: readonly Bot[]): readonly string[] {
-  return [bot, ...bots.filter((other) => other.id !== bot.id)].flatMap(botSkillFolders).flatMap((folder) => {
+/** Where the skill folders of `bot` that are symbolic links really are: an agent can name a file there by that path too. */
+export function linkedSkillTargetsOf(bot: Bot): readonly string[] {
+  return botSkillFolders(bot).flatMap((folder) => {
     try {
       return lstatSync(folder).isSymbolicLink() ? [realpathSync(folder)] : [];
     } catch {
       return [];
     }
   });
+}
+
+/** Where the skill folders that are symbolic links really are, of `bot` and every other bot in `bots`. */
+function linkedSkillTargets(bot: Bot, bots: readonly Bot[]): readonly string[] {
+  return [bot, ...bots.filter((other) => other.id !== bot.id)].flatMap(linkedSkillTargetsOf);
 }
 
 /**

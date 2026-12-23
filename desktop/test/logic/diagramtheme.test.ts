@@ -45,6 +45,25 @@ const OWN = themeOf(
   "own",
 );
 
+/** A theme whose sheet has alpha of its own. */
+const TRANSLUCENT = (() => {
+  const loaded = loadThemes(
+    builtIns,
+    new Map([
+      [
+        "translucent.tokens",
+        JSON.stringify({
+          $extensions: { "io.operad.desktop": { extends: "light" } },
+          color: { sheet: { $value: "#FDF6E380" } },
+        }),
+      ],
+    ]),
+  );
+  const theme = loaded.themes.get("translucent");
+  if (theme === undefined) throw new Error(loaded.refused.join("\n"));
+  return theme;
+})();
+
 /** A VS Code theme that names every color the seven come from. */
 const CODE = (() => {
   const converted = convertVsCodeTheme(
@@ -166,6 +185,12 @@ describe("the colors of a picture", () => {
   test("a color with alpha is laid over the sheet first", () => {
     // #073642 at 80% on #fdf6e3.
     expect(diagramStyle(OWN).colors.muted).toBe("#385c62");
+  });
+
+  test("on the ground `sheet`, `bg` is the opaque sheet itself", () => {
+    const style = diagramStyle(TRANSLUCENT);
+    const sheet = over(rgb(TRANSLUCENT.color.sheet), { r: 1, g: 1, b: 1, a: 1 });
+    expect(style.colors.bg).toBe(`#${[sheet.r, sheet.g, sheet.b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`);
   });
 
   test("on the ground of a message to the agent, `bg` is `fill`", () => {
