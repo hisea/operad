@@ -4,9 +4,10 @@
 // to /tmp/operad-wiki-look (the folder must exist). Nothing is asserted about a picture; it is looked at. The server is
 // the stand-in.
 import { open, test, type App } from "nsh/test";
-import { makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
 import { pairByHand } from "./steps-fixture";
 import { MEMORY, withWiki } from "./wiki-fixture";
+import { task } from "../../desktop/test/fixtures";
 
 const DIR = "/tmp/operad-wiki-look";
 

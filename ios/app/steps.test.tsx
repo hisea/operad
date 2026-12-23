@@ -3,9 +3,11 @@
 // `chainProgress`, `taskChainView` and `taskLinksView`, kept equal to them by test/tasks/desktop-chain-fixture.test.ts.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
-import { event, makeStandIn, SERVER, task, type StandIn } from "./stand-in";
+import { event, makeStandIn, SERVER, type StandIn } from "./stand-in";
 import { stripFade } from "../../desktop/src/logic/chain";
 import { agent, chained, failedCheck, FOUND, longChat, MINUTE, NOW, person, sentOf, visibleRow, withFindings } from "./steps-fixture";
+import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
+import type { ChainLink, LinkProgress, TaskDetail, TaskLink, TaskState } from "../../desktop/src/api/operad-api";
 
 function openApp(w: StandIn, options: { readonly theme?: string; readonly scale?: string; readonly languages?: string[] } = {}): Promise<App> {
   return openPhone("./App.tsx", w, {
@@ -64,11 +66,14 @@ for (const [name, [shown, later, counts, panel]] of Object.entries(TABLE)) {
   });
 }
 
+/** The detail of t1 that the stand-in serves; its `details` also holds links' files and output. */
+const sentDetail = (w: StandIn): TaskDetail => w.details["t1"] as TaskDetail;
+
 test("a task with no chain, and a server that sends none, has no tabs", async () => {
   const w = makeStandIn();
   const summary = task("t1", { title: "Task t1", state: "working", step: "work", model: "anthropic/sonnet", updatedAt: NOW - MINUTE });
-  w.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: summary, messages: [person("m1", "Do the work"), agent("m2", "Built it.")], questions: [], answered: [], lastEventId: "5" };
-  w.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+  w.chats["chat-t1"] = chat({ id: "chat-t1", kind: "task", owner: "t1", task: summary, messages: [person("m1", "Do the work"), agent("m2", "Built it.")] });
+  w.details["t1"] = taskDetail(summary);
   w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
   const app = await openTask(w);
   await app.waitFor("id:message:m2");
@@ -81,8 +86,8 @@ test("a task waiting for acceptance shows the result, commit, files and pictures
   const w = makeStandIn();
   const summary = task("t1", { title: "Task t1", state: "pending", reason: "waiting for you to accept the task", model: "anthropic/sonnet", updatedAt: NOW - MINUTE });
   const asks = { result: "The page is **done**.", commit: "c1", files: ["art/icon.png", "notes.txt"] };
-  w.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: summary, messages: [person("m1", "Do the work"), agent("m2", "Built it.")], questions: [], answered: [], lastEventId: "5" };
-  w.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], asks };
+  w.chats["chat-t1"] = chat({ id: "chat-t1", kind: "task", owner: "t1", task: summary, messages: [person("m1", "Do the work"), agent("m2", "Built it.")] });
+  w.details["t1"] = taskDetail(summary, { asks });
   w.details["t1/file?commit=c1&path=art/icon.png"] = { path: "art/icon.png", commit: "c1", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" };
   w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
   const app = await openTask(w);
@@ -95,8 +100,8 @@ test("a task waiting for acceptance shows the result, commit, files and pictures
 
 test("a task waiting for acceptance whose shown step has no chat shows the approval there", async () => {
   const w = makeStandIn();
-  const chain = [{ kind: "review", doer: "agent", changes: false, reviews: true }];
-  const progress = [{ kind: "review", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 }];
+  const chain: ChainLink[] = [{ kind: "review", doer: "agent", changes: false, reviews: true }];
+  const progress: LinkProgress[] = [{ kind: "review", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 }];
   const asks = { result: "The change is ready.", commit: "c1", files: ["notes.txt"] };
   chained(w, "done", {
     state: "pending",
@@ -212,17 +217,23 @@ test("another tab: the chat is made still, keeps its draft and its messages when
   expect(app.shows("id:step-panel")).toBe(false);
 });
 
+const linkAt = (links: readonly TaskLink[], at: number): TaskLink => {
+  const found = links[at];
+  if (found === undefined) throw new Error(`no link: ${at}`);
+  return found;
+};
+
 /** The links of the server's goneBack chain after its code step ended and a new check began (open), or ended. */
-function afterCheck(open: boolean): readonly Record<string, unknown>[] {
+function afterCheck(open: boolean): TaskLink[] {
   const links = sentOf("goneBack").links;
-  return [{ ...links[0], state: "passed", endedAt: 5_000 }, links[1] ?? {}, links[2] ?? {}, { number: 4, kind: "check", state: open ? "open" : "passed", startedAt: 5_100, ...(open ? {} : { endedAt: 6_000 }) }];
+  return [{ ...linkAt(links, 0), state: "passed", endedAt: 5_000 }, linkAt(links, 1), linkAt(links, 2), { number: 4, kind: "check", state: open ? "open" : "passed", startedAt: 5_100, ...(open ? {} : { endedAt: 6_000 }) }];
 }
 
 test("an event changes the task while a step is shown: the present step is followed until one is chosen, and a chosen step stays", async () => {
   const w = makeStandIn();
   chained(w, "goneBack");
   const progress = sentOf("goneBack").progress;
-  const summary = (state: string) => task("t1", { title: "Task t1", state, step: "check", model: "anthropic/sonnet", progress });
+  const summary = (state: TaskState) => task("t1", { title: "Task t1", state, step: "check", model: "anthropic/sonnet", progress });
   w.chatStreams["chat-t1"] = {
     body: "",
     parts: [
@@ -235,7 +246,7 @@ test("an event changes the task while a step is shown: the present step is follo
   await app.waitFor("id:message:m2");
   expect(shownTab(app, KINDS)).toBe("code");
   // The chain goes on: the code step ended, a check begins. Nothing was chosen, so the present step is followed.
-  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), links: afterCheck(true) };
+  w.details["t1"] = taskDetail(sentDetail(w), { links: afterCheck(true) });
   await app.clock?.runFor(1_000);
   await app.waitUntil(() => shownTab(app, KINDS) === "check");
   await app.waitFor("id:link-log");
@@ -244,7 +255,7 @@ test("an event changes the task while a step is shown: the present step is follo
   await app.press("id:step:review");
   await app.waitFor("id:step-result");
   expect(shownTab(app, KINDS)).toBe("review");
-  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), links: afterCheck(false) };
+  w.details["t1"] = taskDetail(sentDetail(w), { links: afterCheck(false) });
   await app.clock?.runFor(2_000);
   await app.waitUntil(() => !app.shows("id:step-mark:check:now"));
   expect(shownTab(app, KINDS)).toBe("review");
@@ -257,11 +268,11 @@ const APPROVAL_CHAIN = [
 
 test("an approval shows what it asks, and the foot has Done as the task page has it", async () => {
   const w = makeStandIn();
-  const progress = [
+  const progress: LinkProgress[] = [
     { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 },
     { kind: "approve", doer: "person", state: "waiting", runs: 1, failures: 0, sentBack: 0, startedAt: 2_100 },
   ];
-  const links = [
+  const links: TaskLink[] = [
     { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
     { number: 2, kind: "approve", state: "open", startedAt: 2_100, asks: { result: "The module is **done**.", commit: "c1", files: ["desktop/native/mod.rs"] } },
   ];
@@ -280,11 +291,11 @@ test("an id of a task in an approval's result and in a review step's findings is
   const id = "261220-3zrd";
   const named = task(id, { state: "done", title: "Fix the pairing" });
   const w = makeStandIn();
-  const progress = [
+  const progress: LinkProgress[] = [
     { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 },
     { kind: "approve", doer: "person", state: "waiting", runs: 1, failures: 0, sentBack: 0, startedAt: 2_100 },
   ];
-  const links = [
+  const links: TaskLink[] = [
     { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
     { number: 2, kind: "approve", state: "open", startedAt: 2_100, asks: { result: `It follows ${id}.`, commit: "c1", files: [] } },
   ];
@@ -301,8 +312,8 @@ test("an id of a task in an approval's result and in a review step's findings is
   // The approval of a task waiting for acceptance, on the task's own page.
   const waiting = makeStandIn();
   const summary = task("t1", { title: "Task t1", state: "pending", updatedAt: NOW - MINUTE });
-  waiting.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: summary, messages: [person("m1", "Do the work")], questions: [], answered: [], lastEventId: "5" };
-  waiting.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], asks: { result: `It follows ${id}.`, commit: "c1", files: [] } };
+  waiting.chats["chat-t1"] = chat({ id: "chat-t1", kind: "task", owner: "t1", task: summary, messages: [person("m1", "Do the work")] });
+  waiting.details["t1"] = taskDetail(summary, { asks: { result: `It follows ${id}.`, commit: "c1", files: [] } });
   waiting.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
   waiting.tasks = [named];
   const accept = await openTask(waiting);
@@ -326,9 +337,9 @@ const LONG = "Screenshots in four themes";
 /** Eight steps, the long one among them; `present` says how many have begun (the last of them is the present one). */
 function many(w: StandIn, present: number): void {
   const exec = (kind: string): boolean => kind === "check" || kind === LONG;
-  const chain = MANY.map((kind) => ({ kind, doer: exec(kind) ? "exec" : "agent", ...(exec(kind) ? { commands: ["bun test"] } : {}), changes: kind === "code", reviews: kind === "review" }));
-  const progress = MANY.map((kind, index) => ({ kind, doer: chain[index]?.["doer"], state: index < present - 1 ? "passed" : index === present - 1 ? "running" : "later", runs: index < present ? 1 : 0, failures: 0, sentBack: 0 }));
-  const links = MANY.slice(0, present).map((kind, index) => ({ number: index + 1, kind, state: index < present - 1 ? "passed" : "open", startedAt: 1_000 * (index + 1), ...(index < present - 1 ? { endedAt: 1_000 * (index + 1) + 500 } : {}) }));
+  const chain: ChainLink[] = MANY.map((kind) => ({ kind, doer: exec(kind) ? "exec" : "agent", ...(exec(kind) ? { commands: ["bun test"] } : {}), changes: kind === "code", reviews: kind === "review" }));
+  const progress: LinkProgress[] = MANY.map((kind, index) => ({ kind, doer: chain[index]?.["doer"], state: index < present - 1 ? "passed" : index === present - 1 ? "running" : "later", runs: index < present ? 1 : 0, failures: 0, sentBack: 0 }));
+  const links: TaskLink[] = MANY.slice(0, present).map((kind, index) => ({ number: index + 1, kind, state: index < present - 1 ? "passed" : "open", startedAt: 1_000 * (index + 1), ...(index < present - 1 ? { endedAt: 1_000 * (index + 1) + 500 } : {}) }));
   chained(w, "first", { chain, progress, links });
   w.details["t1/links/3/output"] = { number: 3, kind: LONG, state: "open", output: "light: 14 pages" };
 }
@@ -375,8 +386,8 @@ for (const [scale, limit] of [["100", 132], ["125", 165]] as const) {
 
 test("a cut name is said whole at the head of its own step too, and only when it is cut", async () => {
   const w = makeStandIn();
-  const chain = [{ kind: LONG, doer: "agent", changes: true, reviews: false }, { kind: "check", doer: "exec", commands: ["bun test"], changes: false, reviews: false }];
-  const progress = [{ kind: LONG, doer: "agent", state: "running", runs: 1, failures: 0, sentBack: 0 }, { kind: "check", doer: "exec", state: "later", runs: 0, failures: 0, sentBack: 0 }];
+  const chain: ChainLink[] = [{ kind: LONG, doer: "agent", changes: true, reviews: false }, { kind: "check", doer: "exec", commands: ["bun test"], changes: false, reviews: false }];
+  const progress: LinkProgress[] = [{ kind: LONG, doer: "agent", state: "running", runs: 1, failures: 0, sentBack: 0 }, { kind: "check", doer: "exec", state: "later", runs: 0, failures: 0, sentBack: 0 }];
   chained(w, "first", { chain, progress, links: [{ number: 1, kind: LONG, state: "open", startedAt: 1_000 }] });
   const app = await openTask(w);
   await app.waitFor("id:step-tabs");
@@ -427,11 +438,11 @@ test("a running step has the mark of the desktop, a failed one the cross named f
 
 test("the log of a running check follows what the commands write, and is not read any more once the step ends", async () => {
   const w = makeStandIn();
-  const links = [
+  const links: TaskLink[] = [
     { number: 1, kind: "code", state: "passed", startedAt: NOW - 5 * MINUTE, endedAt: NOW - 3 * MINUTE, commit: "c1" },
     { number: 2, kind: "check", state: "open", startedAt: NOW - MINUTE },
   ];
-  const progress = [
+  const progress: LinkProgress[] = [
     { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
     { kind: "check", doer: "exec", state: "running", runs: 1, failures: 0, sentBack: 0, startedAt: NOW - MINUTE },
     { kind: "review", doer: "agent", state: "later", runs: 0, failures: 0, sentBack: 0 },
@@ -454,7 +465,7 @@ test("the log of a running check follows what the commands write, and is not rea
   await app.clock?.runFor(2_100);
   expect(reads()).toBeGreaterThan(before);
   // The step ends by an event: the chain stands at its end, the chat is the present step again, and no read of the log is made.
-  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), state: "pending", links: [links[0], { ...links[1], state: "passed", endedAt: NOW }] };
+  w.details["t1"] = taskDetail(sentDetail(w), { state: "pending", links: [links[0], { ...links[1], state: "passed", endedAt: NOW }] });
   output = "first line\nsecond line\nthe end";
   await app.clock?.runFor(3_000);
   await app.waitUntil(() => !app.shows("id:link-log"));
@@ -483,11 +494,11 @@ test("the images the code step made are shown under the state line once it ended
 
 test("an earlier round of a record that was gone back into is a row of its own and can be shown", async () => {
   const w = makeStandIn();
-  const links = [
+  const links: TaskLink[] = [
     { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
     { number: 2, kind: "check", state: "failed", startedAt: 2_100, endedAt: 3_000, reenteredAt: [4_100] },
   ];
-  const progress = [
+  const progress: LinkProgress[] = [
     { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
     { kind: "check", doer: "exec", state: "failed", runs: 2, failures: 2, sentBack: 0, startedAt: 4_100, endedAt: 5_000 },
     { kind: "review", doer: "agent", state: "later", runs: 0, failures: 0, sentBack: 0 },
@@ -507,9 +518,9 @@ test("an earlier round of a record that was gone back into is a row of its own a
 
 test("eight steps and fifteen runs, at 90 and 125 percent of the Fonts setting: every tab is there and the page holds", async () => {
   const names = ["code", "check", "review", "look", "docs", "ship", "merge", "close"];
-  const chain = names.map((kind) => ({ kind, doer: kind === "check" ? "exec" : "agent", ...(kind === "check" ? { commands: ["bun test"] } : {}), changes: kind === "code", reviews: kind === "review" }));
-  const progress = names.map((kind, index) => ({ kind, doer: index === 1 ? "exec" : "agent", state: index === 1 ? "failed" : index === 0 ? "passed" : "later", runs: index < 2 ? 8 : 0, failures: index === 1 ? 7 : 0, sentBack: 0 }));
-  const links = Array.from({ length: 15 }, (_, index) => ({ number: index + 1, kind: index % 2 === 0 ? "check" : "code", state: index === 14 ? "failed" : "returned", returnedBy: "failure", startedAt: 1_000 * (index + 1), endedAt: 1_000 * (index + 1) + 500 }));
+  const chain: ChainLink[] = names.map((kind) => ({ kind, doer: kind === "check" ? "exec" : "agent", ...(kind === "check" ? { commands: ["bun test"] } : {}), changes: kind === "code", reviews: kind === "review" }));
+  const progress: LinkProgress[] = names.map((kind, index) => ({ kind, doer: index === 1 ? "exec" : "agent", state: index === 1 ? "failed" : index === 0 ? "passed" : "later", runs: index < 2 ? 8 : 0, failures: index === 1 ? 7 : 0, sentBack: 0 }));
+  const links: TaskLink[] = Array.from({ length: 15 }, (_, index) => ({ number: index + 1, kind: index % 2 === 0 ? "check" : "code", state: index === 14 ? "failed" : "returned", returnedBy: "failure", startedAt: 1_000 * (index + 1), endedAt: 1_000 * (index + 1) + 500 }));
   for (const scale of ["90", "125"]) {
     const w = makeStandIn();
     chained(w, "failedTwice", { chain, progress, links, state: "pending" });
@@ -555,8 +566,8 @@ test("the edge fade of the tabs: the measured widths of the tabs and of the stri
   expect(rowNarrow).toBeLessThanOrEqual(stripNarrow);
   expect(stripFade(rowNarrow, stripNarrow)).toBe(0);
   const names = ["code", "check", "Screenshots in four themes", "review", "look", "docs", "merge", "close"];
-  const chain = names.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: kind === "review" }));
-  const progress = names.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
+  const chain: ChainLink[] = names.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: kind === "review" }));
+  const progress: LinkProgress[] = names.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
   const many = makeStandIn();
   chained(many, "first", { chain, progress });
   const wide = await openTask(many);
@@ -577,7 +588,7 @@ for (const [where, distance] of [["at the end of the chat", 0], ["in the middle 
       longChat(w);
       w.chatStreams["chat-t1"] = {
         body: "",
-        parts: meanwhile ? [{ delay: 2_000, body: event(6, { type: "message", message: { id: "m60", from: "agent", text: "Message number 60", attachments: [], time: NOW } }) }] : [],
+        parts: meanwhile ? [{ delay: 2_000, body: event(6, { type: "message", message: message("m60", "Message number 60", { time: NOW }) }) }] : [],
       };
       const app = await openTask(w);
       await app.waitFor("id:message:m59");
@@ -648,11 +659,11 @@ test("the chat of an agent step opens above the task too, and back returns to th
 test("an approval that was given says what the desktop says: approved by you; one that waits names the link", async () => {
   for (const [state, words] of [["passed", "approved by you"], ["open", "waiting for you to approve the approve link"]] as const) {
     const w = makeStandIn();
-    const progress = [
+    const progress: LinkProgress[] = [
       { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 },
       { kind: "approve", doer: "person", state: state === "open" ? "waiting" : "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 2_100 },
     ];
-    const links = [
+    const links: TaskLink[] = [
       { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
       { number: 2, kind: "approve", state, startedAt: 2_100, ...(state === "open" ? { asks: { result: "The module is done.", commit: "c1", files: [] } } : { endedAt: 3_000 }) },
     ];
@@ -684,8 +695,8 @@ for (const [languages, names] of [[undefined, ["Code", "Checks", "Review"]], [["
 test("a project's own step keeps its name, also when it is spelled like a built-in one, and merge has its name", async () => {
   const w = makeStandIn();
   const kinds = ["code", "Review", "merge", "look"];
-  const chain = kinds.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: false }));
-  const progress = kinds.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
+  const chain: ChainLink[] = kinds.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: false }));
+  const progress: LinkProgress[] = kinds.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
   chained(w, "first", { chain, progress, links: [{ number: 1, kind: "code", state: "open", startedAt: 1_000 }] });
   const app = await openTask(w);
   await app.waitFor("id:step-tabs");
@@ -698,8 +709,8 @@ test("a project's own step keeps its name, also when it is spelled like a built-
 test("in Chinese merge is 合并, and a project's own step spelled like a built-in one keeps its own spelling", async () => {
   const w = makeStandIn();
   const kinds = ["code", "Review", "merge", "Merge", "look"];
-  const chain = kinds.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: false }));
-  const progress = kinds.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
+  const chain: ChainLink[] = kinds.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: false }));
+  const progress: LinkProgress[] = kinds.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
   chained(w, "first", { chain, progress, links: [{ number: 1, kind: "code", state: "open", startedAt: 1_000 }] });
   const app = await openTask(w, { languages: ["zh-Hans-CN"] });
   await app.waitFor("id:step-tabs");
@@ -735,10 +746,11 @@ for (const [languages, one, two, none] of [[undefined, "1 finding", "2 findings"
   test(`the earlier runs of a review say their count too ${languages === undefined ? "in English" : "in Chinese"}, red only for a run that failed`, async () => {
     const w = makeStandIn();
     const base = withFindings(FOUND);
-    const first = base.find((link) => link["kind"] === "review") as Record<string, unknown>;
-    const number = Number(first["number"]);
-    const earlier = { ...first, state: "returned", returnedBy: "failure" };
-    const latest = { ...first, number: number + 1, startedAt: Number(first["startedAt"]) + 10_000, endedAt: Number(first["endedAt"]) + 10_000, findings: FOUND.slice(0, 1) };
+    const first = base.find((link) => link.kind === "review");
+    if (first === undefined) throw new Error("no review link");
+    const number = first.number;
+    const earlier: TaskLink = { ...first, state: "returned", returnedBy: "failure" };
+    const latest = { ...first, number: number + 1, startedAt: first.startedAt + 10_000, endedAt: (first.endedAt ?? 0) + 10_000, findings: FOUND.slice(0, 1) };
     chained(w, "done", { links: [...base.filter((link) => link !== first), earlier, latest] });
     const app = await openTask(w, languages === undefined ? {} : { languages: [...languages] });
     await app.press("id:step:review");
