@@ -227,7 +227,7 @@ describe("what the answers say", () => {
       "",
       "Claude · max",
       "5h: 60% left · resets in 2h 5m",
-      "7d Opus: 12% left",
+      "7d, Opus: 12% left",
       "",
       "Codex",
       "7d: Limit reached",
@@ -243,7 +243,7 @@ describe("what the answers say", () => {
       "no numbers yet",
     ]);
     // Without the used up plan the old 2% still does not count.
-    expect(usageText(usage.filter((row) => row.id !== "codex"), NOW).split("\n")[0]).toBe("/usage — Claude 7d Opus 12% left");
+    expect(usageText(usage.filter((row) => row.id !== "codex"), NOW).split("\n")[0]).toBe("/usage — Claude 7d, Opus 12% left");
     expect(usageText([], NOW)).toBe("/usage\n\nNothing here");
   });
 
