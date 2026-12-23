@@ -6340,3 +6340,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-nuqs-M4 | src/bots/manage.ts | listed the shipped skill without the mark for new bots | test/connection/bot-admin.test.ts: GET /v1/bots/options answers the agents, the default folder and the skills |
 | 261223-nuqs-M5 | desktop/src/logic/botform.ts | started the New bot form with no skill ticked | desktop/test/logic/botform.test.ts: the skills the server marks for a new bot are ticked, go with Create |
 | 261223-nuqs-M6 | skills/start-project/SKILL.md | gave the skill a name that is not a skill name | test/bots/manage.test.ts: it reads as a skill whose description a list shows whole |
+| 261223-zyde-M13 | desktop/src/logic/applinks.ts | left Fonts out of the phone's sections | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |

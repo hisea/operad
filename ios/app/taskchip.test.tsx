@@ -149,6 +149,7 @@ test("a press on a link in a message opens the page above the chat with the way 
   const w = world();
   const text = [
     "[the theme](operad://open/settings/theme)",
+    "[the text size](operad://open/settings/fonts)",
     "[that project](operad://open/projects/p1)",
     "[what waits](operad://open/inbox)",
     "[your agents](operad://open/settings/agents) and [a gone one](operad://open/projects/none)",
@@ -162,6 +163,13 @@ test("a press on a link in a message opens the page above the chat with the way 
   expect(drawn("your agents")).toBe(drawn("and a"));
   expect(drawn("a gone one")).toBe(drawn("and a"));
   expect(drawn("the theme")).not.toBe(drawn("and a"));
+
+  // The phone's Fonts section is its text size.
+  await app.press("text:the text size");
+  await app.waitFor("id:section:fonts");
+  expect(app.accessibility("id:back")?.label).toContain("Main");
+  await app.press("id:back");
+  await app.waitFor("id:draft");
 
   await app.press("text:the theme");
   await app.waitFor("id:settings");

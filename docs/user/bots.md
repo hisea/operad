@@ -58,7 +58,7 @@ A press goes to that page, with the way back to the chat. It does nothing else t
 | `operad://open/settings/language` | **Settings** > **Language** | yes |
 | `operad://open/settings/theme` | **Settings** > **Theme** | yes |
 | `operad://open/settings/app-icon` | **Settings** > **App icon** | yes |
-| `operad://open/settings/fonts` | **Settings** > **Fonts** | no |
+| `operad://open/settings/fonts` | **Settings** > **Fonts** | yes |
 | `operad://open/settings/notifications` | **Settings** > **Notifications** | no |
 | `operad://open/settings/tailnet` | **Settings** > **Tailnet** | yes |
 | `operad://open/settings/worker-nodes` | **Settings** > **Worker nodes** | no |

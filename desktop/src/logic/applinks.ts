@@ -38,7 +38,7 @@ export const NAMED_ADDRESSES: Readonly<Record<string, (id: string) => AppPage>> 
 };
 
 /** The sections of Settings the phone's one page has. */
-export const PHONE_SECTIONS: readonly Section[] = ["language", "theme", "appIcon", "tailnet"];
+export const PHONE_SECTIONS: readonly Section[] = ["language", "theme", "appIcon", "fonts", "tailnet"];
 
 /** The id an address ends with: one part of it, nothing after it. */
 function idOf(part: string): string | undefined {
