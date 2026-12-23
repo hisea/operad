@@ -127,19 +127,6 @@ export function markedParts(snippet: string, query: string): readonly { readonly
   return parts;
 }
 
-/** The name's characters in runs, the matched ones marked (`marks` from the server's find). */
-export function markedName(name: string, marks: readonly number[]): readonly { readonly text: string; readonly marked: boolean }[] {
-  const set = new Set(marks);
-  const parts: { text: string; marked: boolean }[] = [];
-  for (let index = 0; index < name.length; index += 1) {
-    const marked = set.has(index);
-    const last = parts[parts.length - 1];
-    if (last !== undefined && last.marked === marked) last.text += name[index] ?? "";
-    else parts.push({ text: name[index] ?? "", marked });
-  }
-  return parts;
-}
-
 // --- the links of a note --------------------------------------------------
 
 /** The Markdown extension the reader parses with: `[[target#heading|label]]` becomes a node named `wikilink`. */

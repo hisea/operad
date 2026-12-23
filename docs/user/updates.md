@@ -6,7 +6,7 @@ Answers: how the desktop app, the server, worker nodes and the iPhone app get a 
 
 The downloaded app (the disk image, or `brew install`) takes new versions from the releases of operad on GitHub. An app packaged from source takes them from the person's own server. Both download what is new by themselves.
 
-With an update downloaded, a row **Restart to update** stands at the bottom of the sidebar, above **Settings**; in the narrow sidebar it is an arrow pointing down. The menu bar's menu (a secondary click on the icon) has it too. A press restarts the app at once into the update.
+With an update downloaded, a row **Restart to update** stands at the bottom of the sidebar, above **Settings**; in the narrow sidebar it is an arrow pointing up in a circle. The menu bar's menu (a secondary click on the icon) has it too. A press restarts the app at once into the update.
 
 The app never restarts or quits by itself. Without a press, the update is there the next time the app is quit and opened again. A newer one that comes meanwhile takes its place.
 

@@ -1,7 +1,7 @@
 /** The second guard: a round of a bot that leaves its memory or skills different from what was accepted says so in the chat, and changes nothing back. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
@@ -84,6 +84,35 @@ describe("a round that changed the bot's memory or skills", () => {
     expect(await notes(f)).toHaveLength(1);
     guard.close();
   });
+
+  for (const folder of ["skill", "memory"] as const) {
+    test(`a change through a linked ${folder} folder is told where it leads`, async () => {
+      const f = await fixture();
+      open = f;
+      const home = join(f.root, "home");
+      const target = join(f.root, `outside-${folder}`);
+      mkdirSync(target, { recursive: true });
+      const file = folder === "skill" ? "SKILL.md" : "index.md";
+      writeFileSync(join(target, file), "before\n");
+      let ada: Bot;
+      if (folder === "skill") {
+        const link = join(f.root, "linked-skill");
+        symlinkSync(target, link);
+        ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake", skillPaths: [link] });
+      } else {
+        ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+        rmSync(join(ada.ownFolder, "memory"), { recursive: true, force: true });
+        symlinkSync(target, join(ada.ownFolder, "memory"));
+      }
+      f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
+      const guard = openBotFileGuard({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line) });
+      say(f, "person", "hello");
+      writeFileSync(join(target, file), "after\n");
+      say(f, "agent", "done");
+      expect(await notes(f)).toEqual([`Changed without a proposal: ${join(target, file)}.`]);
+      guard.close();
+    });
+  }
 
   test("a round in a chat the bot has beside its own (a Telegram topic) is guarded as the bot's", async () => {
     const { f, ada, guard } = await world();

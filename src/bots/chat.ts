@@ -30,15 +30,20 @@ export function botProtectedFolders(bot: Bot): readonly string[] {
   return [memoryDirectory(bot.ownFolder), ...botSkillFolders(bot)];
 }
 
-/** Where the skill folders that are symbolic links really are: an agent can name a file there by that path too. */
-function linkedSkillTargets(bot: Bot, bots: readonly Bot[]): readonly string[] {
-  return [bot, ...bots.filter((other) => other.id !== bot.id)].flatMap(botSkillFolders).flatMap((folder) => {
+/** Where the protected folders of `bot` that are symbolic links really are: an agent can name a file there by that path too. */
+export function linkedProtectedTargetsOf(bot: Bot): readonly string[] {
+  return botProtectedFolders(bot).flatMap((folder) => {
     try {
       return lstatSync(folder).isSymbolicLink() ? [realpathSync(folder)] : [];
     } catch {
       return [];
     }
   });
+}
+
+/** Where the protected folders that are symbolic links really are, of `bot` and every other bot in `bots`. */
+function linkedProtectedTargets(bot: Bot, bots: readonly Bot[]): readonly string[] {
+  return [bot, ...bots.filter((other) => other.id !== bot.id)].flatMap(linkedProtectedTargetsOf);
 }
 
 /**
@@ -107,7 +112,7 @@ export function botAccessProfile(
   home?: string | undefined,
   bots: readonly Bot[] = [],
 ): AccessProfile {
-  const folders = [...everyBotProtectedFolders(bot, bots), ...linkedSkillTargets(bot, bots)];
+  const folders = [...everyBotProtectedFolders(bot, bots), ...linkedProtectedTargets(bot, bots)];
   // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
   // (a bot reads neither: the list of bots is not offered to it as it is to a task)
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;
