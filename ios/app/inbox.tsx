@@ -39,6 +39,8 @@ export interface Opened {
   readonly owner?: Owner;
   /** The task is a scheduled one: the page is its own (its rule, Pause or Resume and its runs), not a chat. */
   readonly scheduled?: boolean;
+  /** A project's page as the Projects list opens it: its tasks (./project.tsx). */
+  readonly projectPage?: boolean;
   /** A bot's page as the Bots list opens it: its chat, or its list of topics when it has some. */
   readonly botPage?: boolean;
   /** The bot's own chat opened from that list, as "Main". */

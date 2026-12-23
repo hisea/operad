@@ -200,9 +200,9 @@ channel messages.
 ## Rename the project or move its folder
 
 The home keeps the project's id (its key in `projects.json`) and its folder in
-many places: the tasks, the project's chat and its history, the chats and kept
-work trees in the folder, the tokens, the check records, the log folder
-`logs/<project>/`, the project chat's attached files and `worker-nodes.json`. Changing `projects.json` by hand leaves them behind. Stop
+many places: the tasks, the chat an older server kept for a project and its history, the
+chats and kept work trees in the folder, the tokens, the check records, the log folder
+`logs/<project>/`, that chat's attached files and `worker-nodes.json`. Changing `projects.json` by hand leaves them behind. Stop
 the server first (`serve uninstall` when it is installed, else `serve stop`);
 the command refuses while one runs. Then, with the folder still where it was:
 
@@ -221,7 +221,7 @@ and `claude mcp add`, and `serve install` from the new folder).
 
 ## Ask about and change the project's settings
 
-There is no settings page. Ask the project's own chat, or a bot that works on
+There is no settings page. Ask a bot that works on
 the project, and it answers from the settings in force ("how does an image task
 go now?", "which queues are there?"); ask it to change one and it proposes the
 change. Give the agent of that chat a token whose session is the chat's id, so
@@ -229,10 +229,10 @@ the server offers it the two settings tools (`read_project_settings` and
 `propose_settings_change`) and no other session gets them:
 
 ```sh
-TOKEN=$(bun bin/operad.ts serve token --home ~/.operad --project operad --session project-operad)
+TOKEN=$(bun bin/operad.ts serve token --home ~/.operad --project operad --session bot-<name>)
 ```
 
-A bot's chat uses `--session bot-<name>`. A proposal writes nothing: the chat
+A proposal writes nothing: the chat
 shows a question with the changed lines (and, for a chain, the chain before and
 after), and only your answer applies it. The file is changed line by line, so
 its formatting and key order stay; the settings watcher takes the change into

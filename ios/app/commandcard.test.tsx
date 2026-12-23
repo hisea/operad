@@ -268,22 +268,6 @@ test("opening a task from the card closes the card: it is not there on the way b
   await app.waitFor("id:command-card", { state: "gone" });
 });
 
-test("a project's page closes its card too, when a task is opened from it", async () => {
-  const w = world();
-  w.projects = [{ id: "operad", name: "operad", chat: "chat-p1" }];
-  w.chats["chat-p1"] = chat({ id: "chat-p1", kind: "project", owner: "operad", messages: [message("p1", "What runs?", { from: "person", time: NOW - MINUTE })] });
-  const app = await openPhone("./tab-check.tsx", w, { clock: { time: NOW } });
-  await app.waitFor("id:inbox");
-  await app.press("id:go:projects");
-  await app.press("id:owner:project:operad");
-  await app.waitFor("id:draft");
-  await command(app, "/queues");
-  await app.press("id:card-row:operad/claude:261222-k4tn");
-  await app.press("id:back");
-  await app.waitFor("id:tab:chat");
-  await app.waitFor("id:command-card", { state: "gone" });
-});
-
 test("a bot's chat closes its card too, when a task is opened from it", async () => {
   const w = world();
   const app = await openBot(w);
@@ -437,7 +421,7 @@ function todayWorld(projects: readonly TodayProject[]): StandIn {
   return w;
 }
 
-test("PhoneToday 1: in a project's chat, the counts and the three lists", async () => {
+test("PhoneToday 1: in a task's chat, the counts and the three lists", async () => {
   const w = todayWorld([
     day("operad", {
       working: 3,

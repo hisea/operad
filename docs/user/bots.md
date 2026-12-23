@@ -21,6 +21,10 @@ The agents offered are those installed on this computer, and one that cannot wor
 
 The settings are in `bots.json`, which no agent may write: see [Bots settings](settings-bots.md).
 
+## Ask it about a project
+
+A project's page has a button that opens the bot's Main chat with the project's name in the message field: see [Projects](projects.md).
+
 ## What a bot can do
 
 Besides its agent's own tools:

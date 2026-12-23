@@ -26,7 +26,7 @@ import { Findings, Markdown } from "./transcript";
 const OUTPUT_READ_MS = 1_000;
 
 /**
- * The steps as text tabs, as a project's Chat and Tasks are: 44 tall, 15 wide a side, 24 between. The row scrolls sideways when
+ * The steps as text tabs: 44 tall, 15 wide a side, 24 between. The row scrolls sideways when
  * the tabs do not fit, brings the shown one into view and fades 28 (the shared `stripFade`, from the measured widths) only when
  * they are wider than the strip; the native fade then shows at the edge that hides some. A step not begun is `weak` and cannot be pressed.
  */

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { createSessionToken, PROJECT_CHAT_PREFIX } from "../../src/index.ts";
+import { createSessionToken } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { fixture, ok, refused, type Fixture } from "./support.ts";
 
@@ -36,19 +36,19 @@ async function openOwn(f: Fixture, bot: string, extra: Record<string, unknown> =
 }
 
 describe("open_task takes a start", () => {
-  test("a repeating task opened from a bot's chat or a project's chat is confirmed; any other session's waits", async () => {
+  test("a repeating task opened from a bot's chat is confirmed; any other session's waits, also one named after a project", async () => {
     const { f, now } = await timed();
     const fromBot = await openDaily(f, botToken(f, "ada"));
-    const fromProject = await openDaily(f, tokenOf(f, `${PROJECT_CHAT_PREFIX}alpha`));
+    const fromProject = await openDaily(f, tokenOf(f, "project-alpha"));
     const fromTask = await openDaily(f, tokenOf(f, "some-task"));
     expect(f.alpha.tasks.get(fromBot)?.confirmed).toBe(true);
-    expect(f.alpha.tasks.get(fromProject)?.confirmed).toBe(true);
+    expect(f.alpha.tasks.get(fromProject)?.confirmed).toBe(false);
     expect(f.alpha.tasks.get(fromTask)?.confirmed).toBe(false);
     expect(f.alpha.tasks.get(fromTask)?.reason).toBe("waiting for confirmation");
     // Confirmed ones open runs at their time; the other opens nothing.
     now.value = START + 2 * DAY;
     const runs = f.alpha.tasks.tick().opened.map((run) => run.seriesId);
-    expect(runs.sort()).toEqual([fromBot, fromProject].sort());
+    expect(runs).toEqual([fromBot]);
     await f.stop();
   });
 
@@ -160,16 +160,15 @@ describe("a bot's own task", () => {
 });
 
 describe("a scheduled task a person opened", () => {
-  test("a bot does not see it, and cannot pause, go on, change or end it, from a project's chat or from the project's page", async () => {
+  test("a bot does not see it, and cannot pause, go on, change or end it, opened by another session or from the project's page", async () => {
     const { f } = await timed();
-    const chat = `${PROJECT_CHAT_PREFIX}alpha`;
-    const fromChat = await openDaily(f, tokenOf(f, chat));
+    const fromChat = await openDaily(f, tokenOf(f, "lead"));
     // What the project's page records for a task a person opens there.
     f.alpha.tasks.open(
       {
         id: "from-page",
         owner: { type: "project", id: "alpha" },
-        opener: { type: "chat", id: chat },
+        opener: { type: "chat", id: "project-alpha" },
         message: "look",
         title: "Page",
         rules: { queue: "default", checks: [], doneBy: "accept", start: { kind: "calendar", days: [1], time: "09:00", zone: "UTC" } },
@@ -188,13 +187,13 @@ describe("a scheduled task a person opened", () => {
       expect(task?.state).toBe("queued");
       expect(task?.rules.start).not.toMatchObject({ days: [2] });
     }
-    // The project's own chat still sees and manages them.
-    const own = tokenOf(f, chat);
+    // A session that leads the project still sees and manages them.
+    const own = tokenOf(f, "lead");
     expect(((await ok(f, "list_scheduled", {}, own)).scheduled as unknown[]).length).toBe(2);
     await f.stop();
   });
 
-  test("run now opens a run at once from a bot's chat and a project's chat, keeps the next time, and is refused while the last run works", async () => {
+  test("run now opens a run at once from a bot's chat and a leading session, keeps the next time, and is refused while the last run works", async () => {
     const { f } = await timed();
     const own = await openOwn(f, "ada");
     const ada = botToken(f, "ada");
@@ -204,12 +203,25 @@ describe("a scheduled task a person opened", () => {
     expect(runs).toHaveLength(1);
     expect(f.home.get(own)?.repeatAfter).toBe(before);
     expect(await refused(f, "run_scheduled_now", { task: own }, ada)).toContain("The last run is still working.");
-    const chat = tokenOf(f, `${PROJECT_CHAT_PREFIX}alpha`);
-    const mine = await openDaily(f, chat);
+    const chat = tokenOf(f, "lead");
+    // A person's tasks, as the project's page opens them: confirmed.
+    const opened = (id: string): string =>
+      f.alpha.tasks.open(
+        {
+          id,
+          owner: { type: "project", id: "alpha" },
+          opener: { type: "chat", id: "project-alpha" },
+          message: "look",
+          title: id,
+          rules: { queue: "default", checks: [], doneBy: "accept", start: { kind: "calendar", days: [1], time: "09:00", zone: "UTC" } },
+        },
+        { confirmed: true },
+      ).id;
+    const mine = opened("mine");
     await ok(f, "run_scheduled_now", { task: mine }, chat);
     expect(f.alpha.tasks.list().filter((task) => task.seriesId === mine)).toHaveLength(1);
     // A paused one runs now, and stays paused.
-    const later = await openDaily(f, chat);
+    const later = opened("later");
     await ok(f, "pause_scheduled", { task: later }, chat);
     await ok(f, "run_scheduled_now", { task: later }, chat);
     expect(f.alpha.tasks.get(later)?.paused).toBe(true);

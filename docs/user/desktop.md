@@ -12,18 +12,18 @@ The sidebar has these, from the top:
 - **Tasks**: every task, under four filters: **Active**, **Done**, **Closed** and **Scheduled**. The last one, for [scheduled tasks](scheduled.md), is not there with a server too old to have them.
 - **Terminal**: a shell or a command on this computer.
 - **Wiki**: the notes of [the wiki](wiki.md), read only.
-- **Bots** and **Projects**: a bot opens its page (see A bot's page in [bots](bots.md)), its chat with a list of its chats and tasks beside it; a project opens its own chat, with its tasks in a list beside it. A dot on a bot says one of its chats waits for you. The plus beside **Bots** makes a new one.
+- **Bots** and **Projects**: a bot opens its page (see A bot's page in [bots](bots.md)), its chat with a list of its chats and tasks beside it; a project opens its tasks, with a button that asks a bot about it (see [Projects](projects.md)). A dot on a bot says one of its chats waits for you. The plus beside **Bots** makes a new one.
 - **Restart to update**, only while a downloaded [update](updates.md) waits, on every page: a press restarts the app into it.
 - **Settings**: see below.
 - The server in use, at the foot, with a dot that is green while the app is connected: **This computer**, or the server's address. It opens the page where another server is chosen.
 
 The button at the top of the sidebar narrows it to a column of icons.
 
-⇧⌘P or Control+Shift+P opens a list over any page, the Terminal page too; the same keys or Esc close it. It lists **Search the wiki**, **Find a note**, the pages above, **Settings** and **New bot**. Typing filters these and also finds a project's chat, a bot's chat or topic by name, and a task by its title or id. Arrows choose a row and Return opens it. **Search the wiki** turns the field into a search of the notes' text, and Backspace in the empty field goes back. Without a wiki the two rows of the notes are not listed. While the app is not connected, only **Settings** is.
+⇧⌘P or Control+Shift+P opens a list over any page, the Terminal page too; the same keys or Esc close it. It lists **Search the wiki**, **Find a note**, the pages above, **Settings** and **New bot**. Typing filters these and also finds a project, whose row opens its tasks, a bot's chat or topic by name, and a task by its title or id. Arrows choose a row and Return opens it. **Search the wiki** turns the field into a search of the notes' text, and Backspace in the empty field goes back. Without a wiki the two rows of the notes are not listed. While the app is not connected, only **Settings** is.
 
 ## A chat
 
-In the chat of a bot, a project or a task, the field is at the bottom and Return sends. A question the agent asks is answered in place, by a choice or in words. A ring shows how much of the agent's room for text is used.
+In the chat of a bot or a task, the field is at the bottom and Return sends. A question the agent asks is answered in place, by a choice or in words. A ring shows how much of the agent's room for text is used.
 
 Further than a screen above the end, a round button with a down arrow appears: **Jump to the latest**. ⌘↓ does the same while no text field has the keyboard. A dot on it says something new came below; what you read stays where it is.
 

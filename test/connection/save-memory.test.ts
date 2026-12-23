@@ -38,7 +38,8 @@ describe("Save memory", () => {
 
   test("a chat that is not a bot's refuses it", async () => {
     const f = await httpFixture();
-    const refused = await refusal(f.api.saveMemory("project-alpha"));
+    const task = (await f.api.openTask("alpha", { title: "t", text: "do t" })).id;
+    const refused = await refusal(f.api.saveMemory(task));
     expect(refused.status).toBe(409);
     expect(refused.message).toBe("Only a bot's chat has a memory to save.");
     await f.stop();

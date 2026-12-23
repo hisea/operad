@@ -23,14 +23,14 @@ describe("messages that wait while a reply runs", () => {
     await f.stop();
   });
 
-  test("a message with files waits too, and a project's chat does the same", async () => {
+  test("a message with files waits too, and a topic does the same", async () => {
     const f = await httpFixture();
-    await f.api.sendMessage("project-alpha", { text: "begin" });
+    await f.api.sendMessage("bot-helper", { text: "begin" });
     await f.adapter.session();
-    const upload = await f.api.uploadFile("project-alpha", new Blob(["data"]), { name: "n.txt" });
-    const receipt = await f.api.sendMessage("project-alpha", { text: "see", uploads: [upload.id] });
+    const upload = await f.api.uploadFile("bot-helper", new Blob(["data"]), { name: "n.txt" });
+    const receipt = await f.api.sendMessage("bot-helper", { text: "see", uploads: [upload.id] });
     expect(receipt.waiting?.attachments.map((file) => file.name)).toEqual(["n.txt"]);
-    expect((await f.api.readChat("project-alpha")).waiting).toHaveLength(1);
+    expect((await f.api.readChat("bot-helper")).waiting).toHaveLength(1);
     await f.stop();
   });
 

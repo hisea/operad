@@ -109,7 +109,7 @@ export function botAccessProfile(
 ): AccessProfile {
   const folders = [...everyBotProtectedFolders(bot, bots), ...linkedSkillTargets(bot, bots)];
   // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
-  // (a bot reads neither: the list of bots is not offered to it as it is to a task or a project's chat)
+  // (a bot reads neither: the list of bots is not offered to it as it is to a task)
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;
   // The person's profile is shared by every bot and read-only to them (ADR 0002 D12).
   const profile = home === undefined ? [] : [sharedProfilePath(home)];

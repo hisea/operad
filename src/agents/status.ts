@@ -42,7 +42,7 @@ export function defaultAgentUse(settings: AgentsSettings, agent: string, state: 
   return now === "not-installed" || now === "needs-login" ? "leave" : "use";
 }
 
-// The default agent a project's chat takes: the first that is not left, else the first whose program is here.
+// The default agent a new project takes: the first that is not left, else the first whose program is here.
 export function nextDefaultAgent(use: (agent: string) => DefaultAgentUse, installed: (agent: string) => boolean): string | undefined {
   return DEFAULT_AGENT_NAMES.find((agent) => use(agent) !== "leave") ?? DEFAULT_AGENT_NAMES.find(installed) ?? DEFAULT_AGENT_NAMES[0];
 }

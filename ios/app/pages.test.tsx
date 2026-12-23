@@ -1,5 +1,5 @@
 // Headless tests of Tasks, Projects, Bots and Settings (`nsh test pages.test.tsx`): the filters and their groups, Done
-// read in parts, a project's Chat and Tasks tabs, a bot's chat, the theme and leaving the server, in the four themes
+// read in parts, a project's page, a bot's chat, the theme and leaving the server, in the four themes
 // and in Chinese. The server is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
@@ -7,7 +7,7 @@ import appConfig from "./nsh.json";
 import { type PhoneTab } from "../../desktop/src/logic/phonetabs";
 import { PART } from "../../desktop/src/logic/phonetasks";
 import { event, makeStandIn, OTHER_SERVER, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
-import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
+import { bot, chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 import type { LinkProgressState, TaskState, TaskSummary } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -202,7 +202,7 @@ test("a change of a task reads the filter in view again and no other; a read tha
   expect(app.shows("text:Desktop on nsh: renamed")).toBe(false);
 });
 
-test("Projects lists each project with what waits on it; a project opens on its chat, Tasks is its tab, and the way back from a task comes to that tab", async () => {
+test("Projects lists each project with what waits on it; a project opens on its tasks, and the way back from a task comes to them", async () => {
   const w = makeStandIn();
   withActive(w);
   withChats(w);
@@ -222,35 +222,117 @@ test("Projects lists each project with what waits on it; a project opens on its 
   expect(app.count("id:count:p1")).toBe(1);
   expect(app.count("id:count:p2")).toBe(0);
   await app.press("id:owner:project:p1");
-  await app.waitFor("text:Four tasks, each waiting for the one it needs.");
-  // The way back says Projects; the top shows the project's name; Chat and Tasks are text tabs.
-  expect(app.texts()).toContain("Projects");
-  expect(app.texts()).toContain("operad");
-  expect(app.shows("id:tab:chat")).toBe(true);
-  expect(app.shows("id:tab:tasks")).toBe(true);
-  expect(app.shows("id:tabs")).toBe(false);
-  expect(app.shows("id:line:chat")).toBe(true);
-  expect(app.shows("id:line:tasks")).toBe(false);
-  await app.press("id:tab:tasks");
   await app.waitFor("text:Desktop on nsh: the native module");
-  expect(app.shows("id:line:tasks")).toBe(true);
-  expect(app.shows("id:line:chat")).toBe(false);
+  // The way back says Projects; the title is the project's name; there is no chat and no tabs.
+  expect(app.accessibility("id:back")?.label).toContain("Projects");
+  expect(app.shows("id:page-title")).toBe(true);
+  expect(app.texts()).toContain("operad");
+  expect(app.shows("id:tab:chat")).toBe(false);
+  expect(app.shows("id:draft")).toBe(false);
+  expect(app.shows("id:tabs")).toBe(false);
   expect(w.taskQueries).toContain("?project=p1&state=pending&state=working&state=queued");
   // The task of the bot b1 is not a task of the project.
   expect(app.shows("text:Telegram: send a long report as one message")).toBe(false);
-  expect(app.shows("text:Four tasks, each waiting for the one it needs.")).toBe(false);
   await app.press("id:row:t3");
   await app.waitFor("id:task-id");
   await app.press("id:back");
-  await app.waitFor("id:tab:tasks");
   await app.waitFor("text:Desktop on nsh: the native module");
-  await app.press("id:tab:chat");
-  await app.waitFor("text:Four tasks, each waiting for the one it needs.");
   await app.press("id:back");
   await app.waitFor("id:owner:project:p1");
 });
 
-test("the tasks the app holds stay when a project's Tasks tab is opened, and go only when the server changes", async () => {
+/** The project's page of operad (p1), opened from Projects. */
+async function openProject(change: (w: StandIn) => void = () => undefined): Promise<{ w: StandIn; app: App }> {
+  const w = makeStandIn();
+  withActive(w);
+  withChats(w);
+  w.projects = [{ id: "p1", name: "operad", chat: "chat-p1" }];
+  change(w);
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "projects");
+  await app.press("id:owner:project:p1");
+  await app.waitFor("id:page:project");
+  return { w, app };
+}
+
+test("a project's page with one bot: the button says Ask {bot} and opens the bot's chat with the text in the field, before the draft and once, and sends nothing", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  withChats(w);
+  w.projects = [{ id: "p1", name: "operad", chat: "chat-p1" }];
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  // A draft already written in the bot's field.
+  await goTo(app, "bots");
+  await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "is it red?");
+  await app.press("id:back");
+  await app.press("id:back");
+  await goTo(app, "projects");
+  await app.press("id:owner:project:p1");
+  await app.waitFor("id:ask-bot");
+  expect(app.accessibility("id:ask-bot")?.label).toBe("Ask Telegram");
+  await app.press("id:page:project >> id:ask-bot");
+  await app.waitFor("id:draft");
+  await app.waitUntil(() => app.value("id:draft") === "About operad: is it red?");
+  // The cursor is after the text, not at the draft's end.
+  await app.type("id:draft", "the build: ");
+  await app.waitUntil(() => app.value("id:draft") === "About operad: the build: is it red?");
+  // The text goes in once.
+  await app.press("id:back");
+  await app.press("id:page:project >> id:ask-bot");
+  await app.waitFor("id:draft");
+  expect(app.value("id:draft")).toBe("About operad: the build: is it red?");
+  expect(app.requests().filter((request) => request.method === "POST" && request.url.endsWith("/messages"))).toEqual([]);
+});
+
+test("a project's page with several bots: a sheet Ask a bot lists them, and the one chosen is asked", async () => {
+  const { app } = await openProject((w) => {
+    w.bots = [bot({ name: "Telegram" }), bot({ id: "b2", name: "Lint", chat: "chat-b2" })];
+    w.chats["chat-b2"] = chat({ id: "chat-b2", kind: "bot", owner: "b2", messages: [] });
+  });
+  await app.waitFor("id:ask-bot");
+  expect(app.accessibility("id:ask-bot")?.label).toBe("Ask a bot");
+  expect(app.shows("id:ask-sheet")).toBe(false);
+  await app.press("id:ask-bot");
+  await app.waitFor("id:ask-sheet >> text:Ask a bot");
+  await app.press("id:ask:b2");
+  await app.waitFor("id:draft");
+  expect(app.value("id:draft")).toBe("About operad: ");
+});
+
+test("a project's page with tasks and no bot has no button", async () => {
+  const { app } = await openProject((w) => (w.bots = []));
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:tasks-filter")).toBe(true);
+  expect(app.shows("id:ask-bot")).toBe(false);
+});
+
+test("a project with no task, and a bot: No task yet, one line and one button, with no filters", async () => {
+  const { app } = await openProject((w) => (w.tasks = []));
+  await app.waitFor("id:no-task >> text:No task yet");
+  expect(app.shows("text:Tasks are opened by your bots. Ask one to open the first task.")).toBe(true);
+  expect(app.shows("id:tasks-filter")).toBe(false);
+  expect(app.shows("id:ask-bot")).toBe(false);
+  await app.press("id:ask-first >> text:Ask Telegram");
+  await app.waitFor("id:draft");
+  expect(app.value("id:draft")).toBe("About operad: ");
+});
+
+test("a project with no task and no bot: the line says to make a bot, with no button, for the phone makes none", async () => {
+  const { app } = await openProject((w) => {
+    w.tasks = [];
+    w.bots = [];
+  });
+  await app.waitFor("text:Tasks are opened by your bots. Make a bot first.");
+  expect(app.shows("id:ask-first")).toBe(false);
+  expect(app.shows("id:ask-bot")).toBe(false);
+});
+
+test("the tasks the app holds stay when a project's page is opened, and go only when the server changes", async () => {
   const w = makeStandIn();
   withActive(w);
   withChats(w);
@@ -268,11 +350,10 @@ test("the tasks the app holds stay when a project's Tasks tab is opened, and go 
   await app.press("id:filter:active");
   await app.waitFor("id:row:t1");
   expect(app.shows("id:row:t7")).toBe(false);
-  // A project's Tasks tab reads, and slowly. What the app holds is not cleared meanwhile, so the review is still no row.
+  // A project's page reads, and slowly. What the app holds is not cleared meanwhile, so the review is still no row.
   w.tasksHook = () => ({ delay: 60_000, body: { tasks: [] } });
   await goTo(app, "projects");
   await app.press("id:owner:project:p1");
-  await app.press("id:tab:tasks");
   await app.waitUntil(() => w.taskQueries.some((query) => query.startsWith("?project=p1")));
   await app.press("id:back");
   await goTo(app, "tasks");
@@ -778,8 +859,8 @@ test("a task's waiting reason comes from its server code, and an unknown code sh
   expect(app.texts().some((text) => text.includes("check failed 3 times: boom"))).toBe(false);
 });
 
-// 261221-y2et: the gaps around the filters' track, under the Tasks title and under a project's text tabs.
-test("the Tasks filter stands 10 under the title and 12 under a project's tabs, with 12 to the first heading or the empty line", async () => {
+// 261221-y2et: the gaps around the filters' track, under the Tasks title and under a project's.
+test("the Tasks filter stands 10 under the title as under a project's, with 12 to the first heading or the empty line", async () => {
   const w = makeStandIn();
   withActive(w);
   withChats(w);
@@ -799,15 +880,11 @@ test("the Tasks filter stands 10 under the title and 12 under a project's tabs, 
 
   await goTo(app, "projects");
   await app.press("id:owner:project:p1");
-  await app.waitFor("id:tab:tasks");
-  await app.press("id:tab:tasks");
   await app.waitFor("id:row:t9");
-  // The tabs' own hairline is 1, under the 44 of a tab.
-  expect(top("id:tasks-filter") - bottom("id:tab:tasks")).toBe(1 + 12);
-  expect(top("id:group:pending") - bottom("id:tasks-filter")).toBe(12);
-  await app.press("id:filter:scheduled");
+  expect(top("id:tasks-filter") - bottom("id:page:project >> id:page-title")).toBe(10);
+  expect(top("id:page:project >> id:group:pending") - bottom("id:page:project >> id:tasks-filter")).toBe(12);
+  await app.press("id:page:project >> id:filter:scheduled");
   await app.waitFor("id:tasks-empty");
-  expect(top("id:tasks-empty") - bottom("id:tasks-filter")).toBe(12);
 });
 
 test("a task that changed files only the person accepts is short in the Inbox and Tasks, and names the files when opened", async () => {

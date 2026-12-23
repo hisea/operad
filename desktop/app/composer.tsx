@@ -238,8 +238,13 @@ export function BotField(props: {
               }}
               placeholder={placeholder}
               value={held.text()}
+              {...(held.caret() === undefined ? {} : { caret: held.caret() })}
               pasteMaxSize={MAX_FILE_BYTES}
-              onChange={(value) => held.text.set(value)}
+              onChange={(value) => {
+                // What the person writes is theirs: the caret is no longer the program's.
+                held.caret.set(undefined);
+                held.text.set(value);
+              }}
               onCompositionChange={props.onCompositionChange}
               onSubmit={submit}
               onPaste={(paste) => {

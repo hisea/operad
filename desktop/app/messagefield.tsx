@@ -1,4 +1,4 @@
-// The message field's card, the one part of every message field (a bot's chat, a project's chat, a task's message):
+// The message field's card, the one part of every message field (a bot's chat, a task's message):
 // the text, what stands above it (the files), the row of buttons under it, and the line on the top right corner that
 // makes the card half the height of the chat and back (boards ComposerExpand*). Not expanded, the text grows to six
 // lines and then scrolls inside. The choice holds for the window while it is open and is not saved.
@@ -29,6 +29,8 @@ export function MessageCard(props: {
   readonly areaHeight: () => number;
   readonly placeholder: string;
   readonly value: string;
+  // Where the caret stands while the program gives it (UTF-16 units); the field takes the focus then.
+  readonly caret?: number;
   readonly onChange: (value: string) => void;
   readonly onCompositionChange: (composing: boolean) => void;
   readonly onSubmit: () => void;
@@ -108,6 +110,7 @@ export function MessageCard(props: {
         accessibilityLabel={WORDS.send}
         placeholder={props.placeholder}
         value={props.value}
+        {...(props.caret === undefined ? {} : { autoFocus: true, selectedRange: { start: props.caret } })}
         {...(props.pasteMaxSize === undefined ? {} : { pasteMaxSize: props.pasteMaxSize })}
         onChange={({ value }) => props.onChange(value)}
         onCompositionChange={({ composing }) => props.onCompositionChange(composing)}

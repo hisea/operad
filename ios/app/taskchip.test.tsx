@@ -1,5 +1,5 @@
 // Headless tests of a task's id in a chat on the phone (`nsh test taskchip.test.tsx`): the desktop's chip (steps and
-// id) in a bot's chat, a project's chat and a task's transcript; a tap opens the task, a long press copies the id.
+// id) in a bot's chat and a task's transcript; a tap opens the task, a long press copies the id.
 // The server is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
@@ -21,7 +21,7 @@ const person = (id: string, text: string) => message(id, text, { from: "person",
 const agent = (id: string, text: string) => message(id, text, { time: NOW - 300_000 });
 const chatOf = (id: string, kind: ChatKind, owner: string, messages: readonly Message[], extra: Partial<Chat> = {}) => chat({ id, kind, owner, messages, ...extra });
 
-/** A done task with the id, and a bot's, a project's and a task's chat that name it. */
+/** A done task with the id, and a bot's and a task's chat that name it. */
 function world(state: TaskState = "done"): StandIn {
   const w = makeStandIn();
   const named = task(ID, { state, title: "Fix the pairing", chat: "chat-named" });
@@ -29,7 +29,6 @@ function world(state: TaskState = "done"): StandIn {
   w.chats["chat-named"] = chatOf("chat-named", "task", "p1", [agent("n1", "Done.")], { task: named });
   w.details[ID] = taskDetail(named, { mayAccept: false, instructionMessages: [] });
   w.chats["chat-b1"] = chatOf("chat-b1", "bot", "b1", [person("m1", "Where is it?"), agent("m2", `It is ${ID}, not 261220-zzzz.`)]);
-  w.chats["chat-p1"] = chatOf("chat-p1", "project", "p1", [person("p1m", `Look at ${ID}`)]);
   const other = task("t9", { title: "Another task", chat: "chat-t9" });
   w.tasks = [named, other];
   w.chats["chat-t9"] = chatOf("chat-t9", "task", "p1", [agent("o1", `Follows ${ID}.`)], { task: other });
@@ -94,19 +93,6 @@ test("in Chinese a copied chip says 已复制", async () => {
   const app = await openBot(world(), ["zh-Hans-CN"]);
   await app.longPress(`id:chip:${ID}`);
   await app.waitFor("text:已复制");
-});
-
-test("a project's chat shows the chip and a tap opens the task above it, so Back returns to the chat", async () => {
-  const app = await openApp(world());
-  await app.waitFor("id:inbox");
-  await app.press("id:go:projects");
-  await app.press("id:owner:project:p1");
-  await app.waitFor(`id:chip:${ID}`);
-  await app.press(`id:chip:${ID}`);
-  await app.waitFor("id:message:n1");
-  await app.press("id:back");
-  await app.waitFor("id:message:p1m");
-  expect(app.shows(`id:chip:${ID}`)).toBe(true);
 });
 
 test("a task's transcript shows the chip of another task", async () => {

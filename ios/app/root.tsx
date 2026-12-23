@@ -147,7 +147,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                 }
                 const { id } = page();
                 const active = (): boolean => top()?.id === id;
-                if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} active={active} />;
+                if (now.projectPage === true) return <ProjectPage connection={connection} opened={now} onBack={back} onOpenAbove={push} active={active} />;
                 return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} active={active} />;
               })}
             </View>

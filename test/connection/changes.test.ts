@@ -80,8 +80,8 @@ describe("the change stream", () => {
     expect(facts.some((fact) => fact.object?.id === task)).toBe(true);
     expect(facts.filter((fact) => fact.kind === "object.put").every((fact) => fact.payload === null)).toBe(true);
     facts.length = 0;
-    const chat = chatEventStream(f.resources, { ...tail, chat: "project-alpha" });
-    expect(facts.filter((fact) => fact.object?.type === "chat" && fact.object.id !== "project-alpha")).toEqual([]);
+    const chat = chatEventStream(f.resources, { ...tail, chat: "bot-helper" });
+    expect(facts.filter((fact) => fact.object?.type === "chat" && fact.object.id !== "bot-helper")).toEqual([]);
     expect(facts.filter((fact) => fact.object?.type === "task")).toEqual([]);
     await changes.body?.cancel();
     await chat.body?.cancel();

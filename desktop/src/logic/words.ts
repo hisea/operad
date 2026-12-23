@@ -289,6 +289,12 @@ const en = {
 
   // ADR 0002 D2: the New bot page and a bot's settings (owner, 2026-12-20). "Name", "Cancel", "Remove", "Settings", "Agent" and "Model" are the words above.
   newBot: "New bot",
+  askBot: (name: string): string => `Ask ${name}`,
+  askABot: "Ask a bot",
+  aboutProject: (name: string): string => `About ${name}: `,
+  noTaskYet: "No task yet",
+  askForFirstTask: "Tasks are opened by your bots. Ask one to open the first task.",
+  makeBotFirst: "Tasks are opened by your bots. Make a bot first.",
   effort: "Effort",
   defaultChoice: "Default",
   access: "Access",
@@ -707,6 +713,12 @@ const zhHans: Words = {
   scanNoToken: "缺少 token",
 
   newBot: "新建 Bot",
+  askBot: (name) => `问 ${name}`,
+  askABot: "问 Bot",
+  aboutProject: (name) => `关于 ${name}：`,
+  noTaskYet: "还没有任务",
+  askForFirstTask: "任务由你的 Bot 来开。让其中一个开第一个任务。",
+  makeBotFirst: "任务由你的 Bot 来开。请先新建一个 Bot。",
   effort: "思考强度",
   defaultChoice: "默认",
   access: "权限",

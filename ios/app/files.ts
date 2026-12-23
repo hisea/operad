@@ -6,7 +6,7 @@
 import { signal, type PickedImage } from "nsh";
 import { fieldFiles, type Chip, type Incoming } from "../../desktop/src/logic/botfield";
 
-const files = fieldFiles(() => ({ text: signal(""), chips: signal<readonly Chip[]>([]) }));
+const files = fieldFiles(() => ({ text: signal(""), chips: signal<readonly Chip[]>([]), caret: signal<number | undefined>(undefined) }));
 /** What one chat's field holds. */
 export type Held = ReturnType<typeof files.heldOf>;
 export const { heldOf, addFiles, removeFile } = files;

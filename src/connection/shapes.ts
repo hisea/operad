@@ -11,12 +11,16 @@ import { noteLine, scheduleZone, taskReasonLineFor } from "./lines.ts";
 
 type Json = Record<string, unknown>;
 
-/** The chat of a project and of a bot have these ids; a task's chat has the task's id. */
-export const PROJECT_CHAT_PREFIX = "project-";
+/** The chat of a bot has this id; a task's chat has the task's id. */
 export const BOT_CHAT_PREFIX = "bot-";
 
-export function projectChatId(project: string): string {
-  return `${PROJECT_CHAT_PREFIX}${project}`;
+/**
+ * The id a project's own chat had. No chat answers to it: it is still what an older app is told a project's chat
+ * is (and it shows the refusal), and what a task opened from a project's page records as its opener, as stored
+ * tasks do. A chat stored under it stays in the store and is never read.
+ */
+export function formerProjectChatId(project: string): string {
+  return `project-${project}`;
 }
 
 export function botChatId(bot: string): string {
