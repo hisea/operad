@@ -6,11 +6,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { afterAll } from "bun:test";
+import type { AgentEvent } from "../../src/agents/index.ts";
 import { FakeAdapter } from "../../src/agents/fake.ts";
-import { maskStoredText } from "../../src/chats/items.ts";
+import { maskStoredText, MessageItemBuilder } from "../../src/chats/items.ts";
 import { LiveMask } from "../../src/chats/live-mask.ts";
 import { SecretMask } from "../../src/chats/secret-mask.ts";
-import { openChats, openStore } from "../../src/index.ts";
+import { openChats, openStore, type ChatMessage, type ChatMessageItem } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -122,7 +123,21 @@ async function writing(): Promise<{
   readonly say: (piece: string) => Promise<void>;
   readonly shown: () => string;
   readonly late: () => string;
+  /** Emits an event that makes no text and waits until the chat has taken it. */
+  readonly emit: (event: AgentEvent) => Promise<void>;
+  /** The steps as a watcher from the start shows them. */
+  readonly steps: () => readonly ChatMessageItem[];
+  /** The steps a watcher that comes now is given. */
+  readonly lateSteps: () => readonly ChatMessageItem[];
+  /** Ends the reply and gives it as stored. */
+  readonly stored: () => Promise<ChatMessage>;
   readonly end: () => Promise<void>;
+  /** Sends a message into the running reply that the session does not take until the returned function is called. */
+  readonly holdDelivery: () => () => void;
+  /** The stored reply of a session whose end was emitted already. */
+  readonly ended: () => Promise<ChatMessage>;
+  /** What the senders were told of a reply that failed. */
+  readonly rejected: readonly string[];
 }> {
   const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
   const adapter = new FakeAdapter();
@@ -135,10 +150,44 @@ async function writing(): Promise<{
     shown = shown.slice(0, output.from) + output.text;
     arrived();
   });
+  const steps = new Map<number, ChatMessageItem>();
+  chats.watchItems(chat.id, (live) => steps.set(live.index, live.item));
   const done = chats.sendMessage(chat.id, { text: "go" });
   while (adapter.lastSession === undefined) await new Promise((resolve) => setImmediate(resolve));
   const session = adapter.lastSession;
+  let delivered: Promise<unknown> = Promise.resolve();
+  const rejected: string[] = [];
+  const ended = async (): Promise<ChatMessage> => {
+    // A failed reply rejects its senders; what is stored is looked at here.
+    for (const outcome of await Promise.allSettled([done, delivered])) if (outcome.status === "rejected") rejected.push(String(outcome.reason));
+    const reply = (await chats.messages(chat.id)).find((message) => message.role === "agent");
+    store.close();
+    if (reply === undefined) throw new Error("no reply was stored");
+    return reply;
+  };
   return {
+    ended,
+    rejected,
+    holdDelivery: () => {
+      let release = (): void => undefined;
+      spyOn(session, "sendMessage").mockReturnValue(new Promise((resolve) => (release = () => resolve(true))));
+      delivered = chats.sendMessage(chat.id, { text: "more" });
+      return () => release();
+    },
+    emit: async (event) => {
+      session.emit(event);
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    steps: () => [...steps.values()],
+    lateSteps: () => {
+      const given = new Map<number, ChatMessageItem>();
+      chats.watchItems(chat.id, (live) => given.set(live.index, live.item))();
+      return [...given.values()];
+    },
+    stored: async () => {
+      session.end();
+      return ended();
+    },
     mask,
     say: async (piece) => {
       const told = new Promise<void>((resolve) => (arrived = resolve));
@@ -231,5 +280,111 @@ describe("the live output of a chat", () => {
     expect(reply.late()).toBe("*** ");
     expect(reply.shown()).toBe("*** ");
     await reply.end();
+  });
+});
+
+describe("the steps of a running reply", () => {
+  const SECRET = "token-12345678";
+  const start = (summary: string): AgentEvent => ({ type: "tool-start", id: "t", name: "Read", summary });
+  const failed: AgentEvent = { type: "tool-end", id: "t", error: `no ${SECRET} here` };
+  const read = (summary: string, more: object = {}): object => ({ kind: "tool", name: "Read", summary, result: "running", ...more });
+
+  test("a new watcher is not given a value that became secret after the step was shown", async () => {
+    const reply = await writing();
+    await reply.emit(start(`cat ${SECRET}`));
+    await reply.emit(failed);
+    await reply.emit({ type: "thinking", text: `it was ${SECRET}` });
+    reply.mask.begin("another", [SECRET]);
+    expect(reply.lateSteps()).toEqual([
+      read("cat ***", { result: "failed", error: "no *** here" }),
+      { kind: "thinking", text: "it was ***" },
+    ] as ChatMessageItem[]);
+    await reply.end();
+  });
+
+  test("a present watcher is sent the steps again, masked, with the next thing the agent does", async () => {
+    for (const next of [{ type: "text", text: "on" }, { type: "thinking", text: "on" }] as const) {
+      const reply = await writing();
+      await reply.emit(start(`cat ${SECRET}`));
+      await reply.emit(failed);
+      reply.mask.begin("another", [SECRET]);
+      await reply.emit(next);
+      expect(reply.steps()[0]).toEqual(read("cat ***", { result: "failed", error: "no *** here" }) as ChatMessageItem);
+      await reply.end();
+    }
+  });
+
+  test("a new watcher of the steps has the present watchers of the text told again too", async () => {
+    const reply = await writing();
+    await reply.say(`${SECRET} `);
+    reply.mask.begin("another", [SECRET]);
+    reply.lateSteps();
+    expect(reply.shown()).toBe("*** ");
+    await reply.end();
+  });
+
+  test("a new watcher of the text has the present watchers of the steps told again too", async () => {
+    const reply = await writing();
+    await reply.emit(start(`cat ${SECRET}`));
+    reply.mask.begin("another", [SECRET]);
+    reply.late();
+    expect(reply.steps()).toEqual([read("cat ***") as ChatMessageItem]);
+    await reply.end();
+  });
+
+  test("a summary made here from the tool's input is made again, so a longer value leaves no rest", async () => {
+    const reply = await writing();
+    reply.mask.begin("one", ["token-1"]);
+    await reply.emit({ type: "tool-start", id: "t", name: "Read", input: { path: SECRET } });
+    expect(reply.steps()).toEqual([read("***2345678") as ChatMessageItem]);
+    reply.mask.begin("two", [SECRET]);
+    expect(reply.lateSteps()).toEqual([read("***") as ChatMessageItem]);
+    const stored = await reply.stored();
+    expect(stored.items).toEqual([read("***", { result: "ok" }) as ChatMessageItem]);
+  });
+
+  test("a step that ended before the value became secret is stored without it", async () => {
+    const reply = await writing();
+    await reply.emit(start(`cat ${SECRET}`));
+    await reply.emit(failed);
+    await reply.say(`read ${SECRET}`);
+    reply.mask.begin("another", [SECRET]);
+    const stored = await reply.stored();
+    expect(stored.text).toBe("read ***");
+    expect(stored.items?.[0]).toEqual(read("cat ***", { result: "failed", error: "no *** here" }) as ChatMessageItem);
+    expect(JSON.stringify(stored)).not.toContain(SECRET);
+  });
+
+  test("the agent's error message is masked for the store and the senders with the values known then", async () => {
+    const reply = await writing();
+    reply.mask.begin("one", ["token-1"]);
+    // A message on its way to the agent keeps the reply from being stored after the session ended.
+    const deliver = reply.holdDelivery();
+    await reply.emit({ type: "end", reason: "failed", sessionId: null, message: `bad ${SECRET}` });
+    reply.mask.begin("two", [SECRET]);
+    deliver();
+    expect((await reply.ended()).failureMessage).toBe("bad ***");
+    expect(reply.rejected.join()).toContain("bad ***");
+    expect(reply.rejected.join()).not.toContain("2345678");
+  });
+
+  test("with 500 steps and 20 secrets all steps are masked again only when the set changes", () => {
+    const made = spyOn(MessageItemBuilder.prototype, "stored" as never);
+    const secrets = Array.from({ length: 20 }, (_, at) => `secret-value-${at}`);
+    let now: readonly string[] = secrets;
+    const builder = new MessageItemBuilder({ profile: {}, cwd: "/work", secrets: () => now });
+    for (let at = 0; at < 500; at += 1) {
+      builder.toolStart({ id: `${at}`, name: "Read", summary: `read ${secrets[at % 20] ?? ""}` });
+      builder.remask();
+      builder.toolEnd({ id: `${at}` });
+      builder.remask();
+    }
+    // One for each start and one for each end.
+    expect(made).toHaveBeenCalledTimes(1000);
+    now = [...secrets, "one-more-value"];
+    builder.remask();
+    builder.remask();
+    expect(made).toHaveBeenCalledTimes(1500);
+    made.mockRestore();
   });
 });

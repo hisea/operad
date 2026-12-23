@@ -1157,8 +1157,7 @@ class ChatService implements Chats {
       listeners = new Set();
       this.outputListeners.set(chatId, listeners);
     }
-    // A value may have become secret since the last piece: what a new watcher is given is masked with the set of now.
-    if (this.liveMasks.has(chatId)) this.pushOutput(chatId, "");
+    this.remask(chatId);
     listeners.add(listener);
     const sofar = this.outputs.get(chatId);
     if (sofar !== undefined && sofar.length > 0) listener({ from: 0, text: sofar });
@@ -1200,8 +1199,15 @@ class ChatService implements Chats {
     return copy;
   }
 
+  // A value may have become secret since something of the running reply was sent: its text and its steps are masked with
+  // the set of now, for who watches and for who comes. Nothing is done while the set is the same.
+  private remask(chatId: string): void {
+    if (this.active.has(chatId)) this.pushOutput(chatId, "");
+  }
+
   // Live output: a value split over pieces is masked too, so the end that could begin one waits for the next piece.
   private pushOutput(chatId: string, piece: string): void {
+    this.active.get(chatId)?.heard?.items.remask();
     let live = this.liveMasks.get(chatId);
     if (live === undefined) {
       live = new LiveMask();
@@ -1239,6 +1245,7 @@ class ChatService implements Chats {
       listeners = new Set();
       this.itemListeners.set(chatId, listeners);
     }
+    this.remask(chatId);
     listeners.add(listener);
     const sofar = this.liveItems.get(chatId);
     if (sofar !== undefined) {
@@ -1557,7 +1564,6 @@ class ChatService implements Chats {
           emit: (item) => this.emitItem(chatId, item),
         }),
       push: (piece) => this.pushOutput(chatId, piece),
-      mask: (text) => this.maskFor(text),
     });
     active.heard = heard;
     const given: RoundGiven = {
@@ -1641,8 +1647,10 @@ class ChatService implements Chats {
         // Set before the end is read, so nothing is given to a session that is over.
         if (event.type === "end") active.ended = true;
         heard.take(event);
-        if (event.type === "end") return;
       }
+      // A piece of text has done this on its way out.
+      if (event.type !== "text") this.remask(chatId);
+      if (event.type === "end") return;
     }
   }
 
@@ -1654,11 +1662,12 @@ class ChatService implements Chats {
     noEnd: AgentEndReason,
   ): ChatMessage {
     const { given, start, heard } = round;
+    const end = heard.end ?? { reason: noEnd };
     const reply = replyOf({
       id: this.newMessageId(),
       replyTo: [...active.taken],
       text: this.maskFor(heard.text.trim()),
-      end: heard.end ?? { reason: noEnd },
+      end: end.message === undefined ? end : { ...end, message: this.maskFor(end.message) },
       askedSession: start.sessionId,
       usage: heard.usage,
       startedAt,

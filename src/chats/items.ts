@@ -1,6 +1,8 @@
 /**
  * The steps of an agent's reply, in order: its thinking, its tool calls and
- * the pieces of its text between them. Tool output is never stored.
+ * the pieces of its text between them. Tool output is never stored. While the
+ * reply runs they are held as the agent said them, in memory only: each form
+ * that is sent or stored is masked from that with the values of the moment.
  */
 
 import {
@@ -65,6 +67,8 @@ type RawItem =
       readonly kind: "tool";
       name: string;
       summary?: string | undefined;
+      /** What the summary was made here from, to make it again with other values; absent when the agent gave the summary. */
+      input?: unknown;
       result: ChatMessageToolResult;
       error?: string | undefined;
       reason?: string | undefined;
@@ -96,6 +100,9 @@ export class MessageItemBuilder {
   private total = 0;
   private tail: Entry | undefined;
   private nextIndex = 0;
+  /** The values the steps sent so far were masked with. */
+  private maskedWith: readonly string[] | undefined;
+  private built = false;
   private readonly secretsGiven: readonly string[] | (() => readonly string[]) | undefined;
   private readonly profile: AccessProfile;
   private readonly cwd: string;
@@ -115,6 +122,15 @@ export class MessageItemBuilder {
     this.secretsGiven = options.secrets;
     this.emit = options.emit;
     this.at = options.at ?? (() => 0);
+    this.maskedWith = this.secrets;
+  }
+
+  /** Sends again the steps that another set of values masks differently; nothing is done while the set is the same. */
+  remask(): void {
+    const secrets = this.secrets;
+    if (this.built || secrets === this.maskedWith) return;
+    this.maskedWith = secrets;
+    for (const entry of this.items) if (entry.published !== undefined) this.publish(entry);
   }
 
   /** Adds a piece of the reply's text, joining it to the text item before it. */
@@ -149,13 +165,12 @@ export class MessageItemBuilder {
     readonly summary?: string | undefined;
   }): void {
     if (this.open.has(event.id)) return;
-    const summary =
-      event.summary ??
-      summarizeCall(this.profile, event.name, event.input, this.cwd, { secrets: this.secrets });
+    const summary = event.summary ?? this.summaryOf(event.name, event.input);
     const item: Extract<RawItem, { kind: "tool" }> = {
       kind: "tool",
       name: event.name,
       ...(summary === undefined ? {} : { summary }),
+      ...(event.summary === undefined && summary !== undefined ? { input: event.input } : {}),
       result: "running",
     };
     const entry = this.add(item);
@@ -215,6 +230,7 @@ export class MessageItemBuilder {
       }
     }
     this.open.clear();
+    this.built = true;
     return {
       items: this.items.map((entry) => this.stored(entry.item)),
       omitted: Math.max(0, this.total - this.items.length),
@@ -248,14 +264,20 @@ export class MessageItemBuilder {
     if (raw.kind === "thinking") {
       return { kind: "thinking", text: cut(this.mask(raw.text), THINKING_ITEM_CHARS) };
     }
+    // A summary made here is cut after it is masked, so it is made again from the input.
+    const summary = raw.input === undefined ? raw.summary : this.summaryOf(raw.name, raw.input);
     return {
       kind: "tool",
       name: this.mask(raw.name),
-      ...(raw.summary === undefined ? {} : { summary: oneLine(this.mask(raw.summary), TOOL_TEXT_CHARS) }),
+      ...(summary === undefined ? {} : { summary: oneLine(this.mask(summary), TOOL_TEXT_CHARS) }),
       result: raw.result,
       ...(raw.error === undefined ? {} : { error: oneLine(this.mask(raw.error), TOOL_TEXT_CHARS) }),
       ...(raw.reason === undefined ? {} : { reason: oneLine(this.mask(raw.reason), TOOL_TEXT_CHARS) }),
     };
+  }
+
+  private summaryOf(name: string, input: unknown): string | undefined {
+    return summarizeCall(this.profile, name, input, this.cwd, { secrets: this.secrets });
   }
 
   private get secrets(): readonly string[] | undefined {
