@@ -4,7 +4,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { main, type CliIo } from "../../src/cli/main.ts";
 import { startServe, type RunningServe } from "../../src/cli/serve.ts";
-import { createClientToken, lanAddresses, listenSettingsPath, sourceCommit }from "../../src/connection/index.ts";
+import { createClientToken, lanAddresses, listenSettingsPath, sourceCommit } from "../../src/connection/index.ts";
 import { writeServeStopRequest } from "../../src/platform/serve-presence.ts";
 import { openStore } from "../../src/store/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";

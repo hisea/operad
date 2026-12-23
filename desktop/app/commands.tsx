@@ -5,7 +5,7 @@
 import { announce, cleanup, computed, effect, keymap, Scroll, signal, Text, token, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { Bot, OperadClient, Project, TaskSummary, Topic, WikiHit } from "../src/api/operad-api";
-import { commandList, markParts, movedRow, rowName, selectedRow, WIKI_PAUSE_MS, type CommandKind, type CommandRow, type CommandTarget } from "../src/logic/commands";
+import { commandList, markParts, movedRow, rowName, WIKI_PAUSE_MS, type CommandKind, type CommandRow, type CommandTarget } from "../src/logic/commands";
 import { messageOf } from "../src/logic/host";
 import { folderLine, markedParts } from "../src/logic/wiki";
 import { WORDS } from "../src/logic/words";
@@ -17,6 +17,10 @@ import { Icon } from "./ui";
 type Shown = { readonly key: string; readonly command: CommandRow; readonly hit?: undefined } | { readonly key: string; readonly hit: WikiHit; readonly command?: undefined };
 
 const kindWord = (of: CommandKind): string => ({ projects: WORDS.projects, bots: WORDS.bots, topics: WORDS.topics, tasks: WORDS.tasks })[of];
+
+/** What a screen reader is told of a command row, and says as its accessible name: a "+N" row names its kind and count. */
+const rowLabel = (command: CommandRow): string =>
+  command.target.kind === "more" ? `${kindWord(command.target.of)} ${command.title}` : rowName(command);
 
 export function CommandsPanel(props: {
   readonly client: OperadClient | undefined;
@@ -153,20 +157,20 @@ export function CommandsPanel(props: {
   });
 
   const refs = new Map<string, ViewRef>();
-  // The selected row is told and kept in view; the first one, as the panel opens, is told by the dialog itself.
+  // The selected row is told and kept in view, also the first one when the panel opens.
   let last: string | undefined;
-  let opening = true;
+  let first = true;
   effect(() => {
     const key = selected();
     if (key === last) return;
     last = key;
-    const first = opening;
-    opening = false;
-    if (key === undefined || first) return;
+    if (key === undefined) return;
+    const initial = first;
+    first = false;
     untracked(() => {
       const row = rows().find((one) => one.key === key);
-      if (row !== undefined) announce(row.command === undefined ? row.hit.name : rowName(row.command));
-      refs.get(key)?.reveal({ vertical: "nearest", animated: false });
+      if (row !== undefined) announce(row.command === undefined ? row.hit.name : rowLabel(row.command));
+      if (!initial) refs.get(key)?.reveal({ vertical: "nearest", animated: false });
     });
   });
 
@@ -234,13 +238,12 @@ export function CommandsPanel(props: {
   const commandRow = (row: Shown & { readonly command: CommandRow }): JSX.Element => {
     const command = row.command;
     if (command.more !== undefined) {
-      const target = command.target;
       return (
         <BaseButton
           testID={`command:${row.key}`}
           {...select(row)}
           style={FILL}
-          accessibilityLabel={target.kind === "more" ? `${kindWord(target.of)} ${command.title}` : command.title}
+          accessibilityLabel={rowLabel(command)}
           class={`h-[calc(var(--u)*30)] flex-row items-center gap-2.5 rounded-(--radius-10) px-3 ${selected() === row.key ? "bg-fill" : "hover:bg-fill"}`}
         >
           <View class="w-4 items-center">
@@ -255,7 +258,7 @@ export function CommandsPanel(props: {
         testID={`command:${row.key}`}
         {...select(row)}
         style={FILL}
-        accessibilityLabel={rowName(command)}
+        accessibilityLabel={rowLabel(command)}
         class={`h-9 flex-row items-center gap-2.5 rounded-(--radius-10) px-3 ${selected() === row.key ? "bg-fill" : "hover:bg-fill"}`}
       >
         <View class="w-4 items-center">

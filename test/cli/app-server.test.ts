@@ -14,7 +14,7 @@ import {
 } from "../../src/cli/app-server.ts";
 import { launchAgentText, type ServiceHost } from "../../src/cli/service.ts";
 import * as clone from "../../src/platform/clone.ts";
-import { compareServerVersions, packagedServer, saidVersion }from "../../src/platform/packaged.ts";
+import { compareServerVersions, packagedServer, saidVersion } from "../../src/platform/packaged.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
