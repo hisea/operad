@@ -6322,3 +6322,9 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-kfxk-M28 | ios/app/botnew.tsx | lost the typed folder | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
 | 261223-kfxk-M29 | ios/app/botnew.tsx | did not tick a skill | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
 | 261223-kfxk-M30 | ios/app/botnew.tsx | drew no refusal under the name | ios/app/pages.test.tsx: New bot: a refusal stands under its row, and the page stays |
+| 261223-nuqs-M1 | src/bots/manage.ts | gave a new bot no skill when the request names none | test/bots/manage.test.ts: a new bot that names no skills has it |
+| 261223-nuqs-M2 | src/bots/manage.ts | gave the shipped skill also when the request names an empty list | test/bots/manage.test.ts: a new bot that names no skills has it, one that names none of them has none |
+| 261223-nuqs-M3 | src/platform/home-paths.ts | stored the shipped skill by the folder of the running version | test/bots/manage.test.ts: what one version stored is found in the folder of another |
+| 261223-nuqs-M4 | src/bots/manage.ts | listed the shipped skill without the mark for new bots | test/connection/bot-admin.test.ts: GET /v1/bots/options answers the agents, the default folder and the skills |
+| 261223-nuqs-M5 | desktop/src/logic/botform.ts | started the New bot form with no skill ticked | desktop/test/logic/botform.test.ts: the skills the server marks for a new bot are ticked, go with Create |
+| 261223-nuqs-M6 | skills/start-project/SKILL.md | gave the skill a name that is not a skill name | test/bots/manage.test.ts: it reads as a skill whose description a list shows whole |

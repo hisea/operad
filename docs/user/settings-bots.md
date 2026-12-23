@@ -50,7 +50,7 @@ More: [Bots](bots.md), [What an agent may do](access.md), [Memory and reflecting
 - `bots.<bot>.harness` (text; no default; not empty): The agent the bot runs on, the older name of agent.
 - `bots.<bot>.model` (text; no default; not empty): The model the bot starts with; unset uses the agent's own default.
 - `bots.<bot>.effort` (text; no default; not empty): How hard the agent thinks, as one of the words the agent takes, such as low or high; unset uses the agent's own default.
-- `bots.<bot>.skillPaths` (list of text; no default): Extra skill directories given to the bot, besides its own skills folder. $OPERAD_HOME/ at the start of one means under the home.
+- `bots.<bot>.skillPaths` (list of text; no default): Extra skill directories given to the bot, besides its own skills folder. $OPERAD_HOME/ at the start of one means under the home, and operad:skills/ means a skill that ships with operad, found wherever this version of operad is.
 - `bots.<bot>.skills` (list of text; no default): Extra skill directories, the older name of skillPaths.
 - `bots.<bot>.keepRunsDays` (whole number; default `14`; 7 to 14): How many days the ended runs of the bot's repeating tasks are kept; then each is removed with its chat and logs. The last run is always kept.
 - `bots.<bot>.autoReview` (true or false; default `false`): True when the bot reflects on its recent chats by itself and proposes what to remember: at most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's) or a message of the person has waited 3 days, never while its chat writes a reply.
