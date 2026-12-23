@@ -3,6 +3,7 @@
   "id": "io.operad.ios",
   "version": "0.1.0",
   "build": 1,
+  "locales": ["zh-Hans"],
   "icon": "icons/dark.png",
   "dependencies": {
     "nsh-appicon": {

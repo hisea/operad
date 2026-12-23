@@ -80,10 +80,38 @@ export function saidAt(at: number, now: number, reading: Reading = {}): string {
   return day === runDay(now, now, reading) && now - at < 86_400_000 ? timeOfDay(at, reading) : day;
 }
 
+function readableLine(text: string): string {
+  const code: string[] = [];
+  let work = text.replace(/(`+)([^`\n]+?)\1/g, (_match, _ticks: string, body: string) => {
+    code.push(body);
+    return `\u0000${code.length - 1}\u0000`;
+  });
+  work = work
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?)/u, "")
+        .replace(/^\s*(?:[-*+]|\d+[.)])\s+/u, "")
+        .replace(/^\s*\[[ xX]\]\s+/u, ""),
+    )
+    .join(" ");
+  work = work.replace(/!?\[([^\]\n]*)\]\(\s*(?:<[^>\n]*>|[^)\n]*?)\s*\)/g, (_match, label: string) => label);
+  work = work
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/(^|[^\w])__([^_\n]+)__(?!\w|\.\w)/g, "$1$2")
+    .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1$2")
+    .replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, "$1$2")
+    .replace(/~~([^~\n]+)~~/g, "$1");
+  work = work.replace(/\u0000(\d+)\u0000/g, (_match, index: string) => code[Number(index)] ?? "");
+  return work.replace(/\s+/g, " ").trim();
+}
+
 function chatLine(row: { readonly working: boolean; readonly waiting: boolean }, last: string | undefined): ChatLine | undefined {
   if (row.waiting) return { kind: "waiting", icon: ASKING };
   if (row.working) return { kind: "working" };
-  return last === undefined ? undefined : { kind: "text", text: last };
+  if (last === undefined) return undefined;
+  const text = readableLine(last);
+  return text.length === 0 ? undefined : { kind: "text", text };
 }
 
 /** Whether a task waits for the person: it is pending, or a question of it is open. */
