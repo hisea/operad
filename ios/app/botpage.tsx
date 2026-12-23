@@ -54,7 +54,7 @@ function Line(props: { readonly line: ChatLine | undefined }) {
   if (line.kind === "waiting") {
     return (
       <View class="flex-row items-center gap-[6px]">
-        <Icon name="state-pending" color={token("now")} mark={token("sheet")} size={14} />
+        <Icon name={line.icon.name} color={token(line.icon.color)} mark={token("sheet")} size={14} />
         <Text class="text-sm leading-5 font-medium text-ink">{WORDS.waitingForYou}</Text>
       </View>
     );
@@ -85,7 +85,7 @@ function TaskEntry(props: { readonly row: TaskRow; readonly first: boolean; read
   return (
     <ListRow testID={`task-row:${row.id}`} label={row.title} first={props.first} onPress={props.onPress}>
       <View class="h-[22px] shrink-0 justify-center">
-        <Icon name={row.icon} color={token("mid")} mark={token("sheet")} size={14} />
+        <Icon name={row.icon.name} color={token(row.icon.color)} mark={token("sheet")} size={14} />
       </View>
       <View class="min-w-0 flex-1">
         <View class="flex-row items-center gap-2">
@@ -113,7 +113,7 @@ function ScheduledEntry(props: { readonly row: ScheduledRow; readonly first: boo
           <View class="flex-1" />
           {row.result === undefined ? null : (
             <View testID={`result:${row.id}`} class="shrink-0 flex-row items-center gap-[6px]">
-              <Icon name={row.result.icon} color={token(row.result.waits ? "now" : "mid")} mark={token("sheet")} size={12} />
+              <Icon name={row.result.icon.name} color={token(row.result.icon.color)} mark={token("sheet")} size={12} />
               <Text class={`text-xs tabular-nums ${row.result.waits ? "font-medium text-ink" : "text-mid"}`}>{row.result.text}</Text>
             </View>
           )}
@@ -230,7 +230,7 @@ export function BotPage(props: {
                       onPress={() => expanded.set(true)}
                       class="h-11 w-full flex-row items-center gap-1 border-t border-ink/9 focus-visible:ring-2 focus-visible:ring-now"
                     >
-                      <Icon name="down" color={token("weak")} size={12} />
+                      <Icon name="right" color={token("weak")} size={14} />
                       <Text class="text-sm font-medium text-mid">{WORDS.moreTasks(shown.tasks.more)}</Text>
                     </BaseButton>
                   )}

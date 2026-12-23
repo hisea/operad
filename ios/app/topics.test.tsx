@@ -217,7 +217,7 @@ for (const [language, words] of [
     await app.waitFor(`id:topic-row:${MADE}`);
   });
 
-  test(`${inLanguage}: a bot with no topic opens on its list too, saying what a topic is; the "⋯" of Main makes the first one`, async () => {
+  test(`${inLanguage}: a bot with no topic opens on its list too, saying what a topic is; the plus makes the first one, not the "⋯" of Main`, async () => {
     const w = world();
     w.topics["b1"] = [];
     const app = await openList(w, languages);
@@ -226,16 +226,16 @@ for (const [language, words] of [
     expect(app.shows("id:group:tasks")).toBe(false);
     expect(app.shows("id:group:scheduled")).toBe(false);
     expect(app.shows("id:tab-bar")).toBe(true);
+    await app.press("id:new-topic");
+    await app.waitFor("id:topic-empty");
+    await app.press("id:back");
+    await app.waitFor(`id:topic-row:${MADE}`);
     await app.press("id:topic-row:main");
     await app.waitFor("id:message:m2");
     await app.press("id:more");
-    expect(app.accessibility("id:choice:new")?.label).toBe(words.newTopic);
+    await app.waitFor("id:choice:settings");
+    expect(app.shows("id:choice:new")).toBe(false);
     expect(app.shows("id:choice:rename")).toBe(false);
-    await app.press("id:choice:new");
-    await app.waitFor("id:topic-empty");
-    await app.press("id:back");
-    await app.press("id:back");
-    await app.waitFor(`id:topic-row:${MADE}`);
   });
 }
 
@@ -248,7 +248,8 @@ test("Main opens the bot's own chat under its name, with the way back to the lis
   expect(app.texts()).toContain("Main");
   expect(app.accessibility("id:back")?.label).toContain("Research");
   await app.press("id:more");
-  expect(app.shows("id:choice:new")).toBe(true);
+  await app.waitFor("id:choice:settings");
+  expect(app.shows("id:choice:new")).toBe(false);
   expect(app.shows("id:choice:close")).toBe(false);
 });
 
@@ -268,6 +269,10 @@ test("a server that cannot say what a bot holds gives the bot's chat, without th
   await app.waitFor("id:message:m2");
   expect(app.shows("id:topic-row:main")).toBe(false);
   expect(app.shows("id:tab-bar")).toBe(false);
+  // There is no plus to press here: the "⋯" makes a topic.
+  await app.press("id:more");
+  await app.press("id:choice:new");
+  await app.waitFor("id:topic-empty");
 });
 
 const work = (id: string, state: string, minutes: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({

@@ -8,14 +8,13 @@
 
 import { catalogModelName } from "../agents/index.ts";
 import type { Bot } from "../bots/index.ts";
-import type { PendingQuestion } from "../chats/index.ts";
 import { isRepeatingStart } from "../tasks/rules.ts";
 import { isScheduled, scheduledView } from "../tasks/scheduled.ts";
 import type { Task } from "../tasks/types.ts";
 import { botChatId, scheduledJson, taskSummary, type ResourcesOptions } from "./resources.ts";
 import { lastLineOf, topicFields, topicIds } from "./topics.ts";
 
-type Open = ReadonlyMap<string, readonly PendingQuestion[]>;
+type Open = ReadonlySet<string>;
 
 /** What a chat's row says: its last words, whether it works, and whether it waits for the person. */
 async function chatFacts(options: ResourcesOptions, id: string, open: Open): Promise<{ readonly line?: string; readonly at?: number; readonly working: boolean; readonly waiting: boolean }> {
@@ -31,7 +30,7 @@ async function chatFacts(options: ResourcesOptions, id: string, open: Open): Pro
 }
 
 export async function readBotPage(options: ResourcesOptions, bot: Bot): Promise<Record<string, unknown>> {
-  const open = await options.chats.openQuestions();
+  const open = new Set(await options.chats.askingChats());
   const main = await chatFacts(options, botChatId(bot.id), open);
 
   const topics: { readonly at: number; readonly chat: string; readonly json: Record<string, unknown> }[] = [];

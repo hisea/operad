@@ -67,12 +67,12 @@ for (const row of TASKS) {
 
 test("a task's row says its state, what it waits for, and how long ago; a queued one has no time", () => {
   const rows = list(page({ tasks: open }), true).tasks.rows;
-  expect(rows.map((item) => [item.id, item.line, item.time, item.icon])).toEqual([
-    ["c", "waiting for you to accept the task", "3h", "state-pending"],
-    ["d", "waiting for you", "4h", "state-asking"],
-    ["e", "Working", "30m", "state-working"],
-    ["a", "Working", "1h", "state-working"],
-    ["b", "Queued", undefined, "state-queued"],
+  expect(rows.map((item) => [item.id, item.line, item.time, item.icon.name, item.icon.color])).toEqual([
+    ["c", "waiting for you to accept the task", "3h", "state-pending", "warn"],
+    ["d", "waiting for you", "4h", "state-asking", "warn"],
+    ["e", "Working", "30m", "state-working", "step"],
+    ["a", "Working", "1h", "state-working", "step"],
+    ["b", "Queued", undefined, "state-queued", "weak"],
   ]);
 });
 
@@ -92,7 +92,7 @@ test("Main and a topic say the last words, Working, or that they wait, and the w
   expect(got.topics.rows.map((item) => [item.title, item.line, item.time, item.telegram])).toEqual([
     ["Topic 1", { kind: "working" }, "Fri", false],
     ["Topic 2", { kind: "text", text: "tea" }, "12 Dec", true],
-    ["Topic 3", { kind: "waiting" }, "11:00", false],
+    ["Topic 3", { kind: "waiting", icon: { name: "state-asking", color: "warn" } }, "11:00", false],
     ["New topic", undefined, "11:00", false],
   ]);
 });
@@ -108,15 +108,15 @@ test("All topics is there for a bot with any topic, a closed one too", () => {
   expect(list(page({ closedTopics: 1 })).closedTopics).toBe(1);
 });
 
-const SCHEDULED: readonly { readonly name: string; readonly task: Scheduled; readonly waiting?: TaskSummary; readonly when?: string; readonly result?: readonly [string, boolean] }[] = [
+const SCHEDULED: readonly { readonly name: string; readonly task: Scheduled; readonly waiting?: TaskSummary; readonly when?: string; readonly result?: readonly [string, boolean, string] }[] = [
   { name: "next time and no run yet", task: scheduled("s", { next: Date.parse("2026-12-23T09:00:00Z") }), when: "Next: tomorrow at 09:00" },
-  { name: "paused, and how the last run ended", task: scheduled("s", { paused: true, runs: [run("done")] }), when: "Paused", result: ["Done, 14 Dec", false] },
-  { name: "failures counted over all runs", task: scheduled("s", { runs: [run("done")], failedCount: 2 }), result: ["2 failed", false] },
+  { name: "paused, and how the last run ended", task: scheduled("s", { paused: true, runs: [run("done")] }), when: "Paused", result: ["Done, 14 Dec", false, "ink"] },
+  { name: "failures counted over all runs", task: scheduled("s", { runs: [run("done")], failedCount: 2 }), result: ["2 failed", false, "err"] },
   {
     name: "a run that waits is said instead of the last result",
     task: scheduled("s", { runs: [run("pending")], failedCount: 2 }),
     waiting: task("r", "pending", HOUR),
-    result: ["waiting for you", true],
+    result: ["waiting for you", true, "warn"],
   },
 ];
 
@@ -124,7 +124,7 @@ for (const row of SCHEDULED) {
   test(`scheduled: ${row.name}`, () => {
     const got = list(page({ scheduled: [{ scheduled: row.task, ...(row.waiting === undefined ? {} : { waiting: row.waiting }) }] })).scheduled.rows[0];
     expect(got?.when).toBe(row.when);
-    expect(got?.result === undefined ? undefined : [got.result.text, got.result.waits]).toEqual(row.result === undefined ? undefined : [...row.result]);
+    expect(got?.result === undefined ? undefined : [got.result.text, got.result.waits, got.result.icon.color]).toEqual(row.result === undefined ? undefined : [...row.result]);
   });
 }
 

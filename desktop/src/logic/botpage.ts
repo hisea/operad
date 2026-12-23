@@ -4,9 +4,8 @@
 // (`readBotPage`); the order, the limit and the words are here.
 import type { BotPage, Inbox, Scheduled, TaskSummary } from "../api/operad-api";
 import { chainRows } from "./chain";
-import type { StateIconName } from "./icons";
 import { recentLine, runDay, timeOfDay, whenLine, type Reading } from "./scheduled";
-import { stateIcon } from "./stateicon";
+import { namedStateIcon, stateIcon, type StateIcon } from "./stateicon";
 import { ago } from "./steps";
 import { taskListRows, taskNote } from "./tasks";
 import { topicTitle } from "./topics";
@@ -16,7 +15,10 @@ import { STATE_WORDS, WORDS } from "./words";
 export const TASKS_SHOWN = 3;
 
 /** The second line of Main and of a topic: the last words, or that it works, or that it waits for the person. */
-export type ChatLine = { readonly kind: "text"; readonly text: string } | { readonly kind: "working" } | { readonly kind: "waiting" };
+export type ChatLine = { readonly kind: "text"; readonly text: string } | { readonly kind: "working" } | { readonly kind: "waiting"; readonly icon: StateIcon };
+
+/** What stands before "waiting for you": the icon of a question that asks, in its colour. */
+const ASKING = namedStateIcon("state-asking");
 
 export interface ChatRow {
   readonly chat: string;
@@ -32,7 +34,7 @@ export interface TaskRow {
   readonly title: string;
   readonly time?: string | undefined;
   readonly line: string;
-  readonly icon: StateIconName;
+  readonly icon: StateIcon;
 }
 
 export interface ScheduledRow {
@@ -41,7 +43,7 @@ export interface ScheduledRow {
   /** `Next: tomorrow at 09:00` or `Paused`; absent while no time is coming. */
   readonly when?: string | undefined;
   /** That a run waits for the person, else what went wrong lately or how the last run ended. */
-  readonly result?: { readonly text: string; readonly icon: StateIconName; readonly waits: boolean } | undefined;
+  readonly result?: { readonly text: string; readonly icon: StateIcon; readonly waits: boolean } | undefined;
 }
 
 export interface BotList {
@@ -70,7 +72,7 @@ export function saidAt(at: number, now: number, reading: Reading = {}): string {
 }
 
 function chatLine(row: { readonly working: boolean; readonly waiting: boolean }, last: string | undefined): ChatLine | undefined {
-  if (row.waiting) return { kind: "waiting" };
+  if (row.waiting) return { kind: "waiting", icon: ASKING };
   if (row.working) return { kind: "working" };
   return last === undefined ? undefined : { kind: "text", text: last };
 }
@@ -95,7 +97,7 @@ function taskRows(page: BotPage, now: number): readonly TaskRow[] {
         title: task.title ?? task.id,
         ...(task.state === "queued" ? {} : { time: ago(now, task.updatedAt) }),
         line: asks && task.state === "working" ? WORDS.waitingForYou : (taskNote(task, now) ?? STATE_WORDS[task.state]),
-        icon: stateIcon(task, { asking: asks }).name,
+        icon: stateIcon(task, { asking: asks }),
       };
     });
 }
@@ -104,10 +106,10 @@ function scheduledRow(task: Scheduled, waiting: TaskSummary | undefined, now: nu
   const recent = recentLine(task.runs, now, reading, task.failedCount);
   const result =
     waiting !== undefined
-      ? { text: WORDS.waitingForYou, icon: "state-pending" as const, waits: true }
+      ? { text: WORDS.waitingForYou, icon: ASKING, waits: true }
       : recent === undefined
         ? undefined
-        : { text: recent.text, icon: recent.icon, waits: false };
+        : { text: recent.text, icon: namedStateIcon(recent.icon), waits: false };
   const when = whenLine(task, now, reading);
   return { id: task.id, title: task.title ?? task.id, ...(when === undefined ? {} : { when }), ...(result === undefined ? {} : { result }) };
 }

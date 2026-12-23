@@ -171,7 +171,7 @@ The values (`w` is 255,255,255 in dark and 255,240,220 in paper dark; `k` is 20,
 shared with the desktop. Where the boards draw nothing:
 
 - **Rename** is the same bottom sheet as "⋯" with a text field and Cancel and Save.
-- **"New topic" in the "⋯" of a bot's chat** (and of Main), as on the desktop.
+- **"New topic"** is the plus of the bot's page. The "⋯" of the bot's chat (Main) has it only where the server cannot give the page.
 - **A day before today** is its weekday, then its date: the board's "Yesterday" is a word the app does not have.
 - **A server that cannot give the bot's page** gives the bot's chat.
 

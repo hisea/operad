@@ -525,6 +525,11 @@ export interface Chats {
   /** The id of every chat, in id order, without reading any chat's messages. */
   ids(): readonly string[];
   /**
+   * The chats with a question still open, in id order, of every chat or of the one named; from the question
+   * facts alone, without reading any chat.
+   */
+  askingChats(chat?: string): Promise<readonly string[]>;
+  /**
    * The questions still open, by chat in chat id order, of every chat or of the one named; a chat with none, or
    * one that does not exist, is left out. Reads only the chats that have one.
    */

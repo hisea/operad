@@ -93,7 +93,7 @@ function Line(props: { readonly line: ChatLine | undefined }) {
   if (line.kind === "waiting") {
     return (
       <View class="flex-row items-center gap-[calc(var(--u)*6)]">
-        <Icon name="state-pending" color={token("now")} mark={token("sheet")} size={14} />
+        <Icon name={line.icon.name} color={token(line.icon.color)} mark={token("sheet")} size={14} />
         <Text class="text-(length:--fs-ui-13) leading-[18px] font-medium text-ink">{WORDS.waitingForYou}</Text>
       </View>
     );
@@ -153,7 +153,7 @@ function ShortRow(props: { readonly testID: string; readonly label: string; read
       style={FILL}
       class={`h-[calc(var(--u)*32)] w-full flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-10) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on?.() === true ? "bg-lift" : "hover:bg-hov"}`}
     >
-      {props.opens === true ? <Icon name="down" color={token("weak")} size={12} /> : null}
+      {props.opens === true ? <Icon name="right" color={token("weak")} size={14} /> : null}
       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-mid">{props.label}</Text>
       {props.opens === true ? null : <Icon name="right" color={token("weak")} size={14} />}
     </BaseButton>
@@ -172,7 +172,7 @@ export function BotListView(props: BotListProps): JSX.Element {
           {list.tasks.rows.map((row) => (
             <ListRow testID={`bot-row:task:${row.id}`} label={row.title} on={on(`task:${row.chat}`)} onPress={() => props.onTask(row)}>
               <View class="h-5 shrink-0 justify-center">
-                <Icon name={row.icon} color={token("mid")} mark={token("sheet")} size={14} />
+                <Icon name={row.icon.name} color={token(row.icon.color)} mark={token("sheet")} size={14} />
               </View>
               <View class="min-w-0 flex-1 gap-0.5">
                 <View class="flex-row items-center gap-[calc(var(--u)*8)]">
@@ -213,7 +213,7 @@ export function BotListView(props: BotListProps): JSX.Element {
                   <View class="flex-1" />
                   {row.result === undefined ? null : (
                     <View testID={`result:${row.id}`} class="min-w-0 shrink flex-row items-center gap-[calc(var(--u)*6)]">
-                      <Icon name={row.result.icon} color={token(row.result.waits ? "now" : "mid")} mark={token("sheet")} size={12} />
+                      <Icon name={row.result.icon.name} color={token(row.result.icon.color)} mark={token("sheet")} size={12} />
                       <Text class={`min-w-0 shrink text-xs tabular-nums line-clamp-1 ${row.result.waits ? "font-medium text-ink" : "text-mid"}`}>{row.result.text}</Text>
                     </View>
                   )}

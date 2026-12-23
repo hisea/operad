@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import type { ChangeEvent } from "../../desktop/src/api/operad-api.ts";
 import { readEvents } from "../../desktop/src/api/operad-api.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { httpFixture, type HttpFixture } from "./http-support.ts";
+import { chatEvent, httpFixture, type HttpFixture } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -63,6 +63,47 @@ describe("a bot's page in one read", () => {
       ["Release notes", "a first draft", 4_000, true, false],
     ]);
     expect(page.closedTopics).toBe(1);
+    await f.stop();
+  });
+
+  test("a chat with its reply running works, on its row and on a topic's; a question makes the own chat wait", async () => {
+    const f = await httpFixture();
+    const topic = await f.api.makeTopic("helper", { title: "Tea" });
+    await f.api.sendMessage("bot-helper", { text: "go" });
+    const own = await f.adapter.session();
+    await f.api.sendMessage(topic.chat, { text: "go" });
+    const other = await f.adapter.session();
+    ask(f, "bot-helper");
+    const page = await f.api.readBotPage("helper");
+    expect(page.main).toMatchObject({ working: true, waiting: true });
+    expect(page.topics.map((item) => [item.working, item.waiting])).toEqual([[true, false]]);
+    own.end();
+    other.end();
+    await chatEvent(f, "bot-helper", "message", 2);
+    expect((await f.api.readBotPage("helper")).main).toMatchObject({ working: false });
+    await f.stop();
+  });
+
+  test("the chats that wait are the chats the open questions are listed of, whatever became of a question", async () => {
+    const f = await httpFixture();
+    const put = (chat: string, kind: string, payload: Record<string, string>): void => {
+      if (f.chats.head(chat) === undefined) f.chats.open({ id: chat, agent: "fake", folder: f.root, access: { level: "full" } });
+      f.store.append([{ kind, payload, cause: "test", object: { type: "chat", id: chat } }]);
+    };
+    ask(f, "open");
+    ask(f, "ended");
+    put("ended", "chat.question-end", { id: "q-ended", reason: "closed" });
+    ask(f, "asked-again");
+    put("asked-again", "chat.question-end", { id: "q-asked-again", reason: "answered" });
+    put("asked-again", "chat.question", { id: "q-2", prompt: "And now?" });
+    // A fact that is no question: the history's reader passes over it.
+    put("unreadable", "chat.question", { id: "q-unreadable" });
+    ask(f, "closed-chat");
+    await f.api.closeTopic((await f.api.makeTopic("helper")).chat);
+    f.chats.setClosed("closed-chat", true);
+    const asking = await f.chats.askingChats();
+    expect(asking).toEqual(["asked-again", "closed-chat", "open"]);
+    expect([...(await f.chats.openQuestions()).keys()]).toEqual([...asking]);
     await f.stop();
   });
 

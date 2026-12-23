@@ -367,7 +367,8 @@ test('a bot\'s own chat opened from a question of the Inbox has the topic sheet,
   await app.press("id:back");
   await app.waitFor("id:message:m2");
   await app.press("id:more");
-  await app.waitFor("id:choice:new");
+  await app.waitFor("id:choice:settings");
+  expect(app.shows("id:choice:new")).toBe(false);
 });
 
 test("a line says New chat where a new session of the chat begins", async () => {

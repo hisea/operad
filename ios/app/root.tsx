@@ -141,7 +141,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                       showTabs={(shown) => tabs.set(shown)}
                       onBack={back}
                       onOpen={push}
-                      chat={() => <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />}
+                      chat={() => <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} newTopic />}
                     />
                   );
                 }
