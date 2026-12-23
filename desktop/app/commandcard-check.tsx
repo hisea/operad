@@ -5,7 +5,6 @@ import { host, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type Chat, type DoctorAnswer, type DoctorCheck, type Message, type OperadClient, type QueuesAnswer, type QueueTask, type TodayAnswer, type Usage } from "../src/api/operad-api";
 import { fakeClient, followScale } from "./check-harness";
-import { message } from "../test/fixtures";
 import { changes } from "./changes";
 import { ChatPage } from "./chat";
 import { shownLanguage } from "./language";
@@ -21,6 +20,9 @@ const parts = param("parts") === "yes";
 /** The reads this server does not have. */
 const without = (params["without"] as string[] | undefined) ?? [];
 const count = (params["messages"] as number | undefined) ?? 1;
+
+// This page is packaged with the app, so it takes nothing from `test/`.
+const message = (id: string, text: string, extra: Partial<Message> = {}): Message => ({ id, from: "agent", text, attachments: [], time: 1, ...extra });
 
 const MINUTE = 60_000;
 const now = Date.now();
