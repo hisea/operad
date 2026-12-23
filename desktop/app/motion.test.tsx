@@ -3,7 +3,7 @@
 // started is read from `started` (app/motion.ts) through `ctl:moves`, as `builds` counts what is drawn. The numbers and the curves
 // are the logic's own tests (test/logic/motion.test.ts). The app's clock is manual: no test waits in real time.
 import { expect, open, test } from "nsh/test";
-import { framed, indicatorOf } from "./indicator";
+import { framed, indicatorOf } from "../test/indicator";
 import { COPIED_MS } from "../src/logic/taskid";
 
 async function opened(reducedMotion: boolean) {

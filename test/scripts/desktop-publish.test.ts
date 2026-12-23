@@ -3,9 +3,9 @@
 // packaging is test/heavy/desktop-package.test.ts, on a Mac.
 import { afterAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { appVersion, launchPath, launchPathModule, stageCommit, stagedConfig, stagedProblems, updaterProblem, withUpdaterKey } from "../../scripts/desktop-package.ts";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { appVersion, desktopFiles, isStagedFile, launchPath, launchPathModule, missingFiles, stageCommit, stagedConfig, stagedProblems, updaterProblem, withUpdaterKey } from "../../scripts/desktop-package.ts";
 import { changedFiles, isNativeFile, keptFiles, publishKind, type FeedState } from "../../scripts/desktop-publish.ts";
 import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
@@ -55,6 +55,8 @@ test("publishes the whole app first, when the native part or nsh changed, and on
   expect(publishKind(undefined, [], "nsh 0.10.0")).toBe("full");
   expect(publishKind(STATE, ["README.md", "src/index.ts"], "nsh 0.10.0")).toBe("none");
   expect(publishKind(STATE, ["desktop/test/logic/tray.test.ts", "desktop/design/README.md"], "nsh 0.10.0")).toBe("none");
+  const testOnly = ["App.test.tsx", "commandcard-check.tsx", "check-harness.ts", "test-app.ts"].map((name) => `desktop/app/${name}`);
+  expect(publishKind(STATE, testOnly, "nsh 0.10.0")).toBe("none");
   expect(publishKind(STATE, ["desktop/themes/dark.tokens.json"], "nsh 0.10.0")).toBe("package");
   expect(publishKind(STATE, ["desktop/app/App.tsx", "desktop/src/logic/tray.ts"], "nsh 0.10.0")).toBe("package");
   expect(publishKind(STATE, ["desktop/app/App.tsx"], "nsh 0.11.0")).toBe("full");
@@ -149,7 +151,7 @@ test("staging takes the folders of desktop/ whose names are not ASCII or have a 
   expect(files.map((file) => existsSync(join(build, file)))).toEqual([true, true, true]);
 });
 
-test("staging leaves the tests out, so one that imports from a folder that is not staged stops no package", () => {
+test("staging leaves out the tests and what only they use, so one that imports from a folder that is not staged stops no package", () => {
   const r = repository(["README.md"]);
   const write = (file: string, text: string): void => {
     r.put(file);
@@ -157,11 +159,24 @@ test("staging leaves the tests out, so one that imports from a folder that is no
   };
   write("desktop/app/nsh.json", "{}");
   write("desktop/app/App.tsx", "export const app = 1;\n");
-  write("desktop/app/App.test.tsx", 'import { bot } from "../test/fixtures";\n');
+  const testOnly = ["App.test.tsx", "card-check.tsx", "check-harness.ts", "test-app.ts"].map((name) => `desktop/app/${name}`);
+  for (const file of testOnly) write(file, 'import { bot } from "../test/fixtures";\n');
   write("desktop/test/fixtures.ts", "export const bot = 1;\n");
   const build = join(tempRootSync(), "build");
   stageCommit(r.repo, r.commit(), build);
   expect(existsSync(join(build, "desktop/app/App.tsx"))).toBe(true);
-  expect(existsSync(join(build, "desktop/app/App.test.tsx"))).toBe(false);
+  expect(testOnly.filter((file) => existsSync(join(build, file)))).toEqual([]);
   expect(stagedProblems(join(build, "desktop/app"))).toEqual([]);
+
+  // The app itself may use none of them: the stage does not hold them.
+  write("desktop/app/App.tsx", 'import "./card-check";\n');
+  stageCommit(r.repo, r.commit(), build);
+  expect(stagedProblems(join(build, "desktop/app"))).toEqual(["app/App.tsx imports ./card-check, which is not staged"]);
+});
+
+test("the app of this tree misses no file once it is staged", () => {
+  const root = resolve(import.meta.dir, "../..");
+  const files = desktopFiles(root).filter(isStagedFile);
+  expect(files).toContain("desktop/app/App.tsx");
+  expect(missingFiles(files, (file) => readFileSync(join(root, file), "utf8"))).toEqual([]);
 });
