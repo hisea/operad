@@ -610,6 +610,9 @@ async function inProcess(made: MadeStore): Promise<Record<string, unknown>> {
   }
 }
 
+/** Requests of each route: the median of a few is that of a server that has only just woken. */
+const HTTP_ASKS = 31;
+
 /** One made home used for long: its server idle, then asked what a person's app asks. */
 async function longUsed(root: string, size: Size, made: MadeStore, idleMs: number, profile: string | undefined): Promise<Record<string, unknown>> {
   const bunArgs = profile === undefined ? [] : ["--cpu-prof", `--cpu-prof-dir=${profile}/${size.tasks}`];
@@ -628,10 +631,10 @@ async function longUsed(root: string, size: Size, made: MadeStore, idleMs: numbe
     await sleep(idleMs);
     const after = sampleProcess(serve.pid);
     askOpenQuestions(made.home, made.longChat, 2);
-    const get = (asked: string): Promise<number> => timed(3, () => read(port, made.client, asked));
+    const get = (asked: string): Promise<number> => timed(HTTP_ASKS, () => read(port, made.client, asked));
     const opened: string[] = [];
     const http = {
-      openTaskMs: await timed(3, async () => {
+      openTaskMs: await timed(HTTP_ASKS, async () => {
         const task = await send(port, made.client, "/v1/projects/p/tasks", {
           title: "measured",
           text: "measured",
@@ -639,7 +642,7 @@ async function longUsed(root: string, size: Size, made: MadeStore, idleMs: numbe
         });
         opened.push(String(task["id"]));
       }),
-      endTaskMs: await timed(3, async () => await send(port, made.client, `/v1/tasks/${opened.pop() ?? ""}/close`, {})),
+      endTaskMs: await timed(HTTP_ASKS, async () => await send(port, made.client, `/v1/tasks/${opened.pop() ?? ""}/close`, {})),
       inboxMs: await get("/v1/inbox"),
       tasksMs: await get("/v1/tasks"),
       scheduledMs: await get("/v1/scheduled"),
