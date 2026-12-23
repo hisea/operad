@@ -66,12 +66,15 @@ type RawItem =
   | {
       readonly kind: "tool";
       name: string;
+      /** As the agent gave it; absent when it gave none. */
       summary?: string | undefined;
-      /** What the summary was made here from, to make it again with other values; absent when the agent gave the summary. */
+      /** What the summary is made from when the agent gave none. */
       input?: unknown;
       result: ChatMessageToolResult;
       error?: string | undefined;
       reason?: string | undefined;
+      /** The reason is the summary of the moment; `reason` is absent then. */
+      reasonIsSummary?: boolean | undefined;
     };
 
 interface Entry {
@@ -165,12 +168,10 @@ export class MessageItemBuilder {
     readonly summary?: string | undefined;
   }): void {
     if (this.open.has(event.id)) return;
-    const summary = event.summary ?? this.summaryOf(event.name, event.input);
     const item: Extract<RawItem, { kind: "tool" }> = {
       kind: "tool",
       name: event.name,
-      ...(summary === undefined ? {} : { summary }),
-      ...(event.summary === undefined && summary !== undefined ? { input: event.input } : {}),
+      ...(event.summary === undefined ? { input: event.input } : { summary: event.summary }),
       result: "running",
     };
     const entry = this.add(item);
@@ -200,22 +201,23 @@ export class MessageItemBuilder {
       entry = opened.entry;
     }
     const error = event.error;
+    const denied = deniedSummary(this.summaryNow(item));
     const refused =
-      deniedSummary(item.summary) ||
+      denied ||
       error?.toLowerCase() === REFUSED_IN_LOG.toLowerCase() ||
       (error !== undefined && REFUSED_PATTERN.test(error));
+    delete item.error;
+    delete item.reason;
+    delete item.reasonIsSummary;
     if (refused) {
       item.result = "refused";
-      item.reason = deniedSummary(item.summary) ? item.summary : (error ?? REFUSED_IN_LOG);
-      delete item.error;
+      if (denied) item.reasonIsSummary = true;
+      else item.reason = error ?? REFUSED_IN_LOG;
     } else if (error !== undefined) {
       item.result = "failed";
       item.error = error;
-      delete item.reason;
     } else {
       item.result = "ok";
-      delete item.error;
-      delete item.reason;
     }
     this.publish(entry);
   }
@@ -224,10 +226,9 @@ export class MessageItemBuilder {
   build(): BuiltItems {
     // A call with no end yet is stored as before: ok, or refused by its access summary.
     for (const opened of this.open.values()) {
-      opened.item.result = deniedSummary(opened.item.summary) ? "refused" : "ok";
-      if (opened.item.result === "refused") {
-        opened.item.reason = opened.item.summary ?? REFUSED_IN_LOG;
-      }
+      const denied = deniedSummary(this.summaryNow(opened.item));
+      opened.item.result = denied ? "refused" : "ok";
+      if (denied) opened.item.reasonIsSummary = true;
     }
     this.open.clear();
     this.built = true;
@@ -264,16 +265,21 @@ export class MessageItemBuilder {
     if (raw.kind === "thinking") {
       return { kind: "thinking", text: cut(this.mask(raw.text), THINKING_ITEM_CHARS) };
     }
-    // A summary made here is cut after it is masked, so it is made again from the input.
-    const summary = raw.input === undefined ? raw.summary : this.summaryOf(raw.name, raw.input);
+    const summary = this.summaryNow(raw);
+    const reason = raw.reasonIsSummary === true ? summary : raw.reason;
     return {
       kind: "tool",
       name: this.mask(raw.name),
       ...(summary === undefined ? {} : { summary: oneLine(this.mask(summary), TOOL_TEXT_CHARS) }),
       result: raw.result,
       ...(raw.error === undefined ? {} : { error: oneLine(this.mask(raw.error), TOOL_TEXT_CHARS) }),
-      ...(raw.reason === undefined ? {} : { reason: oneLine(this.mask(raw.reason), TOOL_TEXT_CHARS) }),
+      ...(reason === undefined ? {} : { reason: oneLine(this.mask(reason), TOOL_TEXT_CHARS) }),
     };
+  }
+
+  /** The summary with the values of the moment: one made here is cut after it is masked, so it is made again from the input. */
+  private summaryNow(raw: Extract<RawItem, { kind: "tool" }>): string | undefined {
+    return raw.input === undefined ? raw.summary : this.summaryOf(raw.name, raw.input);
   }
 
   private summaryOf(name: string, input: unknown): string | undefined {

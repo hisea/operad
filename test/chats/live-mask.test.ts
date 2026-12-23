@@ -386,6 +386,25 @@ describe("the steps of a running reply", () => {
     expect(reply.rejected.join()).not.toContain("2345678");
   });
 
+  test("a refusal reason that is the summary is made with the values of the moment, for a call that ended or not", async () => {
+    const phrase = "it was denied by the access profile";
+    const refused = (value: string): ChatMessageItem =>
+      ({ kind: "tool", name: "Read", summary: `${phrase} ${value}`, result: "refused", reason: `${phrase} ${value}` }) as ChatMessageItem;
+    const running = { kind: "tool", name: "Read", summary: `${phrase} ***`, result: "running" } as ChatMessageItem;
+    for (const ended of [true, false]) {
+      const reply = await writing();
+      reply.mask.begin("one", ["token-1"]);
+      await reply.emit({ type: "tool-start", id: "t", name: "Read", input: { path: `${phrase} ${SECRET}` } });
+      if (ended) await reply.emit({ type: "tool-end", id: "t" });
+      reply.mask.begin("two", [SECRET]);
+      await reply.say("on");
+      const live = ended ? refused("***") : running;
+      expect(reply.steps()).toEqual([live]);
+      expect(reply.lateSteps()).toEqual([live]);
+      expect((await reply.stored()).items?.[0]).toEqual(refused("***"));
+    }
+  });
+
   test("with 500 steps and 20 secrets all steps are masked again only when the set changes", () => {
     const made = spyOn(MessageItemBuilder.prototype, "stored" as never);
     const secrets = Array.from({ length: 20 }, (_, at) => `secret-value-${at}`);
