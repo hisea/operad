@@ -160,6 +160,7 @@ export async function talk<T>(env: AskEnv, argv: readonly string[], dialogue: Ta
       argv,
       cwd: env.cwd,
       clock: env.clock,
+      signal: env.signal,
       onLine: consume,
       onClose: (close) => {
         const ended =

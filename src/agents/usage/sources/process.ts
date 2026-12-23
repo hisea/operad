@@ -49,6 +49,8 @@ export async function runCommand(
       line: `${words.map(shellWord).join(" ")} 2> ${shellWord(errors)}`,
       cwd,
       signal,
+      // Only a caller with nothing to save passes a signal: no grace for it.
+      killOnAbort: true,
       timeoutMs,
       clock,
       logger,

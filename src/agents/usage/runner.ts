@@ -68,6 +68,11 @@ export const platformCommandRunner: CommandRunner = {
     child.on("error", (error) => close({ code: null, signal: null, error: messageOf(error) }));
     child.on("close", (code, signal) => close({ code, signal }));
 
+    // Settles when the caller wants the program gone at once, also out of a grace.
+    const atOnce = new Promise<void>((resolve) => {
+      options.signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
+    const endNow = (): boolean => options.signal?.aborted === true;
     let stopping: Promise<void> | undefined;
     const stop = (): Promise<void> => {
       if (stopping !== undefined) return stopping;
@@ -82,14 +87,16 @@ export const platformCommandRunner: CommandRunner = {
           if (!killProcessGroup(pid, "SIGKILL")) child.kill("SIGKILL");
           return;
         }
-        if (!killProcessGroup(pid, "SIGTERM")) {
-          // A process that already exited has no group to signal.
-          killProcessGroup(pid, "SIGKILL");
-          return;
-        }
-        const steps = Math.ceil(KILL_GRACE_MS / 10);
-        for (let step = 0; step < steps && killProcessGroup(pid, 0); step += 1) {
-          await options.clock.sleep(10);
+        if (!endNow()) {
+          if (!killProcessGroup(pid, "SIGTERM")) {
+            // A process that already exited has no group to signal.
+            killProcessGroup(pid, "SIGKILL");
+            return;
+          }
+          const steps = Math.ceil(KILL_GRACE_MS / 10);
+          for (let step = 0; step < steps && !endNow() && killProcessGroup(pid, 0); step += 1) {
+            await Promise.race([options.clock.sleep(10), atOnce]);
+          }
         }
         if (killProcessGroup(pid, 0)) {
           if (!killProcessGroup(pid, "SIGKILL")) child.kill("SIGKILL");

@@ -1,13 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { chmod, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseAgyModels } from "../../src/agents/agy/models.ts";
 import { askClaudeModels, parseClaudeModels } from "../../src/agents/claude/models.ts";
 import { askCodexModels, parseCodexModels } from "../../src/agents/codex/models.ts";
 import { parseGrokModels } from "../../src/agents/grok/models.ts";
-import { AskFailed, type AskEnv } from "../../src/agents/model-ask.ts";
+import { AskFailed, printedList, talk, type AskEnv, type AskModels } from "../../src/agents/model-ask.ts";
 import { agentProgramFound, createModelCatalog } from "../../src/agents/models.ts";
 import { askPiModels, parsePiModels, parsePiRpcModels } from "../../src/agents/pi/models.ts";
 import type { CommandResult, CommandRunner, StartCommandOptions, StartedCommand } from "../../src/agents/usage/model.ts";
+import { platformCommandRunner } from "../../src/agents/usage/runner.ts";
+import { holdLine } from "../fixtures/wait-line.ts";
 import { manualClock } from "../manual-clock.ts";
+import { cleanupTempRoots, killGroupsNaming, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 // What each program printed on this computer (claude 2.1.355, codex-cli 0.177.4, pi 1.10.0, agy 1.6.1, grok 2.0.25),
 // cut to a few entries and with the account left out. One model of codex's is marked hidden by hand.
@@ -448,6 +453,13 @@ async function settle(): Promise<void> {
 }
 
 describe("the catalog of the agents' models", () => {
+  // Also after a test that timed out, which never reaches its own end.
+  const folders: string[] = [];
+  afterEach(async () => {
+    for (const folder of folders.splice(0)) await killGroupsNaming(folder);
+  });
+  afterAll(cleanupTempRoots);
+
   test("until the answer is there the agent is waiting, and nothing waits for it; then its list stands", async () => {
     let answer: (message: unknown) => void = () => undefined;
     const f = catalogOf({
@@ -596,6 +608,47 @@ describe("the catalog of the agents' models", () => {
     await settle();
     expect(catalog.read("pi")).toEqual({ kind: "none" });
     expect(fake.started.map((one) => one.argv[0])).toEqual(["/h/bun"]);
+  });
+
+  test.skipIf(process.platform === "win32")("closed, it kills at once programs that stay on TERM and waits out no grace", async () => {
+    const folder = await tempRoot();
+    folders.push(folder);
+    // Each writes its pid and stays; on TERM it only notes that it was asked.
+    const program = async (name: string, says: string): Promise<string> => {
+      const path = join(folder, name);
+      await writeFile(path, `#!/bin/sh\ntrap ': > "${path}.termed"' TERM\necho $$ > '${path}.pid'\n${says}\n${holdLine(folder)}\n`);
+      await chmod(path, 0o755);
+      return path;
+    };
+    const silent = await program("silent", "");
+    const printing = await program("printing", "");
+    const answered = await program("answered", "echo '{}'");
+    const talked = (path: string, answers: boolean): AskModels => (env) =>
+      talk(env, [path], { opening: [], on: () => (answers ? { done: [{ value: "m", displayName: "M" }] } : undefined) });
+    const logged: string[] = [];
+    // No grace of this clock ever ends: a close that waited one out would never settle.
+    const catalog = createModelCatalog({
+      log: (line) => void logged.push(line),
+      clock: { ...manualClock(), sleep: () => new Promise<void>(() => {}) },
+      runner: platformCommandRunner,
+      cwd: folder,
+      program: () => "1",
+      asks: {
+        silent: talked(silent, false),
+        answered: talked(answered, true),
+        printing: async (env) => {
+          await printedList(env, [printing]);
+          return [];
+        },
+      },
+    });
+    for (const agent of ["silent", "answered", "printing"]) catalog.read(agent);
+    const pids = await Promise.all([silent, printing, answered].map((path) => waitForPid(`${path}.pid`)));
+    // The answered talk is now in its stop: asked to end, and waiting.
+    await waitForFile(`${answered}.termed`);
+    await catalog.close?.();
+    for (const pid of pids) await waitForGone(pid);
+    expect(logged).toEqual([]);
   });
 
   test("closed, it stops the program of a question that runs, logs nothing and asks nothing after", async () => {
