@@ -3,7 +3,8 @@
 // no Create: a choice takes effect at once, and Remove is the last row. What the form holds and sends is
 // ../src/logic/botform.ts; this draws it. Each row reads its own part of the form, so typing in a field or ticking a
 // skill makes no other row again, and the keyboard focus stays where it is.
-import { cleanup, computed, Image, Scroll, signal, Text, token, View } from "nsh";
+import { holdAsking } from "./asking";
+import { cleanup, computed, effect, Image, Scroll, signal, Text, token, View } from "nsh";
 import { popupMotion } from "./motion";
 import { Button as BaseButton, Checkbox, Input, Radio, RadioGroup, Select, Switch } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
@@ -968,6 +969,8 @@ function SwitchLine(props: {
 function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: () => boolean; readonly problem: () => string | undefined }) {
   let remove: ViewRef | undefined;
   const alert = signal<ViewRef | undefined>(undefined);
+  // The question "Remove this bot?" waits for an answer.
+  effect(() => (props.removing() ? holdAsking() : undefined));
   return (
     <Card testID="section:remove" class="mt-[calc(var(--u)*30)]">
       {() =>
