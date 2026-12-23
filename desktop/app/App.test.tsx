@@ -9728,6 +9728,44 @@ test("the menu of the bot's chat holds Tasks; New topic is not in it, and Start 
   expect(app.texts()).not.toContain("Start a new chat");
 });
 
+test("a server that does not know a bot's page gives the chat alone with New topic, a missing bot keeps its error, and the page comes back after a reconnect", async () => {
+  const w = topicWorld();
+  w.chats.set("chat-b1", chat({ id: "chat-b1", messages: [message("m1", "Hello", { from: "agent", time: 1 })] }));
+  w.botPage = () => ({ status: 404, body: { message: "there is nothing at this address" } });
+  w.changeStreams = [
+    { body: "", parts: [{ delay: 10_000, body: changeFrame(1, taskChange("t9", { type: "project", id: "p2" })) }] },
+    { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
+  ];
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:bot-chat:b1 >> id:message:m1");
+  expect(app.shows("id:bot-column")).toBe(false);
+  expect(app.shows("id:load-error")).toBe(false);
+  expect(app.shows("id:retry-load")).toBe(false);
+  const sheet = box(app, "id:sheet");
+  const detail = box(app, "id:detail");
+  expect(detail.x - sheet.x).toBe(1);
+  expect(sheet.x + sheet.width - (detail.x + detail.width)).toBe(1);
+  await app.press("id:bot-menu:b1");
+  await app.waitFor("id:bot-menu:b1:new");
+  expect(app.texts()).toContain("New topic");
+  expect(app.shows("id:bot-menu:b1:tasks")).toBe(true);
+  await app.keyboard.press("escape");
+  // The server is updated and has the read: a reconnect brings the column without a press.
+  w.botPage = undefined;
+  await app.clock?.runFor(10_000);
+  await app.clock?.runFor(1_000);
+  await app.waitFor("id:bot-column >> id:bot-row:main");
+
+  // A bot that is gone keeps its error and Retry.
+  const gone = topicWorld();
+  gone.botPage = () => ({ status: 404, body: { message: 'there is no bot "b1"' } });
+  const missing = await openOn("bot:b1", gone);
+  await missing.waitFor("id:load-error");
+  expect(missing.texts()).toContain('there is no bot "b1"');
+  expect(missing.shows("id:retry-load >> text:Try again")).toBe(true);
+  expect(missing.shows("id:bot-column")).toBe(true);
+});
+
 test("a change of the open bot's topics is read again at once", async () => {
   const w = topicWorld();
   w.changeStreams = [changesAt({ after: 5_000, event: { type: "topics", bot: "b1" } })];
