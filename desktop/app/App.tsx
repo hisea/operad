@@ -468,6 +468,7 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
     loginTerminal.set(undefined);
     forgetTasks();
   }
+  untracked(agentList)?.drop();
   agentList.set(now === undefined ? undefined : new AgentList(now, (list) => agents.set(list)));
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);

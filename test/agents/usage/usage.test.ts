@@ -102,6 +102,8 @@ describe("the providers the home's agents use have sources", () => {
       "claude",
       "opencode-go",
       "codex",
+      "grok",
+      "agy",
       "claude",
       "codex",
       "opencode-go",

@@ -25,7 +25,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isRecord, messageOf, canonicalPath, readTextIfThere } from "../platform/support.ts";
-import { catalogModelName, type ModelCatalog } from "../agents/index.ts";
+import { catalogModelName, DEFAULT_AGENT_NAMES, type ModelCatalog } from "../agents/index.ts";
 import type { JsonObject, NewFact, Store } from "../store/index.ts";
 import {
   PROJECT_SETTINGS_FILE,
@@ -189,6 +189,8 @@ export interface ProjectRequestWorld {
   readonly agentNames: readonly string[];
   /** What the agents say of their models, for the names the questions show. */
   readonly models?: ModelCatalog | undefined;
+  /** The agent the home's default agents would take a queue with first, for the question to name. */
+  readonly defaultAgent?: (() => string | undefined) | undefined;
 }
 
 function isInside(folder: string, parent: string): boolean {
@@ -303,8 +305,10 @@ export interface ProposedSettings {
   readonly model?: string | undefined;
 }
 
-function agentOf(settings: ResolvedProjectSettings, models?: ModelCatalog): string | undefined {
-  const entry = settings.queues[settings.defaultQueue]?.agents[0];
+function agentOf(settings: ResolvedProjectSettings, world: ProjectRequestWorld): string | undefined {
+  const { models } = world;
+  const named = settings.queues[settings.defaultQueue]?.agents;
+  const entry = (named === DEFAULT_AGENT_NAMES ? world.defaultAgent?.() : undefined) ?? named?.[0];
   if (entry === undefined) return undefined;
   if (typeof entry === "string") return entry;
   const model = entry.models?.[0];
@@ -389,7 +393,7 @@ export function planAdd(
     settingsHash: kept ? textHash(own) : "",
     identity: folderIdentity(path),
     testCommands: settings.checks.map(commandText),
-    agent: agentOf(settings, world.models),
+    agent: agentOf(settings, world),
   };
 }
 
@@ -422,7 +426,7 @@ export function planRemove(id: string, world: ProjectRequestWorld): RemovePlan {
     path,
     hasSettings: existsSync(file),
     testCommands: read.settings.checks.map(commandText),
-    agent: agentOf(read.settings, world.models),
+    agent: agentOf(read.settings, world),
     shown: readTextIfThere(file).trimEnd(),
   };
 }

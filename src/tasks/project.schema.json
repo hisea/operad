@@ -268,7 +268,7 @@
     },
     "queues": {
       "type": "object",
-      "description": "The project's queues by name. A task waits in one queue until a place in it is free. A project with no settings file has one, named default; the agents that agents.json names work on it, or claude, pi and codex when it names none.",
+      "description": "The project's queues by name. A task waits in one queue until a place in it is free. A project with no settings file has one, named default; the agents that agents.json names work on it. With no agents.json, those of claude, pi, codex, grok and agy that are installed and logged in do; with a file that names none, claude, pi and codex.",
       "minProperties": 1,
       "propertyNames": {
         "type": "string",
@@ -332,7 +332,7 @@
       },
       "default": {
         "default": {
-          "agents": ["claude", "pi", "codex"],
+          "agents": ["claude", "pi", "codex", "grok", "agy"],
           "places": 1
         }
       }

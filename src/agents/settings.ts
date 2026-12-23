@@ -36,6 +36,8 @@ export interface AgentSettings {
 /** The validated home settings: the agents named in the file, each with its limits. */
 export interface AgentsSettings {
   readonly agents: Readonly<Record<string, AgentSettings>>;
+  /** Set when the home has no `agents.json`: its agents are there only by default. */
+  readonly noFile?: true | undefined;
 }
 
 /** What reading the home settings returned. */
@@ -52,14 +54,18 @@ export function agentsSettingsPath(home: string): string {
   return join(home, AGENTS_SETTINGS_FILE);
 }
 
-/** The agents a home tries when its settings name none. */
-export const DEFAULT_AGENT_NAMES: readonly string[] = ["claude", "pi", "codex"];
+/** The agents a home without `agents.json` tries, in the order the default queue takes them. */
+export const DEFAULT_AGENT_NAMES: readonly string[] = ["claude", "pi", "codex", "grok", "agy"];
 
-/** The agents a home uses by default: the ones its settings name, or the fixed default order. */
+/** The agents of a home whose `agents.json` names none. */
+const FILE_DEFAULT_AGENT_NAMES: readonly string[] = ["claude", "pi", "codex"];
+
+/** The agents a home uses: the ones its settings name, or the fixed default order. */
 export function defaultAgentNames(settings?: AgentsSettings): readonly string[] {
   if (settings !== undefined) {
     const named = Object.keys(settings.agents);
     if (named.length > 0) return named;
+    if (settings.noFile !== true) return FILE_DEFAULT_AGENT_NAMES;
   }
   return DEFAULT_AGENT_NAMES;
 }
@@ -168,7 +174,7 @@ export async function readAgentsSettings(home: string): Promise<AgentsSettingsRe
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
-    if (isMissingFile(error)) return { ok: true, settings: emptyAgentsSettings() };
+    if (isMissingFile(error)) return { ok: true, settings: { ...emptyAgentsSettings(), noFile: true } };
     return invalid(path, `cannot be read: ${messageOf(error)}`);
   }
   let raw: unknown;
