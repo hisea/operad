@@ -124,7 +124,13 @@ export type Interfaces = Readonly<Record<string, readonly { readonly address: st
 
 export type ListenCheck =
   | { readonly ok: true; readonly addresses: readonly string[] }
-  | { readonly ok: false; readonly message: string };
+  | {
+      readonly ok: false;
+      readonly message: string;
+      /** Which configured address is refused and why, for an answer that must not repeat the address. */
+      readonly index: number;
+      readonly reason: string;
+    };
 
 /**
  * The addresses to listen on: 127.0.0.1 first, then each configured address
@@ -144,8 +150,8 @@ export function checkListenAddresses(
   }
   const seen = new Set<string>([parseAddress(LOOPBACK_ADDRESS)?.key ?? ""]);
   const addresses = [LOOPBACK_ADDRESS];
-  for (const address of configured) {
-    const refuse = (why: string): ListenCheck => ({ ok: false, message: `cannot listen on ${address}: ${why}` });
+  for (const [index, address] of configured.entries()) {
+    const refuse = (reason: string): ListenCheck => ({ ok: false, message: `cannot listen on ${address}: ${reason}`, index, reason });
     const parsed = parseAddress(address);
     if (parsed === undefined) return refuse("it is not an IP address");
     if (parsed.kind === "unspecified") return refuse("it stands for every address of this machine");

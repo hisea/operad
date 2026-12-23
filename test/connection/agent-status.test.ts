@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { AGENT_STATUS_REFRESH_MS } from "../../src/agents/index.ts";
 import { API, schemaProblem } from "../../src/connection/api.ts";
 import { readEvents, type ChangeEvent, type StreamEvent } from "../../desktop/src/api/operad-api.ts";
+import { agentWatchStream } from "../../src/connection/stream.ts";
+import { createClientToken, markClientTokenUsed, revokeClientToken, verifyClientToken } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { httpFixture } from "./http-support.ts";
 
@@ -60,6 +62,38 @@ describe("the agents' status over HTTP", () => {
     expect(after.agents[0]).toMatchObject({ name: "claude", state: "logged-in", installed: true });
     watchAbort.abort();
     stream.close();
+    await f.stop();
+  });
+
+  test("the agents page's stream says agents once when it opens, for a check that ended before it", async () => {
+    const f = await httpFixture({ agentNames: ["claude"] });
+    const abort = new AbortController();
+    const events = readEvents<ChangeEvent>(await f.api.watchAgentStatus(abort.signal));
+    const first = await events.next();
+    expect(first.value?.data).toEqual({ type: "agents" });
+    expect(first.value?.id).toBe(String(f.store.lastSeq()));
+    abort.abort();
+    await f.stop();
+  });
+
+  test("the agents page's stream ends when its token is revoked, and the checks stop", async () => {
+    const f = await httpFixture({ agentNames: ["claude"] });
+    await f.api.readAgentSettings();
+    const mac = createClientToken(f.store, { client: "mac" }).token;
+    const ended = Promise.withResolvers<void>();
+    const response = agentWatchStream(f.resources, {
+      lastEventId: null,
+      authorised: () => verifyClientToken(f.store, mac) !== undefined,
+      track: () => () => ended.resolve(),
+    });
+    const refreshes = (): number => f.beats.timers.filter((timer) => timer.live && timer.ms === AGENT_STATUS_REFRESH_MS).length;
+    expect(refreshes()).toBe(1);
+    markClientTokenUsed(f.store, "mac", f.now);
+    expect(refreshes()).toBe(1);
+    revokeClientToken(f.store, "mac");
+    await ended.promise;
+    expect(refreshes()).toBe(0);
+    expect(await response.text()).toStartWith(": open");
     await f.stop();
   });
 

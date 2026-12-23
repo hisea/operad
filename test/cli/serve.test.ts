@@ -11,6 +11,8 @@ import {
 } from "../../src/cli/serve.ts";
 import { defaultBrief } from "../../src/index.ts";
 import { loadServerKey } from "../../src/connection/node-keys.ts";
+import { sourceCommit } from "../../src/connection/node-version.ts";
+import { readRunFile } from "../../src/platform/home.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 const running: RunningServe[] = [];
@@ -54,6 +56,16 @@ describe("startServe", () => {
     const again = await startServe({ home: root, port: 0, ...quiet });
     await again.stop();
     await again.stop();
+  });
+
+  test("writes when it started and which version it runs into serve.json", async () => {
+    const root = await tempRoot();
+    const serve = await startServe({ home: root, port: 0, ...quiet, clock: () => 1_234_567 });
+    const run = readRunFile(readFileSync(join(root, "serve.json"), "utf8"));
+    const commit = sourceCommit();
+    expect(commit).toBeDefined();
+    expect(run).toMatchObject({ pid: process.pid, port: serve.port, startedAt: 1_234_567, version: commit });
+    await serve.stop();
   });
 
   test("serves the worker node endpoint with the home's own server key, and gives the given version", async () => {

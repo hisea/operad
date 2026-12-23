@@ -265,7 +265,7 @@ describe("doctor", () => {
     writeFileSync(join(root, "listen.json"), JSON.stringify({ addresses: ["8.8.8.8"] }));
     expect((await lines(root, { interfaces })).get("listen settings")).toMatchObject({
       ok: false,
-      detail: expect.stringContaining("cannot listen on 8.8.8.8"),
+      detail: "cannot listen on addresses[0]: it is not a private address",
     });
     writeFileSync(join(root, "listen.json"), "{");
     expect((await lines(root)).get("listen settings")).toMatchObject({
