@@ -384,7 +384,7 @@ export function releaseProblems(app: string, identity: string, local: readonly s
   const problems: string[] = [];
   const resources = join(app, "Contents", "Resources");
   const server = join(resources, "server");
-  for (const needed of ["bun", "bin/operad.ts", PACKAGED_SERVER_FILE, "THIRD-PARTY-NOTICES", "docs/user/index.md", "skills/lead/SKILL.md", `${LIBRARY_FOLDER}/libtailscale.dylib`]) {
+  for (const needed of ["bun", "bin/operad.ts", PACKAGED_SERVER_FILE, "THIRD-PARTY-NOTICES", "docs/user/index.md", "skills/lead/SKILL.md", "skills/start-project/SKILL.md",`${LIBRARY_FOLDER}/libtailscale.dylib`]) {
     if (!existsSync(join(server, needed))) problems.push(`the server has no ${needed}`);
   }
   // Bun fetches the newest version of a missing package by itself where no

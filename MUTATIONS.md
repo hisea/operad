@@ -6334,3 +6334,9 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-zyde-M10 | ios/app/transcript.tsx | did nothing on a press of a link | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |
 | 261223-zyde-M11 | src/connection/telegram/format.ts | showed the address of a link with no words | test/connection/telegram/format.test.ts: a link to a page of the apps is its words alone |
 | 261223-zyde-M12 | src/connection/telegram/format.ts | kept the address in the plain send | test/connection/telegram/format.test.ts: a link to a page of the apps is its words alone |
+| 261223-nuqs-M1 | src/bots/manage.ts | gave a new bot no skill when the request names none | test/bots/manage.test.ts: a new bot that names no skills has it |
+| 261223-nuqs-M2 | src/bots/manage.ts | gave the shipped skill also when the request names an empty list | test/bots/manage.test.ts: a new bot that names no skills has it, one that names none of them has none |
+| 261223-nuqs-M3 | src/platform/home-paths.ts | stored the shipped skill by the folder of the running version | test/bots/manage.test.ts: what one version stored is found in the folder of another |
+| 261223-nuqs-M4 | src/bots/manage.ts | listed the shipped skill without the mark for new bots | test/connection/bot-admin.test.ts: GET /v1/bots/options answers the agents, the default folder and the skills |
+| 261223-nuqs-M5 | desktop/src/logic/botform.ts | started the New bot form with no skill ticked | desktop/test/logic/botform.test.ts: the skills the server marks for a new bot are ticked, go with Create |
+| 261223-nuqs-M6 | skills/start-project/SKILL.md | gave the skill a name that is not a skill name | test/bots/manage.test.ts: it reads as a skill whose description a list shows whole |
