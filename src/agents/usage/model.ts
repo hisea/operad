@@ -67,8 +67,8 @@ export interface StartCommandOptions {
 export interface CommandRunner {
   /** Whether a program name is on PATH, or a path names a program that can run. */
   exists(command: string): boolean;
-  /** Runs `argv` to its end and gives its output; a slow one is stopped. */
-  run(argv: readonly string[], timeoutMs: number, clock: Clock, cwd?: string): Promise<CommandResult>;
+  /** Runs `argv` to its end and gives its output; a slow one is stopped, and so is one whose `signal` ends. */
+  run(argv: readonly string[], timeoutMs: number, clock: Clock, cwd?: string, signal?: AbortSignal): Promise<CommandResult>;
   /** Starts a command that speaks lines on stdin and stdout, such as `codex app-server`. */
   start(options: StartCommandOptions): StartedCommand;
 }

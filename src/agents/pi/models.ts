@@ -17,12 +17,15 @@
  * together to twice it (60 seconds with the default 30).
  *
  * pi is found as its adapter finds it: the command on PATH, else the copy in
- * operad's own home.
+ * operad's own home. A `pi` on PATH that does not run (it ends with 126 or 127,
+ * or cannot be started) is passed over for operad's own, as the login check does
+ * (ADR 0002 D10).
  */
 
 import { isRecord } from "../../platform/support.ts";
 import { AskFailed, modelOption, printedList, talk, unique, uniqueModels, type AskEnv, type ModelOption } from "../model-ask.ts";
-import { DEFAULT_PI_COMMAND, findPi, type PiInstall } from "./pi-install.ts";
+import { findOnPath } from "../../platform/index.ts";
+import { DEFAULT_PI_COMMAND, findPi, unfoundCommand, type PiInstall } from "./pi-install.ts";
 
 /** A row of the table: provider, model, context, max-out, then thinking and images as yes or no. */
 const ROW = /^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(?:yes|no)\s+(?:yes|no)$/;
@@ -70,11 +73,47 @@ export function piInstallOf(home: string | undefined): PiInstall | undefined {
   }
 }
 
-/** Asks a fresh RPC pi, which runs no turn, then the table for any model the RPC answer did not name. */
-export async function askPiModels(env: AskEnv, install: Pick<PiInstall, "command" | "args"> | undefined): Promise<readonly ModelOption[]> {
+/** The words that start a pi to ask, and the file that says which one it is. */
+export type AskedPi = Pick<PiInstall, "command" | "args" | "entry">;
+
+/** The pi whose models are asked: the one the adapter would start, else a `pi` on PATH that is no pi operad can describe. */
+export function askedPiOf(home: string | undefined, path: string = process.env.PATH ?? ""): AskedPi | undefined {
+  const install = piInstallOf(home);
+  if (install !== undefined) return install;
+  const located = findOnPath(DEFAULT_PI_COMMAND, path);
+  return located === undefined ? undefined : { ...unfoundCommand(DEFAULT_PI_COMMAND, { path }), entry: located.path };
+}
+
+/** The pi that comes with operad, with nothing on PATH looked at. */
+export function ownPiOf(home: string | undefined): AskedPi | undefined {
+  try {
+    return findPi(DEFAULT_PI_COMMAND, { path: "", ...(home === undefined ? {} : { home }) });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Asks pi for its models; a pi that does not run is passed over for operad's own. */
+export async function askPiModels(
+  env: AskEnv,
+  install: Pick<PiInstall, "command" | "args"> | undefined,
+  own?: () => Pick<PiInstall, "command" | "args"> | undefined,
+): Promise<readonly ModelOption[]> {
   if (install === undefined) throw new AskFailed("pi was not found");
+  try {
+    return await askOnePi(env, install);
+  } catch (error) {
+    const other = error instanceof AskFailed && error.didNotRun ? own?.() : undefined;
+    if (other === undefined) throw error;
+    return await askOnePi(env, other);
+  }
+}
+
+/** Asks a fresh RPC pi, which runs no turn, then the table for any model the RPC answer did not name. */
+async function askOnePi(env: AskEnv, install: Pick<PiInstall, "command" | "args">): Promise<readonly ModelOption[]> {
   const base = [install.command, ...install.args];
   let asked: readonly ModelOption[] | undefined;
+  let didNotRun = false;
   try {
     asked = await talk(env, [...base, "--mode", "rpc", "--no-session", "--no-extensions"], {
       opening: [{ id: REQUEST_ID, type: "get_available_models" }],
@@ -86,7 +125,8 @@ export async function askPiModels(env: AskEnv, install: Pick<PiInstall, "command
         return models.length === 0 ? { fail: "it named no model" } : { done: models };
       },
     });
-  } catch {
+  } catch (error) {
+    didNotRun = error instanceof AskFailed && error.didNotRun;
     // The table below is the fallback when RPC did not name its models.
   }
   try {
@@ -99,6 +139,6 @@ export async function askPiModels(env: AskEnv, install: Pick<PiInstall, "command
     return table;
   } catch (error) {
     if (asked !== undefined) return asked;
-    throw error instanceof AskFailed ? error : new AskFailed("its list could not be read");
+    throw new AskFailed(error instanceof AskFailed ? error.message : "its list could not be read", didNotRun);
   }
 }

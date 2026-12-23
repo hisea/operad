@@ -14,7 +14,7 @@ import { runCommand } from "./sources/process.ts";
 /** The runner used outside tests. */
 export const platformCommandRunner: CommandRunner = {
   exists: (command) => findProgram(command) !== undefined,
-  run: (argv, timeoutMs, clock, cwd) => runCommand(argv, timeoutMs, clock, cwd),
+  run: (argv, timeoutMs, clock, cwd, signal) => runCommand(argv, timeoutMs, clock, cwd, signal),
   start: (options): StartedCommand => {
     const [programName, ...args] = options.argv;
     const found = programName === undefined ? undefined : findProgram(programName);

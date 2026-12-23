@@ -101,6 +101,8 @@ export interface MainOptions {
   readonly listen?: McpListenerStarter | undefined;
   /** The time a join code is made at; tests give their own. */
   readonly now?: (() => number) | undefined;
+  /** `serve` asks the installed agents for their models once it has started; the program sets it, so a test starts no real agent. */
+  readonly askModels?: boolean | undefined;
   /** Replaces the usual folders added to the PATH of `serve`; a test keeps clear of the machine's. */
   readonly folders?: readonly string[] | undefined;
 }
@@ -153,12 +155,13 @@ function note(line: string): void {
 
 async function serveForeground(
   settings: Settings,
-  options: Pick<MainOptions, "io" | "interfaces" | "listen"> = {},
+  options: Pick<MainOptions, "io" | "interfaces" | "listen" | "askModels"> = {},
 ): Promise<void> {
   const running = await startServe({
     ...settings,
     ...(options.interfaces === undefined ? {} : { interfaces: options.interfaces }),
     ...(options.listen === undefined ? {} : { listen: options.listen }),
+    ...(options.askModels === undefined ? {} : { askModels: options.askModels }),
   });
   const writeNote = (line: string): void => {
     if (options.io === undefined) note(line);

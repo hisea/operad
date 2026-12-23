@@ -18,6 +18,8 @@ export interface AskEnv {
   readonly timeoutMs: number;
   /** A folder that holds nothing of a person's: the program is started in it. */
   readonly cwd: string;
+  /** Ends a question that is running, and stops its program. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** One model an agent lists: the value operad stores and passes to the agent, and the name it gives to show instead. */
@@ -69,7 +71,11 @@ export function modelValues(models: readonly ModelOption[]): readonly string[] {
 
 /** Why a question got no list, in one short line for the log. It never holds what the program printed. */
 export class AskFailed extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The program itself did not run: it could not be started, or ended with 126 or 127 (its interpreter is not there). */
+    readonly didNotRun: boolean = false,
+  ) {
     super(message);
     this.name = "AskFailed";
   }
@@ -90,7 +96,8 @@ export function fixedReason(reason: string): string {
 
 /** Runs a command that prints its list and ends; a failure or a slow command throws. */
 export async function printedList(env: AskEnv, argv: readonly string[]): Promise<string> {
-  const run = await env.runner.run(argv, env.timeoutMs, env.clock, env.cwd);
+  if (env.signal?.aborted === true) throw new AskFailed("it was stopped");
+  const run = await env.runner.run(argv, env.timeoutMs, env.clock, env.cwd, env.signal);
   if (!run.ok) throw new AskFailed(fixedReason(run.reason));
   return run.stdout;
 }
@@ -116,9 +123,15 @@ export async function talk<T>(env: AskEnv, argv: readonly string[], dialogue: Ta
     let finished = false;
     let timer: unknown;
     let started: StartedCommand | undefined;
+    if (env.signal?.aborted === true) {
+      reject(new AskFailed("it was stopped"));
+      return;
+    }
+    const stop = (): void => finish(() => reject(new AskFailed("it was stopped")));
     const finish = (settle: () => void): void => {
       if (finished) return;
       finished = true;
+      env.signal?.removeEventListener("abort", stop);
       if (timer !== undefined) env.clock.clearTimeout(timer);
       const stopped = started === undefined ? Promise.resolve() : started.stop();
       void stopped.then(settle, settle);
@@ -151,10 +164,11 @@ export async function talk<T>(env: AskEnv, argv: readonly string[], dialogue: Ta
       onClose: (close) => {
         const ended =
           close.error !== undefined ? "it could not be started" : close.code === null ? "it ended without an answer" : `it ended with status ${close.code}`;
-        finish(() => reject(new AskFailed(ended)));
+        finish(() => reject(new AskFailed(ended, close.error !== undefined || close.code === 126 || close.code === 127)));
       },
     });
     timer = env.clock.setTimeout(() => finish(() => reject(new AskFailed("it took too long"))), env.timeoutMs);
+    env.signal?.addEventListener("abort", stop, { once: true });
     send(dialogue.opening);
   });
 }

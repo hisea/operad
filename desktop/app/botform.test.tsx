@@ -515,6 +515,21 @@ test("Cancel goes back to where the person was: the inbox, a page of Tasks, a bo
   expect(app.accessibility("id:nav:bot:research")?.selected).toBe(true);
 });
 
+test("an agent's list that arrives while the page is open is offered in the Model row, and what was typed stays", async () => {
+  const w = world();
+  const claude = (models: readonly string[]) => ({ ...OPTIONS, agents: [{ name: "claude", access: ["plan", "edits", "full"], efforts: [], skills: true, models, typed: models.length === 0 }] });
+  w.options = claude([]);
+  w.changeStreams = [{ body: "", open: true, parts: [{ delay: 5_000, body: `id: 1\ndata: ${JSON.stringify({ type: "agents" })}\n\n` }] }];
+  const app = await newBotPage(w);
+  await app.type("id:name", "Draft name");
+  w.options = claude(["opus", "sonnet"]);
+  await app.clock?.runFor(30_000);
+  await app.waitUntil(() => w.optionsReads === 2);
+  await app.press("id:model");
+  expect(app.texts().slice(-3)).toEqual(["Default", "opus", "sonnet"]);
+  expect(app.value("id:name")).toBe("Draft name");
+});
+
 test("what was typed stays while the page is open, also when the lists change under it", async () => {
   const w = world();
   w.changeStreams = [{ body: `id: 1\ndata: ${JSON.stringify({ type: "bot", bot: "scout" })}\n\n`, open: true }];

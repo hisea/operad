@@ -772,6 +772,7 @@ export function TaskPage(props: {
             onQuestionEnd: (question) => props.connection.drafts.drop(props.opened.chat, question),
           });
           cleanup(() => session.dispose());
+          cleanup(props.connection.changes.subscribe((change) => session.changed(change)));
           return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} newTopic={props.newTopic} />;
         });
       }}

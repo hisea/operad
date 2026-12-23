@@ -26,7 +26,6 @@ import {
   shownPath,
   skillGroups,
   type SkillGroup,
-  takesTypedModel,
   toggledSkill,
   type FormField,
 } from "../src/logic/botform";
@@ -36,6 +35,7 @@ import { svgColor } from "../src/logic/icons";
 import { modelEntriesOf, modelLabel } from "../src/logic/modelnames";
 import { WORDS } from "../src/logic/words";
 import { AgentIcon } from "./agentmark";
+import { changes } from "./changes";
 import { BackButton } from "./pages";
 import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { shadow } from "./raised";
@@ -53,6 +53,8 @@ interface Ops {
   readonly modelName?: (() => string | undefined) | undefined;
   /** The text of the name or of a typed model, as it is typed. */
   readonly type: (key: "name" | "model", text: string) => void;
+  /** The Model row is a field to type in. */
+  readonly typesModel: () => boolean;
   /** The field was left, or Return was pressed in it. */
   readonly leave: (key: "name" | "model") => void;
   readonly choose: (change: Partial<BotDraft>) => void;
@@ -568,7 +570,7 @@ function IdentitySection(props: { readonly ops: Ops }) {
   const { ops } = props;
   const problems = (field: FormField) => (): string | undefined => ops.problems().fields[field];
   const agentName = computed(() => ops.draft()?.agent ?? "");
-  const typed = computed(() => takesTypedModel(ops.agent()));
+  const typed = computed(() => ops.typesModel());
   const efforts = computed(() => hasEffort(ops.agent()));
   const leave = (key: "name" | "model") => () => ops.leave(key);
   return (
@@ -708,6 +710,7 @@ export function NewBotPage(props: { readonly client: NewBotClient; readonly back
   const tick = signal(0);
   const form = new NewBotForm(props.client, () => tick.update((count) => count + 1), props.created);
   cleanup(() => form.dispose());
+  cleanup(changes.subscribe((change) => form.changed(change)));
   void form.load();
   const read = reader(tick);
   const draft = read(() => form.draft);
@@ -720,7 +723,8 @@ export function NewBotPage(props: { readonly client: NewBotClient; readonly back
     options: read(() => form.options),
     problems: read(() => form.problems),
     agent: read(() => form.agent()),
-    type: (key, text) => form.choose(key === "name" ? { name: text } : { model: text }),
+    type: (key, text) => form.type(key, text),
+    typesModel: read(() => form.typesModel()),
     leave: () => undefined,
     choose: (change) => form.choose(change),
     chooseAgent: (name) => form.chooseAgent(name),
@@ -1036,6 +1040,7 @@ export function BotSettingsPage(props: {
   const tick = signal(0);
   const form = new BotSettingsForm(props.client, props.bot.id, () => tick.update((count) => count + 1), props.removed);
   cleanup(() => form.dispose());
+  cleanup(changes.subscribe((change) => form.changed(change)));
   void form.load();
   const read = reader(tick);
   const draft = read(() => form.draft);
@@ -1053,6 +1058,7 @@ export function BotSettingsPage(props: {
     agent: read(() => form.agent()),
     modelName: read(() => (form.bot?.model === form.draft?.model ? form.bot?.modelDisplayName : undefined)),
     type: (key, text) => form.type(key, text),
+    typesModel: read(() => form.typesModel()),
     leave: (key) => form.leave(key),
     choose: (change) => form.choose(change),
     chooseAgent: (agent) => form.chooseAgent(agent),
