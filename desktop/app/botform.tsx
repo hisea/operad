@@ -160,10 +160,10 @@ function Pill(props: { readonly testID: string; readonly value: string; readonly
       testID={props.testID}
       {...(props.tooltip === undefined || props.tooltip === "" ? {} : { tooltip: <Text class="text-xs text-ink">{props.tooltip}</Text> })}
       {...(props.boxed === true ? {} : { style: { boxShadow: shadow("lift") } })}
-      class={`${props.boxed === true ? `h-[calc(var(--u)*32)] w-[calc(var(--u)*180)] rounded-(--radius-8) ${BOXED}` : "h-(--size-control) w-[calc(var(--u)*190)] rounded-full bg-lift"} shrink-0 flex-row items-center gap-[calc(var(--u)*8)] pr-[calc(var(--u)*10)] pl-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now`}
+      class={`${props.boxed === true ? `h-[calc(var(--u)*32)] w-[calc(var(--u)*180)] rounded-(--radius-8) pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] ${BOXED}` : "h-(--size-control) w-[calc(var(--u)*190)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*12)]"} shrink-0 flex-row items-center gap-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now`}
     >
       {props.agent === undefined ? null : <AgentIcon agent={props.agent} color={token("ink")} />}
-      <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{props.value}</Text>
+      <Text class={`min-w-0 flex-1 ${props.boxed === true ? "text-(length:--fs-ui-14)" : "text-(length:--fs-ui-13) font-medium"} text-ink line-clamp-1`}>{props.value}</Text>
       {props.detail === undefined ? null : <Text class="max-w-[calc(var(--u)*84)] shrink-0 text-xs text-weak line-clamp-1">{props.detail}</Text>}
       <Icon name="down" color={token("weak")} size={14} />
     </BaseButton>

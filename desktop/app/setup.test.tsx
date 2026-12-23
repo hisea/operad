@@ -322,7 +322,9 @@ test("one press of Create makes the first bot on the agent that is logged in and
     network: {
       // The server tells of the new bot before it answers Create: the page with the card is gone by then.
       [`GET ${LOCAL}/v1/events`]: () => ({ body: "", open: true, parts: [{ delay: 30_000, body: `id: 1\ndata: ${JSON.stringify({ type: "bot", bot: made.id })}\n\n` }] }),
-      [`GET ${LOCAL}/v1/bots/options`]: () => ({ body: { agents: [option("claude"), option("codex")], folder: `${HOME}/.operad/bots`, skills: [] } }),
+      [`GET ${LOCAL}/v1/bots/options`]: () => ({
+        body: { agents: [option("claude"), option("codex")], folder: `${HOME}/.operad/bots`, skills: [{ name: "start-project", description: "Start", path: "/srv/skills/start-project", newBots: true }] },
+      }),
       [`POST ${LOCAL}/v1/bots`]: (request) => {
         sent.push(request.body ?? "");
         if (sent.length === 1) return { status: 409, body: { message: "there is already a bot named Assistant", field: "name" } };
@@ -336,13 +338,14 @@ test("one press of Create makes the first bot on the agent that is logged in and
   expect(app.shows("id:setup-agent >> text:codex")).toBe(true);
   await app.press("id:setup-create");
   await app.waitFor("id:setup-bot >> text:A bot with this name exists.");
+  expect(app.accessibility("id:setup-name")?.description).toBe("A bot with this name exists.");
   await app.press("id:setup-create");
   await app.clock?.runFor(30_000);
   await app.waitFor("id:setup", { state: "gone" });
   expect(app.shows("id:bot-chat:bot-1a2b3c")).toBe(false);
   await app.clock?.runFor(60_000);
   await app.waitFor("id:bot-chat:bot-1a2b3c");
-  expect(sent.map((body) => JSON.parse(body) as unknown)).toEqual(sent.map(() => ({ name: "Assistant", agent: "codex", access: "edits", skillPaths: [] })));
+  expect(sent.map((body) => JSON.parse(body) as unknown)).toEqual(sent.map(() => ({ name: "Assistant", agent: "codex", access: "edits", skillPaths: ["/srv/skills/start-project"] })));
   await app.waitUntil(() => settings(w)["setupDone"] !== undefined);
 });
 
@@ -367,6 +370,22 @@ test("in Chinese the first bot's card holds 助手, and Create sends that name",
   await app.press("id:setup-create");
   await app.waitFor("id:bot-chat:bot-1a2b3c");
   expect(sent.map((body) => (JSON.parse(body) as { name: string }).name)).toEqual(["助手"]);
+});
+
+test("an agent that logs in above the first while the card shows becomes the card's agent, and the typed name stays", async () => {
+  const w = world([agent("claude", "needs-login"), agent("codex", "logged-in")]);
+  const option = (name: string) => ({ name, access: ["edits"], efforts: [], skills: true, models: [], typed: true });
+  w.watch = { body: "", open: true, parts: [{ delay: 10_000, body: `data: ${JSON.stringify({ type: "agents" })}\n\n` }] };
+  const app = await shown(w, {
+    network: { [`GET ${LOCAL}/v1/bots/options`]: () => ({ body: { agents: [option("claude"), option("codex")], folder: `${HOME}/.operad/bots`, skills: [] } }) },
+  });
+  await app.waitFor("id:setup-agent >> text:codex");
+  await app.clear("id:setup-name");
+  await app.type("id:setup-name", "Scout");
+  w.agents = [agent("claude", "logged-in"), agent("codex", "logged-in")];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:setup-agent >> text:claude");
+  expect(app.value("id:setup-name")).toBe("Scout");
 });
 
 test("New bot opens the New bot page, and a first bot ends the page for good", async () => {

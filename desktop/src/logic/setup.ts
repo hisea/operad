@@ -83,6 +83,14 @@ export function readyAgent(rows: readonly AgentRow[]): string | undefined {
 }
 
 /**
+ * The agent the first bot's form is on once the agents are read again. What the person chose stays while it is logged in;
+ * else it is the first that is. None while no agent is logged in.
+ */
+export function firstBotAgent(rows: readonly AgentRow[], chosen: string | undefined): string | undefined {
+  return rows.some((row) => row.agent === chosen && row.state === "logged-in") ? chosen : readyAgent(rows);
+}
+
+/**
  * What the New bot card of the first run holds: the first bot's name, agent and Create while an agent is logged in; else
  * the New bot button, which cannot be pressed while no agent can be used.
  */

@@ -4,6 +4,7 @@
 import { signal } from "nsh";
 import type { Bot } from "../src/api/operad-api";
 import { NewBotForm, type NewBotClient } from "../src/logic/botform";
+import { firstBotAgent, type AgentRow } from "../src/logic/setup";
 import { WORDS } from "../src/logic/words";
 
 export interface FirstBot {
@@ -35,6 +36,11 @@ export function firstBot(client: NewBotClient, agent: string, created: (bot: Bot
   held = { client, name, bot: { form, tick } };
   void form.load();
   return held.bot;
+}
+
+/** The agents were read again: a form that is held moves with them, also while no card shows it. */
+export function followFirstBot(rows: readonly AgentRow[]): void {
+  held?.bot.form.follow((chosen) => firstBotAgent(rows, chosen));
 }
 
 /** The server is another, or the bot is made: no answer under way is taken. */

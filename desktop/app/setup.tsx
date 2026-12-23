@@ -2,8 +2,9 @@
 // the card of the agents, a line for a missing git and the card of the first
 // bot (boards SetupBot: its name, its agent and Create). When the page shows and
 // which card it has is ../src/logic/setup.
-import { computed, Scroll, Text, token, untracked, View } from "nsh";
+import { computed, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
+import type { ViewRef } from "nsh/types";
 import type { AgentRow } from "../src/logic/setup";
 import { botCardKind, readyAgent } from "../src/logic/setup";
 import { canCreate, type FormField } from "../src/logic/botform";
@@ -70,6 +71,9 @@ function CreateCard(props: { readonly bot: FirstBot }) {
   const can = read(() => form.draft !== undefined && canCreate(form.draft) && !form.busy);
   const problem = (field: FormField) => (): string | undefined => problems().fields[field];
   const create = (): void => void form.create();
+  // Each control is described by its refusal, as on the New bot page.
+  const nameRefusal = signal<ViewRef | undefined>(undefined);
+  const agentRefusal = signal<ViewRef | undefined>(undefined);
   return (
     <View testID="setup-bot" style={{ boxShadow: shadow("card") }} class={CARD}>
       <View class="pt-[calc(var(--u)*12)]">
@@ -82,6 +86,11 @@ function CreateCard(props: { readonly bot: FirstBot }) {
         const line = failed();
         return line === undefined ? null : <LoadFailed text={line} onRetry={() => void form.load()} />;
       }}
+      <View testID="setup-problem" class={`pt-[calc(var(--u)*8)] ${problems().form === undefined ? "hidden" : ""}`}>
+        <Text role="alert" class="text-(length:--fs-ui-13) leading-[18px] text-err">
+          {() => problems().form ?? ""}
+        </Text>
+      </View>
       <View class="flex-row flex-wrap items-end gap-[calc(var(--u)*12)] pt-[calc(var(--u)*12)] pb-[calc(var(--u)*16)]">
         <View class="w-[calc(var(--u)*220)] gap-[calc(var(--u)*6)]">
           <Text class={LABEL}>{WORDS.tailnetName}</Text>
@@ -94,8 +103,9 @@ function CreateCard(props: { readonly bot: FirstBot }) {
             bad={() => problem("name")() !== undefined}
             onType={(text) => form.type("name", text)}
             onSubmit={create}
+            describedBy={() => nameRefusal()}
           />
-          <Refusal field="name" text={problem("name")} />
+          <Refusal field="name" text={problem("name")} onRef={(el) => nameRefusal.set(el)} />
         </View>
         <View class="w-[calc(var(--u)*180)] gap-[calc(var(--u)*6)]">
           <Text class={LABEL}>{WORDS.agent}</Text>
@@ -107,9 +117,9 @@ function CreateCard(props: { readonly bot: FirstBot }) {
             items={() => agents().map((agent) => ({ value: agent.name, title: agent.name }))}
             value={() => draft()?.agent ?? ""}
             onChoose={(name) => form.chooseAgent(name)}
-            describedBy={() => undefined}
+            describedBy={() => agentRefusal()}
           />
-          <Refusal field="agent" text={problem("agent")} />
+          <Refusal field="agent" text={problem("agent")} onRef={(el) => agentRefusal.set(el)} />
         </View>
         <View class="min-w-0 flex-1 items-end">
           {() =>
@@ -120,11 +130,6 @@ function CreateCard(props: { readonly bot: FirstBot }) {
             )
           }
         </View>
-      </View>
-      <View testID="setup-problem" class={`pb-[calc(var(--u)*8)] ${problems().form === undefined ? "hidden" : ""}`}>
-        <Text role="alert" class="text-(length:--fs-ui-13) leading-[18px] text-err">
-          {() => problems().form ?? ""}
-        </Text>
       </View>
       <AskLine />
     </View>

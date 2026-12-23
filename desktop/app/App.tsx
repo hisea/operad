@@ -39,7 +39,7 @@ import { loadedListWidth } from "./listedge";
 import { editorCalls, mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
 import { editorCallsWith } from "./editor";
-import { dropFirstBot, firstBot } from "./firstbot";
+import { dropFirstBot, firstBot, followFirstBot } from "./firstbot";
 import { SetupPage } from "./setup";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
 import { BotShell } from "./botshell";
@@ -473,7 +473,10 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
     forgetTasks();
   }
   untracked(agentList)?.drop();
-  agentList.set(now === undefined ? undefined : new AgentList(now, (list) => agents.set(list)));
+  agentList.set(now === undefined ? undefined : new AgentList(now, (list) => {
+    agents.set(list);
+    followFirstBot(untracked(setupAgentRows) ?? []);
+  }));
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);
   const key = setupServer(state);

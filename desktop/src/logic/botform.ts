@@ -447,12 +447,14 @@ export class NewBotForm {
   private readonly answers = new Answers();
   /** A model's name was typed: the row stays a field, also when the agent's list arrives. */
   private typedModel = false;
+  /** The agent the person chose; none while the form's own stands. */
+  private chosen: string | undefined;
 
   constructor(
     private readonly client: NewBotClient,
     private readonly onChange: () => void,
     private readonly created: (bot: Bot) => void,
-    private readonly start?: NewBotStart,
+    private start?: NewBotStart,
   ) {}
 
   /** Reads what can be chosen. The draft is made once, by the first answer; a later read changes the choices, not what was typed. */
@@ -505,11 +507,32 @@ export class NewBotForm {
     this.onChange();
   }
 
+  /**
+   * The first run's form when the agents' logins changed: it moves to the agent `agentFor` gives for the person's choice,
+   * on that agent's default model, effort and access. Nothing else the person typed or chose changes, and nothing while no
+   * agent is given.
+   */
+  follow(agentFor: (chosen: string | undefined) => string | undefined): void {
+    const name = agentFor(this.chosen);
+    if (this.start === undefined || name === undefined) return;
+    if (name !== this.chosen) this.chosen = undefined;
+    // Options that are still on their way make the draft on this agent.
+    this.start = { ...this.start, agent: name };
+    const draft = this.draft;
+    const agent = this.options === undefined ? undefined : agentOf(this.options, name);
+    if (draft === undefined || agent === undefined || draft.agent === name) return;
+    this.typedModel = false;
+    this.draft = { ...draft, agent: name, model: undefined, effort: undefined, access: startingAccess(agent) };
+    this.problems = problemsWithout(this.problems, ["agent"]);
+    this.onChange();
+  }
+
   /** Another agent: the model, effort and level it does not know go back to Default. */
   chooseAgent(name: string): void {
     const draft = this.draft;
     const options = this.options;
     if (draft === undefined || options === undefined) return;
+    this.chosen = name;
     const next = afterAgent(draft, options, name);
     if (name !== draft.agent) this.typedModel = false;
     this.draft = next;

@@ -8,6 +8,7 @@ import {
   anyUsable,
   botCardKind,
   endsSetup,
+  firstBotAgent,
   missingGit,
   readyAgent,
   serverPlace,
@@ -86,6 +87,19 @@ describe("which state gives which row", () => {
       ["none ready", rows(agent("claude", "not-installed"), agent("pi", "needs-login")), "blocked", undefined],
     ];
     for (const [name, found, kind, ready] of cases) expect([name, botCardKind(found), readyAgent(found)]).toEqual([name, kind, ready]);
+  });
+
+  test("the first bot's agent follows the logins, and the person's choice while it is logged in", () => {
+    const two = rows(agent("claude", "logged-in"), agent("codex", "logged-in"));
+    const lower = rows(agent("claude", "needs-login"), agent("codex", "logged-in"));
+    const cases: readonly (readonly [string, readonly AgentRow[], string | undefined, string | undefined])[] = [
+      ["nothing chosen: the first logged in, also one that logged in above", two, undefined, "claude"],
+      ["a choice that is logged in stays", two, "codex", "codex"],
+      ["a choice that is logged out gives way to the first logged in", lower, "claude", "codex"],
+      ["a choice whose state cannot be told is not logged in", rows(agent("claude", "unknown"), agent("codex", "logged-in")), "claude", "codex"],
+      ["none logged in any more", rows(agent("claude", "needs-login"), agent("codex", "checking")), "codex", undefined],
+    ];
+    for (const [name, found, chosen, on] of cases) expect([name, firstBotAgent(found, chosen)]).toEqual([name, on]);
   });
 
   test("git's line is there only when the server says git is missing", () => {
