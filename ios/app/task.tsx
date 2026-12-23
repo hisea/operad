@@ -15,6 +15,7 @@ import type { Message, Owner, TaskDetail, Topic } from "../../desktop/src/api/op
 import { Icon, Steps, Title } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
 import type { ChipEnv } from "../../desktop/app/taskchip";
+import { openedOfPage } from "./pagelinks";
 import { openChats, readEnded } from "../../desktop/app/taskbook";
 import { liveClock } from "../../desktop/app/liveclock";
 import { jumpPresence } from "../../desktop/app/motion";
@@ -433,6 +434,12 @@ function TaskBody(props: {
     open: (task) => openTask(task.chat, task.title ?? task.id, task.id),
     asking: (task) => taskIsAsking(task, { inbox: connection.inbox() }),
     unknown: () => readEnded(session.client),
+    openPage: (target) => {
+      // The bot's own chat is its page already.
+      if (target.page === "bot" && target.chat === opened.chat) return;
+      const from = untracked(() => (topicChat ? topicName() : titleNow()));
+      (props.onOpenAbove ?? props.onOpen)(openedOfPage(target, from));
+    },
   };
 
   const send = async (): Promise<void> => {

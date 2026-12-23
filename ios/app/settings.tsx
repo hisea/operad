@@ -17,7 +17,7 @@ import { chooseLanguage, languageChoice } from "./language";
 import { leaveLogin, nodeEnabled, nodeLoggedIn, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
 import { chosenScale, keepScale, stepScale } from "./textscale";
 import { keepTheme, chosenTheme, themeSwatches } from "./theme";
-import { GroupHeading, PageHeader } from "./ui";
+import { GroupHeading, PageHeader, type PageBack } from "./ui";
 import { VersionsButton } from "./versions";
 
 /** The address the way a person says it: without its scheme or a closing slash. */
@@ -331,12 +331,12 @@ function TextSizeSection() {
   );
 }
 
-export function SettingsPage(props: { readonly connection: Connection }) {
+export function SettingsPage(props: { readonly connection: Connection; readonly back?: PageBack }) {
   const { connection } = props;
   const away = computed(() => connection.waiting() || connection.opening() || !connection.live() || !network().online);
   return (
     <View testID="settings" class="min-h-0 flex-1 bg-sheet">
-      <PageHeader title={WORDS.settings} />
+      <PageHeader title={WORDS.settings} back={props.back} />
       <Scroll class="flex-1" contentClass="gap-7 px-3 pb-6">
         <View>
           <GroupHeading text={WORDS.thisComputer} testID="heading:computer" below="mb-2" />

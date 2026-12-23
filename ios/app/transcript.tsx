@@ -21,7 +21,7 @@ import { severityWord, WORDS } from "../../desktop/src/logic/words";
 import { turnLine, workingLine } from "../../desktop/src/logic/working";
 import { pulseOpacity } from "../../desktop/app/pulse";
 import { codeStyle, headingStyle, readStyle } from "../../desktop/app/typeface";
-import { chippedDocument, chipRenderer, type ChipEnv } from "../../desktop/app/taskchip";
+import { chippedDocument, chipRenderer, holdsChips, pressPageLink, type ChipEnv } from "../../desktop/app/taskchip";
 import { RoundButton } from "./ui";
 
 /** Which briefs, long messages, runs, call groups and thoughts are open. */
@@ -71,7 +71,7 @@ export function Findings(props: { readonly findings: readonly TaskFinding[]; rea
   );
 }
 
-/** Markdown as the chat shows it: headings, lists, code and links (an https link opens in the browser, nothing else does). */
+/** Markdown as the chat shows it: headings, lists, code and links (an https link opens in the browser, a link to a page of the app opens it, nothing else does). */
 export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean; readonly env?: ChipEnv; readonly rootClass?: string }) {
   const root = props.rootClass ?? (props.quiet === true ? "text-sm leading-5 text-mid" : READ);
   // The ids of tasks the app holds are chips in the text, as on the desktop.
@@ -86,10 +86,14 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
       onLinkPress={({ url }) => {
         const https = httpsLink(url);
         if (https !== undefined) void openUrl(https);
+        else pressPageLink(url, props.env);
       }}
       // A held finger selects text before a chip in it hears the hold (seen on the simulator), so a text with a chip is
       // not selectable: the long press there is the chip's, which copies the id.
-      selectable={chipped() === undefined}
+      selectable={(() => {
+        const document = chipped();
+        return document === undefined || !holdsChips(document);
+      })()}
       classes={{
         root,
         paragraph: root,

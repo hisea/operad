@@ -1,6 +1,6 @@
 # Bots
 
-Answers: how a bot is made, changed and removed, what it can and cannot do, how topics work, and where it keeps things.
+Answers: how a bot is made, changed and removed, what it can and cannot do, how it links a page of the apps, how topics work, and where it keeps things.
 
 ## Make, change or remove one
 
@@ -38,6 +38,37 @@ Besides its agent's own tools:
 - propose changes to its memory and skills, a tool server, or adding or removing a project. The person decides each.
 
 It cannot accept a task, answer a question for the person, or change its own settings.
+
+## Link a page of the apps
+
+A bot sends the person to a page with an ordinary Markdown link whose address is one of those below:
+
+```markdown
+[Settings > Agents](operad://open/settings/agents)
+```
+
+A press goes to that page, with the way back to the chat. It does nothing else there, and an address takes nothing more than what is written here.
+
+| Address | Page | On the iPhone |
+| --- | --- | --- |
+| `operad://open/settings` | **Settings** | yes |
+| `operad://open/settings/agents` | **Settings** > **Agents** | no |
+| `operad://open/settings/language` | **Settings** > **Language** | yes |
+| `operad://open/settings/theme` | **Settings** > **Theme** | yes |
+| `operad://open/settings/app-icon` | **Settings** > **App icon** | yes |
+| `operad://open/settings/fonts` | **Settings** > **Fonts** | no |
+| `operad://open/settings/notifications` | **Settings** > **Notifications** | no |
+| `operad://open/settings/tailnet` | **Settings** > **Tailnet** | yes |
+| `operad://open/settings/worker-nodes` | **Settings** > **Worker nodes** | no |
+| `operad://open/settings/editor` | **Settings** > **Editor** | no |
+| `operad://open/inbox` | **Inbox** | yes |
+| `operad://open/wiki` | **Wiki** | yes |
+| `operad://open/projects/<id>` | the project's page, with its tasks | yes |
+| `operad://open/bots/<id>` | the bot's page | yes |
+
+Where an app has no such page, the address is not in this list, or the project or the bot is gone, the person sees the link's words as plain text. In Telegram it is always the words alone. A link from outside the apps opens nothing.
+
+A task needs no link: its id in a message is shown as a chip that opens it.
 
 ## A bot's page
 

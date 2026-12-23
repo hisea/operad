@@ -28,6 +28,8 @@ import { TaskPage } from "./task";
 import { applyTheme, loadTheme } from "./theme";
 import { applyScale, loadScale } from "./textscale";
 import { WikiPage } from "./wiki";
+import { knowPages } from "../../desktop/app/pagebook";
+import { phoneTarget } from "./pagelinks";
 
 const connection = new Connection({
   ...sessionPorts,
@@ -42,6 +44,8 @@ const connection = new Connection({
     },
   },
 });
+
+knowPages((page) => phoneTarget(page, connection));
 
 /** The system's tab bar: the Inbox's tab carries a dot while something waits. */
 function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly onChoose: (tab: PhoneTab) => void }) {
@@ -136,6 +140,10 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                     replace({ chat: bot.chat, title: bot.name, owner: { type: "bot", id: bot.id }, from: now.from ?? tabTitle("bots"), botPage: true });
                   };
                   return <BotNewPage connection={connection} onBack={back} created={created} />;
+                }
+                if (now.appPage !== undefined) {
+                  const way = { label: now.from ?? tabTitle("inbox"), onPress: back };
+                  return now.appPage === "settings" ? <SettingsPage connection={connection} back={way} /> : <InboxPage connection={connection} onOpen={push} back={way} />;
                 }
                 if (now.scheduled === true) return <ScheduledPage connection={connection} opened={now} onBack={back} onOpen={push} />;
                 if (now.closedTopics === true && now.owner !== undefined) return <ClosedTopicsPage connection={connection} bot={now.owner.id} from={now.from ?? tabTitle("bots")} onBack={back} />;

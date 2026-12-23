@@ -7242,6 +7242,71 @@ for (const scale of [100, 125]) {
   });
 }
 
+// A link in a message to a page of the app (261223-zyde).
+test("a press on a link in a message opens the page with the way back; a link to a page that is not there is its words", async () => {
+  const w = running();
+  const own = task("261223-aaaa", "working", { title: "Own task", step: "work", updatedAt: 2 });
+  const text = [
+    "[your agents](operad://open/settings/agents)",
+    "[that project](operad://open/projects/p1)",
+    "[what waits](operad://open/inbox)",
+    "[ask it](operad://open/bots/b1)",
+    "[Gone](operad://open/projects/none), [Odd](operad://open/settings/odd) and [Send](operad://send?text=hi)",
+  ].join("\n\n");
+  w.tasks = [own];
+  w.chats.set("chat-261223-aaaa", chat({ id: "chat-261223-aaaa", kind: "task", owner: own.id, agent: "pi", task: own, messages: [message("m1", text, { time: 1_000_000 })], lastEventId: "2" }));
+  const app = await openApp(w, {
+    time: 2_000_000,
+    network: { [`GET ${LOCAL}/v1/settings/agents`]: () => ({ body: { agents: [{ name: "claude", sessions: 1, state: "logged-in" }] } }) },
+  });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor(`id:open:${own.id}`);
+  await app.press(`id:open:${own.id}`);
+  await app.waitFor("text:Gone, Odd and Send");
+  // Those that open nothing are words, drawn as the words beside them; the others are drawn as links.
+  const drawn = (words: string): string => JSON.stringify(app.spanStyle(`text:${words}`));
+  expect(drawn("Gone")).toBe(drawn("and"));
+  expect(drawn("Send")).toBe(drawn("and"));
+  expect(drawn("your agents")).not.toBe(drawn("and"));
+
+  await app.press("text:your agents");
+  await app.waitFor("id:settings-bar");
+  await app.waitFor("id:section:agents");
+  expect(app.shows(`id:back >> text:Own task`)).toBe(true);
+  await app.press("id:back");
+
+  await app.waitFor("text:that project");
+  await app.press("text:that project");
+  await app.waitFor("id:tasks-scroll");
+  expect(app.shows(`id:back >> text:Own task`)).toBe(true);
+  // A task opened from that page comes back to it, and the way to the chat is still there.
+  await app.press(`id:open:${own.id}`);
+  await app.waitFor("id:back >> text:Alpha");
+  await app.press("id:back");
+  await app.waitFor("id:tasks-scroll");
+  expect(app.shows(`id:back >> text:Own task`)).toBe(true);
+  await app.press("id:back");
+
+  await app.waitFor("text:what waits");
+  await app.press("text:what waits");
+  await app.waitFor("id:back");
+  await app.press("id:back");
+  await app.waitFor("text:that project");
+  await app.waitFor("text:ask it");
+  await app.press("text:ask it");
+  await app.waitFor("id:bot-chat:b1");
+  expect(app.shows("id:back >> text:Own task")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.waitFor("text:that project");
+  // The sidebar's own way to a page has no way back, also from the page a link opened.
+  await app.press("text:your agents");
+  await app.waitFor("id:back");
+  await app.press("id:nav:settings");
+  await app.waitFor("id:settings-bar");
+  expect(app.shows("id:back")).toBe(false);
+});
+
 // A task's id in a chat's text is a chip of the task the app holds (261219-7tv3).
 {
   const A = "261219-aaaa";

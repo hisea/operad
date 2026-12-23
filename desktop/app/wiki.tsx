@@ -31,7 +31,7 @@ import {
 } from "../src/logic/wiki";
 import { WORDS } from "../src/logic/words";
 import { FILL, popupPresence } from "./motion";
-import { ListAndSheet, ListColumn, load, type Loaded } from "./pages";
+import { LinkBack, ListAndSheet, ListColumn, load, type Back, type Loaded } from "./pages";
 import { Finder } from "./finder";
 import { headingStyle, readStyle } from "./typeface";
 import { Button, Column, Icon, IconButton, LoadFailed, Sheet, Toolbar } from "./ui";
@@ -54,6 +54,8 @@ export function WikiPage(props: {
   readonly onAsked?: () => void;
   // Whether the list of commands lies over the page: Find a note does not open under it, and closes.
   readonly covered?: () => boolean;
+  /** Set when a link in a message opened the page. */
+  readonly back?: Back;
 }) {
   const { loaded, reload } = load(async () => (await props.client.listWikiNotes()).notes);
   const notes = computed((): readonly WikiEntry[] => {
@@ -202,6 +204,7 @@ export function WikiPage(props: {
   const list = (): JSX.Element => (
     <ListColumn
       heading={WORDS.wiki}
+      back={props.back}
       count={() => notes().length}
       testID="wiki-list"
       {...(props.sidebarClosed === undefined ? {} : { sidebarClosed: props.sidebarClosed })}
@@ -264,7 +267,7 @@ export function WikiPage(props: {
     <View class="flex-1 min-h-0">
       {() => {
         const now = loaded();
-        if (now.state === "loaded" && now.value.length === 0) return <Empty />;
+        if (now.state === "loaded" && now.value.length === 0) return <Empty back={props.back} />;
         return (
           <ListAndSheet list={list} sheet={sheet} open={opened} backLabel={WORDS.wiki} onBack={() => opened.set(false)} />
         );
@@ -305,10 +308,10 @@ function Centered(props: { readonly heading: string; readonly back?: JSX.Element
 }
 
 /** WikiEmpty: no notes yet. */
-function Empty() {
+function Empty(props: { readonly back: Back | undefined }) {
   return (
     <Sheet testID="wiki-empty">
-      <Centered heading={WORDS.wiki}>
+      <Centered heading={WORDS.wiki} back={<LinkBack back={props.back} edge />}>
         <Text role="header" class="text-center text-(length:--fs-ui-15) leading-[22px] font-semibold text-ink">{WORDS.wikiEmpty}</Text>
         <Text class="max-w-[420px] text-center text-(length:--fs-ui-13) leading-[19px] text-weak">{WORDS.wikiEmptyLine}</Text>
       </Centered>

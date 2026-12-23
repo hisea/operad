@@ -86,7 +86,7 @@ import { jumping } from "./jumping";
 import { shadow, themeShown } from "./raised";
 import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
-import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
+import { chippedDocument, chipRenderer, pressPageLink, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
 import {
   isNarrow, Button, Icon, IconButton, LoadFailed, Notice, Problem, StateMark, Steps, Title, Toolbar, Weak } from "./ui";
@@ -244,6 +244,7 @@ export function Markdown(props: {
       options={{ streaming: props.streaming === true }}
       renderCustom={chipRenderer(props.env)}
       links="report"
+      onLinkPress={({ url }) => pressPageLink(url, props.env)}
       selectable
       ref={(text) => {
         shownTexts.add(text);
@@ -1147,23 +1148,27 @@ export function ChatPage(props: ChatPageProps) {
   };
 
   // A chip opens its task as a click in a list does, with the way back to this chat (to the page it stands on, for a project's or a bot's chat). A line of the card does the same.
+  /** This chat as the page to come back to. */
+  const here = (): ChatOrigin => {
+    if (props.origin === undefined && props.opensFrom !== undefined) return props.opensFrom;
+    const own = untracked(taskNow);
+    return { page: "task", chat, title: own?.title ?? own?.id ?? untracked(titleNow), ...(props.origin === undefined ? {} : { from: props.origin }) };
+  };
   const openTask = (target: string): void => {
     if (target === chat) return;
-    if (props.origin === undefined && props.opensFrom !== undefined) {
-      props.go({ page: "chat", chat: target, from: props.opensFrom });
-      return;
-    }
-    const own = untracked(taskNow);
-    props.go({
-      page: "chat",
-      chat: target,
-      from: { page: "task", chat, title: own?.title ?? own?.id ?? untracked(titleNow), ...(props.origin === undefined ? {} : { from: props.origin }) },
-    });
+    props.go({ page: "chat", chat: target, from: here() });
   };
   const chipEnv: ChipEnv = {
     open: (task) => openTask(task.chat),
     asking: (task) => props.isAsking?.(task) === true,
     unknown: () => readEnded(client),
+    openPage: (target) => {
+      const from = here();
+      // The chat of a bot's page is that page already.
+      if (target.page === "bot" && from.page === "bot" && from.bot === target.bot) return;
+      if (target.page === "project") props.go({ page: "project", project: target.project, name: target.name, from });
+      else props.go({ ...target, from });
+    },
   };
 
   const columnClass = "max-w-(--size-chat-column)";

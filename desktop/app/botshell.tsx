@@ -13,7 +13,7 @@ import { WORDS } from "../src/logic/words";
 import { BotListView } from "./botlist";
 import { ChatPage } from "./chat";
 import { FILL, popupMotion } from "./motion";
-import { isNarrow, load, ListColumn, type ChatOrigin, type Route } from "./pages";
+import { isNarrow, LinkBack, load, ListColumn, type Back, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { newTopic, TopicMenu, topicItems, TopicPage, TopicsPage, type TopicMenuItem } from "./topics";
 import { FRAME, IconButton, LoadFailed, Problem, Toolbar, Weak, Icon } from "./ui";
@@ -48,6 +48,8 @@ export interface BotShellProps {
   readonly onConnectionChange: (state: FollowState) => void;
   readonly onQuestionClosed: (chat: string, question: string) => void;
   readonly reset: () => number;
+  /** The way back of the bot's page when a link in a message opened it. */
+  readonly backOf: (route: Route) => Back | undefined;
   readonly chatProps: (route: Extract<Route, { readonly page: "chat" }>) => Partial<Parameters<typeof ChatPage>[0]>;
 }
 
@@ -86,7 +88,11 @@ export function BotShell(props: BotShellProps) {
   });
   const selected = (): string => selectedOf(props.route(), props.botChat());
   const main = (): Extract<Route, { readonly page: "bot" }> => ({ page: "bot", bot: props.bot, name: props.name(), chat: props.botChat() });
-  const origin = (): ChatOrigin => ({ page: "bot", bot: props.bot, name: props.name(), chat: props.botChat() });
+  const origin = (): ChatOrigin => {
+    const now = untracked(props.route);
+    const from = now.page === "bot" ? now.from : undefined;
+    return { page: "bot", bot: props.bot, name: props.name(), chat: props.botChat(), ...(from === undefined ? {} : { from }) };
+  };
   const reload = (): void => {
     page.refresh();
     props.reloadTopics();
@@ -252,6 +258,7 @@ export function BotShell(props: BotShellProps) {
           </View>
         }
       >
+        <LinkBack back={props.backOf(untracked(props.route))} />
         {crumb()}
       </Toolbar>
       {() => {

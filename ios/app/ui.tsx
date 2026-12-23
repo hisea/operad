@@ -10,16 +10,31 @@ import { WORDS } from "../../desktop/src/logic/words";
 import { shadow } from "../../desktop/app/raised";
 
 /** A list page's title (26px, semibold) below the status bar. */
-export function PageHeader(props: { readonly title: string; readonly children?: JSX.Element }) {
+export function PageHeader(props: { readonly title: string; readonly children?: JSX.Element; readonly back?: PageBack | undefined }) {
   const insets = safeAreaInsets();
-  return (
-    <View class="shrink-0 flex-row items-end px-5 pb-[10px]" style={{ paddingTop: insets().top + 8 }}>
+  const back = untracked(() => props.back);
+  const title = (
+    // Under the bar of the way back, the bar has taken the top of the screen.
+    <View class="shrink-0 flex-row items-end px-5 pb-[10px]" style={{ paddingTop: back === undefined ? insets().top + 8 : 8 }}>
       <Text testID="page-title" role="header" class="flex-1 text-(length:--size-title) leading-[34px] font-semibold tracking-[-0.018em] text-ink">
         {props.title}
       </Text>
       {props.children}
     </View>
   );
+  if (back === undefined) return title;
+  return (
+    <View class="shrink-0">
+      <NavBar back={back.label} onBack={back.onPress} />
+      {title}
+    </View>
+  );
+}
+
+/** The way back of a tab's page that a link in a message opened above a chat. */
+export interface PageBack {
+  readonly label: string;
+  readonly onPress: () => void;
 }
 
 /** "Reconnecting…" with a hollow dot of `weak` (a shape, not only a color) under a page's title. */

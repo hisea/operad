@@ -36,7 +36,7 @@ import { APP_ICON_PICTURES, appIcon, appIconListed, chooseAppIcon } from "./appi
 import { changes, readClock } from "./changes";
 import { chooseLanguage, languageChoice } from "./language";
 import { notificationPermission, notificationsListed, notificationsOn, readNotificationPermission, turnNotifications } from "./notifications";
-import { BackButton, isNarrow } from "./pages";
+import { BackButton, isNarrow, LinkBack, type Back } from "./pages";
 import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { chooseEditor, chooseOtherEditor, editorListed, editors, readEditors } from "./editor";
 import { shadow } from "./raised";
@@ -874,6 +874,8 @@ export function SettingsPage(props: {
   readonly reset?: () => number;
   /** The section the page opens at; Theme without one. */
   readonly section?: Section;
+  /** Set when a link in a message opened the page. */
+  readonly back?: Back;
 }) {
   const chosenSection = signal<Section>(props.section ?? "theme");
   const view = signal<TailnetView>({ available: false, setting: undefined, busy: false, refusal: undefined });
@@ -932,6 +934,7 @@ export function SettingsPage(props: {
           return (
             <View class="min-h-0 flex-1">
               <Toolbar line edge="always" testID="settings-bar">
+                <LinkBack back={props.back} edge="always" />
                 <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
               </Toolbar>
               <View class="min-h-0 flex-1 flex-row">
@@ -945,6 +948,7 @@ export function SettingsPage(props: {
           return (
             <View class="min-h-0 flex-1">
               <Toolbar line edge="always" testID="settings-bar">
+                <LinkBack back={props.back} edge="always" />
                 <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
               </Toolbar>
               <SectionList

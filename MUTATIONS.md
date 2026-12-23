@@ -6322,3 +6322,15 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-kfxk-M28 | ios/app/botnew.tsx | lost the typed folder | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
 | 261223-kfxk-M29 | ios/app/botnew.tsx | did not tick a skill | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
 | 261223-kfxk-M30 | ios/app/botnew.tsx | drew no refusal under the name | ios/app/pages.test.tsx: New bot: a refusal stands under its row, and the page stays |
+| 261223-zyde-M1 | desktop/src/logic/applinks.ts | read an address with a query or more path after its id | desktop/test/logic/applinks.test.ts: anything that is not exactly an address names no page |
+| 261223-zyde-M2 | desktop/src/logic/applinks.ts | left a link that opens nothing as a link | desktop/test/logic/applinks.test.ts: stays when its page opens here, and is its words when it does not |
+| 261223-zyde-M3 | desktop/app/taskchip.tsx | did not read a text for links of its own | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M4 | desktop/app/chat.tsx | did nothing on a press of a link | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M5 | desktop/app/App.tsx | gave a page that a link opened no way back | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M6 | desktop/app/App.tsx | did not take a linked page back with Escape | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M7 | desktop/app/App.tsx | kept the way back when the sidebar chose the same page | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M8 | desktop/app/pages.tsx | lost the way back after a task opened from a linked project | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M9 | ios/app/pagelinks.ts | gave the phone every section of Settings | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |
+| 261223-zyde-M10 | ios/app/transcript.tsx | did nothing on a press of a link | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |
+| 261223-zyde-M11 | src/connection/telegram/format.ts | showed the address of a link with no words | test/connection/telegram/format.test.ts: a link to a page of the apps is its words alone |
+| 261223-zyde-M12 | src/connection/telegram/format.ts | kept the address in the plain send | test/connection/telegram/format.test.ts: a link to a page of the apps is its words alone |

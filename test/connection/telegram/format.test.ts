@@ -26,6 +26,20 @@ describe("the markdown a reply is reduced to", () => {
     expect(markdownToTelegramHtml("| a | b |\n|---|---|")).toBe("| a | b |\n|---|---|");
   });
 
+  test("a link to a page of the apps is its words alone, in the HTML and in the plain text; code keeps it", () => {
+    const rows: readonly (readonly [string, string, string])[] = [
+      ["[Agents](operad://open/settings/agents)", "Agents", "Agents"],
+      ["see [the <project>](operad://open/projects/a%20b), then", "see the &lt;project&gt;, then", "see the <project>, then"],
+      ["[](operad://open/inbox)x", "x", "x"],
+      ["[later](operad://open/nothing-like-it)", "later", "later"],
+      ["`[a](operad://open/wiki)`", "<code>[a](operad://open/wiki)</code>", "`[a](operad://open/wiki)`"],
+      ["```\n[a](operad://open/wiki)\n```", "<pre><code>[a](operad://open/wiki)</code></pre>", "```\n[a](operad://open/wiki)\n```"],
+    ];
+    for (const [markdown, html, plain] of rows) {
+      expect(telegramChunks(markdown)).toEqual([{ html, plain }]);
+    }
+  });
+
   test("a long reply is split inside the limit, and a code fence is closed and reopened", () => {
     const body = Array.from({ length: 400 }, (_, index) => `line ${index} of code`).join("\n");
     const chunks = telegramChunks(`intro\n\`\`\`ts\n${body}\n\`\`\`\nafter`);
