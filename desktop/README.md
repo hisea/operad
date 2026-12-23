@@ -14,6 +14,7 @@ imported. The old app is retired.
 | `src/logic/` | the app's logic, free of Bun and nsh: the words (`words.ts`), pairing, the request guard (`request.ts`), this computer's server (`service.ts`), the app's connection (`session.ts`), settings, task controls, the chat's state and page, the tray's lines, the Terminal page's state |
 | `app/` | the Native Shell app (nsh 0.10, `io.operad.desktop`, "operad"): the fixed pages, the chat page and the tray; `App.test.tsx` runs headless with `nsh test` |
 | `chat-check/` | the chat page alone on a fake of the generated client, for `nsh test` |
+| `chat-measure/` | how long a made chat of 30 and of 300 messages takes to open; prints, asserts nothing, run by hand |
 | `operad-path-check/` | the check that `app/operad.ts` finds `operad` through PATH's absolute folders |
 | `native/nsh-mermaid/` | the nsh module (Rust) that draws mermaid diagrams as SVG |
 | `native/nsh-keychain/` | the nsh module (Rust) that keeps secrets in the system keychain |
@@ -106,8 +107,12 @@ asked).
   nsh's `TextView` (streamed Markdown, code highlighted by its language); a
   `mermaid` block is drawn by the native module through the code block hook
   once the message is whole, and stays code when it cannot be drawn. Links
-  in an agent's message only report a press: nothing opens. The list is
-  inverted: it rests at the bottom and keeps its place while a reply grows.
+  in an agent's message only report a press: nothing opens. The list opens at
+  its end and keeps its place while a reply grows. The page reads the newest
+  40 messages (`?limit=`) and the ones before them as the person scrolls up
+  (`?before=`); a server that does not know these answers with the whole chat.
+  nsh's `List` takes one height for the rows it has not made, which the page
+  works out from the length of the messages (`messageSize`).
   A message's attachments are named. The draft is sent with Return or Send,
   never while an input method composes. Questions are answered in place and
   stay, read only, with their answer. A task's chat has its state, reason or

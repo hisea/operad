@@ -7,7 +7,7 @@ import type { ChatEvent, MessageReceipt, OperadClient, StreamEvent, TaskDetail, 
 import { outgoing, replyRuns, turnStartIn, type Chip } from "./botfield";
 import { changeOf, chatRefusalLine, type MenuList } from "./botmenu";
 import { draftToSend, withSent } from "./chatpage";
-import { applyEvent, chatView, followChat, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "./chatstate";
+import { applyEvent, chatView, followChat, withEarlier, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "./chatstate";
 import { perFrame, type PerFrame, type Schedule } from "./frames";
 import { messageOf } from "./host";
 import { takeForSend, type FieldValue } from "./sendfield";
@@ -32,6 +32,9 @@ export type DetailLoad =
   | { readonly state: "loading" }
   | { readonly state: "loaded"; readonly value: TaskDetail }
   | { readonly state: "failed"; readonly message: string };
+
+/** How many messages the page reads at first, and each time it reads older ones. */
+export const CHAT_PAGE = 40;
 
 /** The next display frame. */
 export const nextFrame: Schedule = (run) => {
@@ -103,6 +106,8 @@ export class ChatSession {
   readonly turnStartedAt: () => number | null;
 
   private readonly stop = new AbortController();
+  /** The read of older messages under way. */
+  private reading: Promise<void> | undefined;
   private readonly events: PerFrame<StreamEvent<ChatEvent>>;
 
   constructor(
@@ -173,7 +178,7 @@ export class ChatSession {
   load(): void {
     this.failure.set(undefined);
     const stop = this.stop.signal;
-    void this.client.readChat(this.chat, stop).then(
+    void this.client.readChat(this.chat, { limit: String(CHAT_PAGE) }, stop).then(
       (read) => {
         if (stop.aborted) return;
         this.view.set(chatView(read));
@@ -202,6 +207,30 @@ export class ChatSession {
         if (!stop.aborted) this.failure.set(messageOf(error));
       },
     );
+  }
+
+  /**
+   * Reads the messages before those the page holds, when the server left some out: the next few, or all of
+   * them for a page that goes to a place among them. A read that fails changes nothing: the next ask tries again.
+   */
+  readEarlier(all = false): Promise<void> {
+    // One read at a time; one that wants everything goes on after the one under way.
+    if (this.reading !== undefined) return all ? this.reading.then(() => this.readEarlier(true)) : this.reading;
+    const now = this.cells.untracked(this.view);
+    const first = now?.messages[0];
+    if (now?.earlier !== true || first === undefined || this.aborted) return Promise.resolve();
+    this.reading = this.client
+      .readChat(this.chat, { before: first.id, ...(all ? {} : { limit: String(CHAT_PAGE) }) }, this.stop.signal)
+      .then(
+        (read) => {
+          if (!this.aborted) this.change((held) => withEarlier(held, read));
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        this.reading = undefined;
+      });
+    return this.reading;
   }
 
   /** Reads the task's detail and the tasks that wait for it; an answer that differs only in what the page does not show changes nothing. */

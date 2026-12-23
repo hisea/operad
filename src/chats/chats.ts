@@ -219,6 +219,8 @@ const UPLOADS_FOLDER = ".uploads";
 
 /** How many of a chat's latest messages one look for the last spoken one reads. */
 const LATEST_PAGE = 8;
+/** How many message facts one step reads while looking for where a stretch of a chat starts. */
+const STRETCH_PAGE = 50;
 
 class ChatService implements Chats {
   private readonly store: Store;
@@ -357,6 +359,67 @@ class ChatService implements Chats {
     if (stored === undefined) return undefined;
     const facts = await this.readFacts(stored.id);
     return chatFromFacts(stored, facts);
+  }
+
+  /**
+   * The chat with one stretch of its history: the newest `limit` messages, or those before the message
+   * `before`. The messages and the answered and closed questions are those of the stretch; the open
+   * questions and the waiting messages are all of them. Only the stretch's facts are read, and the facts
+   * of questions and waiting messages. `earlier` says older messages were left out. With neither given it
+   * is the whole chat, as `get` gives it.
+   */
+  async part(id: string, ask: { readonly limit?: number | undefined; readonly before?: string | undefined }): Promise<{ readonly chat: Chat; readonly earlier: boolean } | undefined> {
+    await this.ready;
+    const stored = this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id"));
+    if (stored === undefined) return undefined;
+    if (ask.limit === undefined && ask.before === undefined) return { chat: chatFromFacts(stored, await this.readFacts(stored.id)), earlier: false };
+    const object = { type: CHAT_OBJECT_TYPE, id: stored.id };
+    const { from, to, earlier } = this.stretch(object, ask);
+    const within = this.store.readSync({ object, after: Math.max(from - 1, 0), before: to });
+    // A question asked among them may have ended later, and a message of them been marked later.
+    const later = to === undefined ? [] : this.store.readSync({ object, kinds: [NEW_AGENT_FACT, QUESTION_END_FACT], after: to - 1 });
+    const chat = chatFromFacts(stored, [...within, ...later]);
+    return {
+      chat: { ...chat, pending: this.openNow(stored.id).get(stored.id) ?? [], waiting: this.readWaiting(stored.id).waiting },
+      earlier,
+    };
+  }
+
+  /**
+   * Where a stretch of a chat's history starts and ends, as fact sequences: its message facts are read a
+   * page at a time from the end, as far back as the stretch and the one message before it.
+   */
+  private stretch(
+    object: { readonly type: string; readonly id: string },
+    ask: { readonly limit?: number | undefined; readonly before?: string | undefined },
+  ): { readonly from: number; readonly to: number | undefined; readonly earlier: boolean } {
+    const limit = ask.limit ?? Number.POSITIVE_INFINITY;
+    let to: number | undefined;
+    let found = ask.before === undefined;
+    let from = 0;
+    let taken = 0;
+    let cursor: number | undefined;
+    for (;;) {
+      // Exactly as many as are still wanted and one more, once the start of the stretch is known.
+      const newest = found ? Math.min(limit - taken + 1, STRETCH_PAGE) : STRETCH_PAGE;
+      const page = this.store.readSync({ object, kinds: [MESSAGE_FACT], newest, before: cursor });
+      for (const fact of page) {
+        if (!found) {
+          if (isRecord(fact.payload) && fact.payload.id === ask.before) {
+            found = true;
+            to = fact.seq;
+          }
+          continue;
+        }
+        if (taken === limit) return { from, to, earlier: true };
+        taken += 1;
+        from = fact.seq;
+      }
+      cursor = page.at(-1)?.seq;
+      if (cursor === undefined) break;
+    }
+    if (!found) throw new ChatInputError(`chat "${object.id}" has no message "${ask.before ?? ""}"`);
+    return { from: 0, to, earlier: false };
   }
 
   async unanswered(id: string): Promise<readonly ChatMessage[]> {

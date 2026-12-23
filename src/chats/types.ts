@@ -516,6 +516,8 @@ export interface Chats {
   /** Drops what is held of a chat that was purged from the store (ADR 0002 D7). */
   forget(id: string): void;
   get(id: string): Promise<Chat | undefined>;
+  /** The chat with one stretch of its history, read without the rest: its newest `limit` messages, or those before the message `before`; `earlier` says older ones were left out. */
+  part(id: string, ask: { readonly limit?: number | undefined; readonly before?: string | undefined }): Promise<{ readonly chat: Chat; readonly earlier: boolean } | undefined>;
   /** What a list needs of a chat without its history. */
   head(id: string): ChatHead | undefined;
   /** The last thing a person or an agent said in a chat (not a note of the server's), without reading the history before it. */

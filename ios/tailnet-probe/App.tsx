@@ -67,7 +67,7 @@ async function openChatStream(chatId: string): Promise<void> {
   const controller = new AbortController();
   streamAbort = controller;
   try {
-    const read = await api.readChat(chatId, controller.signal);
+    const read = await api.readChat(chatId, undefined, controller.signal);
     if (controller.signal.aborted) return;
     activeChat.set(chatView(read));
     void followChat({

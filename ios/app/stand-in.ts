@@ -4,6 +4,7 @@
 import type { StubRequest, StubResponse } from "nsh/test";
 import type { Bot, Chat, Project, TaskSummary, Topic } from "../../desktop/src/api/operad-api";
 import { bot } from "../../desktop/test/fixtures";
+import { partOf } from "../../desktop/test/partof";
 
 export const SERVER = "http://stand-in.local:8766";
 /** A second stand-in, for a test that changes server. */
@@ -214,12 +215,13 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       return { body: next?.body ?? "", ...(next?.parts === undefined ? {} : { parts: next.parts }), open: next?.end !== true };
     }),
     [`GET ${server}/v1/chats/*/tools`]: guard(() => (w.skills === undefined ? { status: 404, body: { message: "no such call" } } : { body: { skills: w.skills, toolServers: [] } })),
-    [`GET ${server}/v1/chats/*`]: guard((request) => {
-      const id = request.url.split("/").at(-1) ?? "";
+    // The read of a chat, whole or a part of it (`?limit=`).
+    ...Object.fromEntries(["*", "*?*"].map((path) => [`GET ${server}/v1/chats/${path}`, guard((request) => {
+      const id = new URL(request.url).pathname.split("/").at(-1) ?? "";
       const chat = w.chats[id];
       w.chatReads += 1;
-      return chat === undefined ? { status: 404, body: { message: "no such chat" } } : { delay: w.chatDelay, body: chat };
-    }),
+      return chat === undefined ? { status: 404, body: { message: "no such chat" } } : { delay: w.chatDelay, ...partOf(chat, request) };
+    })])),
     [`POST ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`PATCH ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`DELETE ${server}/v1/chats/*`]: guard((request) => called(w, request)),

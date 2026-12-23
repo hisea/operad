@@ -33,6 +33,7 @@ import {
   parseFindings,
   replyStats,
   instructionMessages,
+  messageSize,
   senderLabel,
   speakerKindOf,
   splitMessageBrief,
@@ -1388,9 +1389,16 @@ export function ChatPage(props: ChatPageProps) {
   });
   /** To the first message of a round of the step that works in the chat. */
   const goToRound = (start: number): void => {
-    // The list runs from the oldest message: the round starts at the first one that is not before it.
-    const at = untracked(ordered).findIndex((row) => row.kind === "message" && row.message.time >= start);
-    if (at >= 0) listRef?.scrollToIndex({ index: at, viewPosition: 0, animated: false });
+    const scroll = (): void => {
+      // The list runs from the oldest message: the round starts at the first one that is not before it.
+      const at = untracked(ordered).findIndex((row) => row.kind === "message" && row.message.time >= start);
+      if (at >= 0) listRef?.scrollToIndex({ index: at, viewPosition: 0, animated: false });
+    };
+    // A round that began before the messages the page holds is among those it has not read.
+    const now = untracked(view);
+    const oldest = now?.messages[0];
+    if (now?.earlier === true && oldest !== undefined && oldest.time >= start) void session.readEarlier(true).then(scroll);
+    else scroll();
   };
   const runsView = (): JSX.Element => (
     <StepRuns
@@ -1751,6 +1759,9 @@ export function ChatPage(props: ChatPageProps) {
                 if (place !== undefined) el.scrollToIndex({ index: place.index, viewOffset: -place.offset, animated: false });
               }}
               testID="messages"
+              // From the chat's own words, once: with nsh's 50 a list of long replies makes many rows far above the screen.
+              estimatedItemSize={untracked(() => messageSize(view()?.messages ?? []))}
+              onLoadMoreAtStart={() => void session.readEarlier()}
               class="flex-1 min-h-0"
               contentClass="gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] py-[calc(var(--u)*16)]"
               // Opens at its end and follows it; further up, what is read stays where it is. A short chat stands at the foot.

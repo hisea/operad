@@ -1232,9 +1232,13 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
 async function readChat(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const id = param(input, "chat");
   const target = chatTarget(options, id);
+  const given = input.query.get("limit");
+  const limit = given === null ? undefined : Number(given);
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new HttpRefusal(400, "limit must be a whole number of 1 or more", "limit");
   // Taken before the read, so following from it misses nothing.
   const last = options.store.lastSeq();
-  return chatJson(options, id, target, await options.chats.get(id), last);
+  const part = await options.chats.part(id, { limit, before: input.query.get("before") ?? undefined });
+  return { ...(chatJson(options, id, target, part?.chat, last) as Record<string, Json>), ...(part?.earlier === true ? { earlier: true } : {}) };
 }
 
 // `sessions` limits nothing. The answer keeps the old default so that a client built when it was required still

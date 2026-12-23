@@ -40,6 +40,10 @@ export interface ChatView {
   /** How much of the model's context is used, when the agent said both numbers: the latest agent reply's. */
   readonly context?: Context;
   readonly messages: readonly Message[];
+  /** The server left out messages older than the first of these: they are read when the person scrolls up. */
+  readonly earlier?: boolean;
+  /** The place of the first message among those the page has held, below 0 once older ones came: a message keeps its place. */
+  readonly base?: number;
   /**
    * The messages that wait for the reply to end, in the order they are sent. Absent when the server does not
    * tell (an older one): the page then shows none and offers nothing for them.
@@ -85,37 +89,65 @@ export function chatView(chat: Chat): ChatView {
     ...(modelDisplayName === undefined ? {} : { modelDisplayName }),
     ...(chat.context === undefined ? {} : { context: chat.context }),
     messages: chat.messages,
+    ...(chat.earlier === true ? { earlier: true } : {}),
     ...(chat.waiting === undefined ? {} : { waiting: chat.waiting }),
     ...(chat.settings === undefined ? {} : { settings: chat.settings }),
     ...(chat.newSession === true ? { fresh: true } : {}),
     begins: beginsOf(chat.messages),
     questions: chat.questions,
     // The questions that ended, in the order they ended.
-    ended: [
-      ...chat.answered.map((answered) => {
-        const answer = answerText(answered);
-        return {
-          at: answered.answeredAt,
-          ended: {
-            id: answered.id,
-            text: answered.text,
-            reason: "answered" as const,
-            ...(answer === undefined ? {} : { answer }),
-            ...(answered.after === undefined ? {} : { after: answered.after }),
-          },
-        };
-      }),
-      ...(chat.closed ?? []).map((closed) => ({
-        at: closed.closedAt,
-        ended: { id: closed.id, text: closed.text, reason: "closed" as const, ...(closed.after === undefined ? {} : { after: closed.after }) },
-      })),
-    ]
-      .sort((a, b) => a.at - b.at)
-      .map((one) => one.ended),
+    ended: endedOf(chat),
     ...(chat.task === undefined ? {} : { task: chat.task }),
     output: "",
     steps: [],
     lastEventId: chat.lastEventId,
+  };
+}
+
+/** The questions of a read that ended, in the order they ended. */
+function endedOf(chat: Chat): readonly EndedQuestion[] {
+  return [
+    ...chat.answered.map((answered) => {
+      const answer = answerText(answered);
+      return {
+        at: answered.answeredAt,
+        ended: {
+          id: answered.id,
+          text: answered.text,
+          reason: "answered" as const,
+          ...(answer === undefined ? {} : { answer }),
+          ...(answered.after === undefined ? {} : { after: answered.after }),
+        },
+      };
+    }),
+    ...(chat.closed ?? []).map((closed) => ({
+      at: closed.closedAt,
+      ended: { id: closed.id, text: closed.text, reason: "closed" as const, ...(closed.after === undefined ? {} : { after: closed.after }) },
+    })),
+  ]
+    .sort((a, b) => a.at - b.at)
+    .map((one) => one.ended);
+}
+
+/**
+ * The page with the messages before those it holds, as a read of them gave them: they come first, and the
+ * ended questions asked among them with them. A server from before reads in parts gives the whole chat
+ * again: what the page holds already is added no second time.
+ */
+export function withEarlier(view: ChatView, read: Chat): ChatView {
+  const held = new Set(view.messages.map((message) => message.id));
+  const older = read.messages.filter((message) => !held.has(message.id));
+  const known = new Set(view.ended.map((ended) => ended.id));
+  const messages = [...older, ...view.messages];
+  const { earlier: _was, ...rest } = view;
+  return {
+    ...rest,
+    ...(read.earlier === true ? { earlier: true } : {}),
+    base: (view.base ?? 0) - older.length,
+    messages,
+    ended: [...endedOf(read).filter((ended) => !known.has(ended.id)), ...view.ended],
+    // A new session that began with what was the first message held is now placed after the one before it.
+    begins: [...new Set([...beginsOf(messages), ...view.begins.filter((after) => after !== "")])],
   };
 }
 

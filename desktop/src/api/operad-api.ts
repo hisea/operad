@@ -1084,6 +1084,11 @@ export interface Chat {
   readonly newSession?: boolean;
   readonly topic?: Topic;
   readonly messages: readonly Message[];
+  /**
+   * True when messages older than the first of these were left out: read them with before.
+   * Absent when there are none, and from older servers, which give the whole chat.
+   */
+  readonly earlier?: boolean;
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];
   /** The questions that ended without an answer. Absent from older servers. */
@@ -2132,9 +2137,9 @@ export interface OperadClient {
   readBotPage(bot: string, signal?: AbortSignal): Promise<BotPage>;
   /**
    * One chat of a project, a bot or a task: its messages and questions, and the event id to
-   * follow it from.
+   * follow it from. With no limit and no before it is the whole chat.
    */
-  readChat(chat: string, signal?: AbortSignal): Promise<Chat>;
+  readChat(chat: string, query?: { readonly limit?: string; readonly before?: string }, signal?: AbortSignal): Promise<Chat>;
   /**
    * The skills and the tool servers the sessions of a bot's chat have, read when asked: a
    * skill added or removed shows at once. Skills are the ones ticked in the bot's settings and
@@ -2468,8 +2473,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<BotOptions>(send("GET", "/v1/bots/options", undefined, {}, signal)),
     readBotPage: (bot, signal) =>
       json<BotPage>(send("GET", `/v1/bots/${segment(bot)}/page`, undefined, {}, signal)),
-    readChat: (chat, signal) =>
-      json<Chat>(send("GET", `/v1/chats/${segment(chat)}`, undefined, {}, signal)),
+    readChat: (chat, query, signal) =>
+      json<Chat>(send("GET", `/v1/chats/${segment(chat)}` + search(query), undefined, {}, signal)),
     readChatTools: (chat, signal) =>
       json<ChatTools>(send("GET", `/v1/chats/${segment(chat)}/tools`, undefined, {}, signal)),
     readDoctor: (signal) =>
