@@ -146,6 +146,13 @@ function instantOf(zone: string, date: number, minutes: number): number {
   return early;
 }
 
+/** The instant local midnight begins the day of `now` in `zone`. */
+export function startOfDay(zone: string, now: number): number {
+  const here = civilAt(zone, now);
+  const date = Date.UTC(here.year, here.month - 1, here.day);
+  return instantOf(zone, date, 0);
+}
+
 /** The next time the rule happens strictly after `after`; the instant in milliseconds. */
 export function nextCalendarTime(rule: CalendarRule, after: number): number {
   const zone = rule.zone ?? localZone();

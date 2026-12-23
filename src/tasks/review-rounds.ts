@@ -31,6 +31,7 @@ import {
   returnLimit,
 } from "./chain-run.ts";
 import { latestAutomaticReviewOf, reviewLinkToOpen, waitsForReview } from "./links.ts";
+import { withSentBack } from "./task-moves.ts";
 import type { Task, Tasks } from "./types.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import type { ServedProjects } from "./served-projects.ts";
@@ -323,9 +324,12 @@ export class ReviewRounds {
     const text = `${header}\n${lines.join("\n")}`;
     if (reviewed.chainRun !== undefined && inReview) {
       const reason = `review found major problems ${majorRounds} times`;
-      this.tasks.moveChain(reviewed.id, "tasks:review-returned", (at, now, limit) => chainFailed(at, { text, reason }, now, limit));
+      this.tasks.moveChain(reviewed.id, "tasks:review-returned", (at, now, limit) => {
+        const moved = chainFailed(at, { text, reason }, now, limit);
+        return moved.state === "pending" ? moved : withSentBack(moved, now, "review");
+      });
     } else {
-      this.tasks.reply(reviewed.id, text, { sender: { type: "server" } });
+      this.tasks.reply(reviewed.id, text, { sender: { type: "server" }, sentBackBy: "review" });
     }
     this.schedule();
   }

@@ -98,9 +98,17 @@ export interface WatchOptions extends ReadOptions {
   readonly onError?: ((error: unknown) => void) | undefined;
 }
 
-/** Options for listing objects of one type with equality filters on top-level fields. */
+/** A range of numbers for one field of an object list. */
+export interface NumberRange {
+  readonly from?: number | undefined;
+  readonly to?: number | undefined;
+}
+
+/** Options for listing objects of one type with equality filters and number ranges on top-level fields. */
 export interface ListOptions {
   readonly where?: Readonly<Record<string, FilterValue>> | undefined;
+  /** Only objects whose field is a number from `from` to `to`, both included. */
+  readonly range?: Readonly<Record<string, NumberRange>> | undefined;
   /** Only objects whose id starts with this text; its last character is below U+D800. */
   readonly prefix?: string | undefined;
   readonly cursor?: string | undefined;

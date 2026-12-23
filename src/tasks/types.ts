@@ -75,6 +75,19 @@ export interface TaskRuleInput {
   readonly openerAuthorised?: boolean | undefined;
 }
 
+/** Why a task was sent back to work: its check failed or its review found major problems. */
+export interface TaskSentBack {
+  readonly at: number;
+  readonly by: "check" | "review";
+}
+
+/** The size of a task's change against main when it was stored at its merge. */
+export interface TaskChange {
+  readonly files: number;
+  readonly added: number;
+  readonly removed: number;
+}
+
 /** Who sent a task message: a person, a session over MCP, or the server. */
 export type TaskMessageSender =
   | { readonly type: "person" }
@@ -198,6 +211,10 @@ export interface Task {
   readonly changed?: boolean | undefined;
   /** The result line of a task that ended without a merge. */
   readonly result?: string | undefined;
+  /** The size of the change against main, kept when the task merged. */
+  readonly change?: TaskChange | undefined;
+  /** When automatic returns sent the task back to work, and by which check. */
+  readonly sentBack?: readonly TaskSentBack[] | undefined;
   /** The revision a merge in progress will write, when the step is merge. */
   readonly mergingRevision?: number | undefined;
   /** The current prepare run number; start and a reply during prepare advance it. */
@@ -274,6 +291,8 @@ export interface ReplyOptions {
   readonly offered?: boolean | undefined;
   /** Who sent the reply: a session over MCP, or omitted for the person. */
   readonly sender?: TaskMessageSender | undefined;
+  /** Internal: an automatic review sends the task back to work with this reply. */
+  readonly sentBackBy?: "check" | "review" | undefined;
 }
 
 /** What to open a new task with. */
@@ -405,7 +424,7 @@ export interface TaskMerger {
   merge(
     task: Task,
     signal: AbortSignal,
-    commit: () => void,
+    commit: (change?: TaskChange) => void,
     wait?: CheckWaitHooks,
   ): Promise<MergeRunResult> | MergeRunResult;
 }
@@ -571,7 +590,7 @@ export interface Tasks {
   checkFailed(id: string, reason: string, revision?: number): Task;
   runChecks(id: string): Promise<Task>;
   accept(id: string, by: TaskAcceptActor, options?: AcceptOptions): Task;
-  completeMerge(id: string, revision?: number): Task;
+  completeMerge(id: string, revision?: number, change?: TaskChange): Task;
   mergeConflicted(id: string, conflict: string, revision?: number): Task;
   /** Says what the work step waits for, such as a worker node that does not answer; undefined once it goes on. */
   workWaits(id: string, reason: string | undefined): void;

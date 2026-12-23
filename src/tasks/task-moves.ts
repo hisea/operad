@@ -8,6 +8,11 @@
 
 import type { Task } from "./types.ts";
 
+/** The task after an automatic check or review sent it back to work. */
+export function withSentBack(task: Task, at: number, by: "check" | "review"): Task {
+  return { ...task, sentBack: [...(task.sentBack ?? []), { at, by }] };
+}
+
 /** What a task has only while it works: its agent, the model that runs, and whether its check holds no place. */
 export const NO_AGENT = { agent: undefined, agentModel: undefined, checkUnplaced: undefined } as const;
 

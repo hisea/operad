@@ -80,6 +80,7 @@ import type {
   Task,
   TaskAcceptActor,
   TaskBarStep,
+  TaskChange,
   TaskCheckRunner,
   TaskFilter,
   TaskFinding,
@@ -118,6 +119,7 @@ import {
   pendingWith,
   queuedAgain,
   uncheckedAgain,
+  withSentBack,
   workingAgain,
 } from "./task-moves.ts";
 import {
@@ -523,9 +525,14 @@ class TaskService implements Tasks {
     if (move.kind === "chain") return this.moveChain(id, "tasks:reply", () => move.task);
     if (move.kind === "resume") {
       this.places.stopTaskSession(id);
-      return saveTask(this.store, move.task, "tasks:reply");
+      const next = options.sentBackBy === undefined ? move.task : withSentBack(move.task, now, options.sentBackBy);
+      return saveTask(this.store, next, "tasks:reply");
     }
-    const next = this.places.refreshDependencyState(move.task, taskMap(this.store), now);
+    const next = this.places.refreshDependencyState(
+      options.sentBackBy === undefined ? move.task : withSentBack(move.task, now, options.sentBackBy),
+      taskMap(this.store),
+      now,
+    );
     const saved = saveTask(this.store, next, "tasks:reply");
     this.places.leaveWorking(id);
     return saved;
@@ -799,7 +806,10 @@ class TaskService implements Tasks {
       return current;
     }
     if (workTreeLink(current) !== undefined) {
-      return this.moveChain(id, "tasks:exec-ended", (at, time, limit) => execLinkEnded(at, result, time, limit));
+      return this.moveChain(id, "tasks:exec-ended", (at, time, limit) => {
+        const ended = execLinkEnded(at, result, time, limit);
+        return ended.state === "pending" ? ended : withSentBack(ended, time, "check");
+      });
     }
     if (result.passed) return this.applyCheckPassed(current, result.changed, result.commit);
     if (result.waitForPerson === true) {
@@ -887,13 +897,14 @@ class TaskService implements Tasks {
     return saveTask(this.store, opened, "tasks:proposed-opened");
   }
 
-  completeMerge(id: string, revision?: number): Task {
+  completeMerge(id: string, revision?: number, change?: TaskChange): Task {
     const task = this.requireWorkingStep(id, "merge");
     assertMayMerge(task, revision);
     this.assertDependenciesDone(task);
     const now = this.clock();
     const next = changeTask(doneWith(task, now), now, {
       merged: task.head,
+      ...(change === undefined ? {} : { change }),
       // The checks passed on the merged content, which is what wrote main.
       ...(mergeCheckDecides(task) && task.unchecked !== task.head ? { checked: task.head } : {}),
     });
@@ -1129,13 +1140,13 @@ class TaskService implements Tasks {
     const revision = task.mergingRevision ?? task.head;
     const controller = this.running.begin(id);
     let committed = false;
-    const commit = (): void => {
+    const commit = (change?: TaskChange): void => {
       if (committed) return;
       const current = this.requireTask(id);
       if (!this.running.mergeStillActive(current, controller, revision)) {
         throw new MergeCancelledError(`the merge of task "${id}" was cancelled`);
       }
-      this.completeMerge(id, revision);
+      this.completeMerge(id, revision, change);
       committed = true;
     };
     let result;
@@ -1209,18 +1220,22 @@ class TaskService implements Tasks {
     });
     const waits = `check failed ${fails} times: ${failure}`;
     if (task.chainRun !== undefined) {
-      return this.moveChain(task.id, "tasks:check-failed", (_at, time, limit) => chainFailed(base, { reason: waits, commit }, time, limit));
+      return this.moveChain(task.id, "tasks:check-failed", (_at, time, limit) => {
+        const moved = chainFailed(base, { reason: waits, commit }, time, limit);
+        return moved.state === "pending" ? moved : withSentBack(moved, time, "check");
+      });
     }
     const move = afterCheckFailed(task, base, waits, now, this.maxCheckFailures);
+    const returning = move.kind === "wait" ? move.task : withSentBack(move.task, now, "check");
     if (move.kind === "requeue") {
       const map = taskMap(this.store);
-      map.set(task.id, move.task);
-      const waiting = this.places.refreshDependencyState(linkFailedCheck(task, move.task, now, commit), map, now);
+      map.set(task.id, returning);
+      const waiting = this.places.refreshDependencyState(linkFailedCheck(task, returning, now, commit), map, now);
       const saved = saveTask(this.store, waiting, "tasks:check-failed");
       this.places.leaveWorking(task.id);
       return saved;
     }
-    const saved = saveTask(this.store, linkFailedCheck(task, move.task, now, commit), "tasks:check-failed");
+    const saved = saveTask(this.store, linkFailedCheck(task, returning, now, commit), "tasks:check-failed");
     if (move.kind === "wait") this.places.leaveWorking(task.id);
     return saved;
   }

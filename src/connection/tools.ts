@@ -37,6 +37,9 @@ import { TASK_STATES, type Task, type Tasks } from "../tasks/types.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
 import { queueStatus } from "./queues.ts";
+import { showsReason } from "./shapes.ts";
+import { TodayError, todayStatus } from "./today.ts";
+export { showsReason } from "./shapes.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
 import type { NodeState } from "./node-link.ts";
 
@@ -229,14 +232,6 @@ function sessionSender(context: ToolContext): { readonly type: "session"; readon
   return { type: "session", id: context.grant.session };
 }
 
-/** Whether a task's reason is one a person is told: why it waits, not what an earlier state said. */
-export function showsReason(task: Task): task is Task & { readonly reason: string } {
-  return (
-    task.reason !== undefined &&
-    (task.state === "queued" || task.state === "pending" || (task.state === "working" && isFullQueueReason(task.reason)))
-  );
-}
-
 /** Where a task is now: its state, with the reason or the step a person sees. */
 export function whereIs(task: Task): Record<string, string> {
   return {
@@ -398,6 +393,26 @@ function listQueues(args: Record<string, unknown>, context: ToolContext): unknow
     agentNames: context.agentNames ?? [],
     ...(context.workerNodes === undefined ? {} : { workerNodes: context.workerNodes }),
   });
+}
+
+async function listToday(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+  const only = optionalText(args.project);
+  const served = only === undefined ? visible(context) : [projectNamed(context, only)];
+  const zone = optionalText(args.zone) ?? optionalText(args.tz);
+  try {
+    return await todayStatus({
+      served,
+      store: context.store,
+      chats: context.chats,
+      now: (context.clock ?? Date.now)(),
+      ...(zone === undefined ? {} : { zone }),
+      ...(context.tasks === undefined ? {} : { tasks: context.tasks }),
+      ...(context.models === undefined ? {} : { models: context.models }),
+    });
+  } catch (error) {
+    if (error instanceof TodayError) throw new ToolRefused(error.message);
+    throw error;
+  }
 }
 
 function listTasks(args: Record<string, unknown>, context: ToolContext): unknown {
@@ -960,6 +975,17 @@ export const TOOLS: readonly ToolDefinition[] = [
       project: string("Only this project."),
     }),
     run: listQueues,
+  },
+  {
+    name: "today",
+    description:
+      "Today in the projects you may see: what was merged or done today, the inbox entries that wait for the person now, how many tasks work now and were opened today, and the tasks a check or a review sent back today, most often first. At most 50 entries of each list, with the full counts. An IANA time zone name, the computer's by default.",
+    inputSchema: schema({
+      project: string("Only this project."),
+      zone: string("An IANA time zone name, such as Europe/Paris; the computer's when absent."),
+      tz: string("The same as zone."),
+    }),
+    run: listToday,
   },
   {
     name: "read_task",

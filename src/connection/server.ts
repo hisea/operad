@@ -125,10 +125,19 @@ export function startMcpServer(options: McpServerOptions): McpServer {
   const log = options.log ?? ((message: string) => void process.stderr.write(`${message}\n`));
   /** One stream for each session: a newer one replaces the older. */
   const streams = new Map<string, Stream>();
+  const nowOf = options.now ?? options.resources?.now;
   const resources: ResourceServer | undefined =
     options.resources === undefined
       ? undefined
-      : resourceServer({ ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }), ...options.resources, store, chats, projects, log });
+      : resourceServer({
+          ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }),
+          ...options.resources,
+          ...(nowOf === undefined ? {} : { now: nowOf }),
+          store,
+          chats,
+          projects,
+          log,
+        });
 
   const events = (token: string, grant: SessionGrant): Response => {
     const encoder = new TextEncoder();
@@ -211,7 +220,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
         headers: { "www-authenticate": "Bearer" },
       });
     }
-    markSessionTokenUsed(store, grant.session, options.now ?? options.resources?.now ?? Date.now);
+    markSessionTokenUsed(store, grant.session, nowOf ?? Date.now);
     if (new URL(request.url).pathname !== MCP_PATH) return new Response("not found", { status: 404 });
     if (request.method === "GET") {
       // A quiet stream is not an idle connection.
@@ -239,7 +248,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       ...(homeOf(options) === undefined ? {} : { home: homeOf(options) }),
       ...(agentNamesOf(options) === undefined ? {} : { agentNames: agentNamesOf(options) }),
       ...(modelsOf(options) === undefined ? {} : { models: modelsOf(options) }),
-      ...(options.now === undefined ? {} : { clock: options.now }),
+      ...(nowOf === undefined ? {} : { clock: nowOf }),
       ...(options.memoryWritten === undefined ? {} : { memoryWritten: options.memoryWritten }),
       ...((options.tasks ?? options.resources?.tasks) === undefined
         ? {}

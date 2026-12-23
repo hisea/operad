@@ -41,6 +41,7 @@ import {
 } from "./facts.ts";
 import {
   assertWhere,
+  canonical,
   encodeCursor,
   listCursor,
   matchesWhere,
@@ -163,17 +164,36 @@ const PLAIN_FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * the same JSON type and value; a missing field matches no filter, not even null.
  */
 function whereClause(field: string, value: FilterValue): { sql: string; params: (string | number)[] } {
-  const path = `$."${field}"`;
-  if (value === null) return { sql: "json_type(data, ?) = 'null'", params: [path] };
-  if (value === true) return { sql: "json_type(data, ?) = 'true'", params: [path] };
-  if (value === false) return { sql: "json_type(data, ?) = 'false'", params: [path] };
+  const path = `$.${field}`;
+  if (value === null) return { sql: `json_type(data, '${path}') = 'null'`, params: [] };
+  if (value === true) return { sql: `json_type(data, '${path}') = 'true'`, params: [] };
+  if (value === false) return { sql: `json_type(data, '${path}') = 'false'`, params: [] };
   if (typeof value === "number") {
     return {
-      sql: "json_type(data, ?) IN ('integer', 'real') AND json_extract(data, ?) = ?",
-      params: [path, path, value],
+      sql: `json_type(data, '${path}') IN ('integer', 'real') AND json_extract(data, '${path}') = ?`,
+      params: [value],
     };
   }
-  return { sql: "json_type(data, ?) = 'text' AND json_extract(data, ?) = ?", params: [path, path, value] };
+  return { sql: `json_type(data, '${path}') = 'text' AND json_extract(data, '${path}') = ?`, params: [value] };
+}
+
+/** Checks one range of a field and returns it. */
+function checkedRange(
+  field: string,
+  range: { readonly from?: number | undefined; readonly to?: number | undefined },
+  label: string,
+): { readonly from?: number | undefined; readonly to?: number | undefined } {
+  if (!PLAIN_FIELD.test(field)) throw new InvalidPayloadError(`${label}: range.${field}: a field name is letters, digits and _`);
+  if (typeof range !== "object" || range === null || Array.isArray(range)) {
+    throw new InvalidPayloadError(`${label}: range.${field}: must be an object with from or to`);
+  }
+  for (const [key, value] of Object.entries(range)) {
+    if (key !== "from" && key !== "to") throw new InvalidPayloadError(`${label}: range.${field}.${key}: is not from or to`);
+    if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) {
+      throw new InvalidPayloadError(`${label}: range.${field}.${key}: must be a number`);
+    }
+  }
+  return range;
 }
 
 function sameObject(fact: Fact, object: ObjectRef | undefined): boolean {
@@ -664,8 +684,11 @@ class SqliteStore implements Store {
     const label = `list "${type}"`;
     assertWhere(options.where, label);
     const where = options.where ?? {};
-    // A cursor belongs to its `where` and its `prefix`: another of either reads another range.
-    const filter = whereFingerprint(where);
+    const ranges = Object.fromEntries(
+      Object.entries(options.range ?? {}).map(([field, range]) => [field, checkedRange(field, range, label)]),
+    );
+    // A cursor belongs to its `where`, `range` and `prefix`; another of any reads another range.
+    const filter = Object.keys(ranges).length === 0 ? whereFingerprint(where) : canonical({ where, range: ranges });
     const fingerprint = options.prefix === undefined ? filter : JSON.stringify([filter, options.prefix]);
     const after = listCursor(type, options, fingerprint);
     const limit = pageLimit(options.limit);
@@ -694,6 +717,16 @@ class SqliteStore implements Store {
       const clause = whereClause(field, value);
       clauses.push(clause.sql);
       params.push(...clause.params);
+    }
+    for (const [field, range] of Object.entries(ranges)) {
+      if (range.from !== undefined) {
+        clauses.push(`json_extract(data, '$.${field}') >= ?`);
+        params.push(range.from);
+      }
+      if (range.to !== undefined) {
+        clauses.push(`json_extract(data, '$.${field}') <= ?`);
+        params.push(range.to);
+      }
     }
     let sql = `SELECT type, id, data, version, cause, time FROM objects WHERE ${clauses.join(" AND ")} ORDER BY id`;
     if (allInSql) {

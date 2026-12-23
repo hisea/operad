@@ -44,6 +44,7 @@ const BOT_TOOLS = [
   "run_scheduled_now",
   "search_manual",
   "search_memory",
+  "today",
   "write_memory",
 ];
 

@@ -37,6 +37,14 @@ export function taskTextId(task: string, field: (typeof TASK_TEXT_FIELDS)[number
 /** The object type of what a session was told of one task (schema version 5). */
 export const TOLD_OBJECT_TYPE = "mcp-told";
 
+/** The object type of one automatic return of a task to work. */
+export const TASK_RETURN_OBJECT_TYPE = "task-return";
+
+/** The id of a task's return to work at its place from 0. */
+export function taskReturnId(task: string, index: number): string {
+  return `${task}/${String(index).padStart(8, "0")}`;
+}
+
 /** The id of what a session was told of a task: the session, "/", and the task's id. */
 export function toldId(session: string, task: string): string {
   return `${session}/${task}`;
@@ -154,6 +162,8 @@ export const SCHEMA = `
     ON facts (object_type, object_id, seq);
   CREATE INDEX IF NOT EXISTS facts_by_kind
     ON facts (kind, seq);
+  CREATE INDEX IF NOT EXISTS facts_by_time
+    ON facts (object_type, time, seq);
   CREATE TABLE IF NOT EXISTS appends (
     idempotency_key TEXT PRIMARY KEY,
     first_seq       INTEGER NOT NULL,
@@ -168,6 +178,14 @@ export const SCHEMA = `
     time    INTEGER NOT NULL,
     PRIMARY KEY (type, id)
   );
+  CREATE INDEX IF NOT EXISTS objects_task_state
+    ON objects (type, json_extract(data, '$.state'));
+  CREATE INDEX IF NOT EXISTS objects_task_created
+    ON objects (type, json_extract(data, '$.createdAt'));
+  CREATE INDEX IF NOT EXISTS objects_task_updated
+    ON objects (type, json_extract(data, '$.updatedAt'));
+  CREATE INDEX IF NOT EXISTS objects_return_at
+    ON objects (type, json_extract(data, '$.at'));
 `;
 
 /** True when an open would have to change a current store's schema. */
@@ -177,7 +195,12 @@ export function schemaNeedsWork(database: Database): boolean {
     !hasTable(database, "objects") ||
     !hasTable(database, "appends") ||
     !hasIndex(database, "facts_by_object") ||
-    !hasIndex(database, "facts_by_kind")
+    !hasIndex(database, "facts_by_kind") ||
+    !hasIndex(database, "facts_by_time") ||
+    !hasIndex(database, "objects_task_state") ||
+    !hasIndex(database, "objects_task_created") ||
+    !hasIndex(database, "objects_task_updated") ||
+    !hasIndex(database, "objects_return_at")
   );
 }
 
