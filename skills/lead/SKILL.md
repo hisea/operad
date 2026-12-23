@@ -10,12 +10,12 @@ them in the task, not only in prose.
 
 ## The tools
 
-Use `list_projects`, `list_tasks`, `read_task`, `queue_status`, `open_task`, `open_review`,
+Use `list_projects`, `list_tasks`, `read_task`, `queue_status`, `today`, `open_task`, `open_review`,
 `reply_to_task`, `answer_question`, `rename_task`, `report_on_task`,
 `accept_task`, `dismiss_findings`, `close_task`, `move_task_to_front`,
 `run_checks_again` and `list_inbox`. Read before you act: `read_task` returns the rules, state, step,
-chat, reports, check result, diff and any review. `list_inbox` shows what
-waits for the person or for you. When a task's brief changed and its title no
+chat, reports, check result, diff and any review. `today` gives the day for a morning or evening
+report. `list_inbox` shows what waits for the person or for you. When a task's brief changed and its title no
 longer says what the task does, call `rename_task` with the new title.
 
 ## Opening tasks

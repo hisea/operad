@@ -9,7 +9,7 @@ import { chainMayBeAccepted, checksFailedOn, mergeCheckDecides, replyReturn } fr
 import { MergeCancelledError, TaskAuthorisationError, TaskClosedError, TaskStateError } from "./errors.ts";
 import { replyLinks } from "./links.ts";
 import { changeTask } from "./task-record.ts";
-import { doneWith, mergingOrWaiting, NO_AGENT, pendingWith, queuedAgain, workingAgain } from "./task-moves.ts";
+import { doneWith, mergingOrWaiting, NO_AGENT, pendingWith, queuedAgain, withSentBack, workingAgain } from "./task-moves.ts";
 import {
   closedReason,
   mergeInProgress,
@@ -191,9 +191,9 @@ export function afterCheckFailed(
   // It held no place at its check, so it waits for one, as after a review.
   if (task.checkUnplaced === true) {
     const queued = queuedAgain(failed, now, prepare ? "prepare" : undefined);
-    return { kind: "requeue", task: changeTask(queued, now, { prepareCancelled: undefined }) };
+    return { kind: "requeue", task: withSentBack(changeTask(queued, now, { prepareCancelled: undefined }), now, "check") };
   }
-  return { kind: "again", task: workingAgain(failed, now, prepare) };
+  return { kind: "again", task: withSentBack(workingAgain(failed, now, prepare), now, "check") };
 }
 
 export interface CheckPlaces {

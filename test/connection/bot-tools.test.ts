@@ -23,6 +23,7 @@ const BOT_TOOLS = [
   "add_project",
   "change_schedule",
   "close_task",
+  "doctor",
   "list_inbox",
   "list_projects",
   "list_scheduled",
@@ -44,6 +45,7 @@ const BOT_TOOLS = [
   "run_scheduled_now",
   "search_manual",
   "search_memory",
+  "today",
   "write_memory",
 ];
 

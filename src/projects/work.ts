@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { isMissingFile } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { linkChainOf, type TaskLink } from "../tasks/links.ts";
-import type { Task } from "../tasks/types.ts";
+import type { Task, TaskChange } from "../tasks/types.ts";
 import { execLogName } from "./exec-link.ts";
 import { baseRef, git } from "./git.ts";
 import { projectLogDirectoryFor, safeLogName, type ProjectLogLocation } from "./log.ts";
@@ -87,4 +87,17 @@ export function diffSummary(
   const base = baseRef(resolveRemote(projectPath, settings));
   const result = git(projectPath, ["diff", "--stat=100", `${base}...${commit}`]);
   return result.ok ? result.out : undefined;
+}
+
+/** The size of the change of a commit against a base, in one git call, or undefined when git cannot tell. */
+export function changeSize(projectPath: string, base: string, commit: string): TaskChange | undefined {
+  const result = git(projectPath, ["diff", "--shortstat", `${base}...${commit}`]);
+  if (!result.ok) return undefined;
+  const stat = result.out.trim();
+  if (stat.length === 0) return { files: 0, added: 0, removed: 0 };
+  const files = /(\d+) files? changed/.exec(stat);
+  if (files === null) return undefined;
+  const added = /(\d+) insertions?\(\+\)/.exec(stat);
+  const removed = /(\d+) deletions?\(-\)/.exec(stat);
+  return { files: Number(files[1]), added: Number(added?.[1] ?? 0), removed: Number(removed?.[1] ?? 0) };
 }

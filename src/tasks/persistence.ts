@@ -2,9 +2,11 @@
 
 import {
   TASK_MESSAGE_OBJECT_TYPE,
+  TASK_RETURN_OBJECT_TYPE,
   TASK_TEXT_FIELDS,
   TASK_TEXT_OBJECT_TYPE,
   taskMessageId,
+  taskReturnId,
   taskTextId,
 } from "../store/index.ts";
 import type { JsonObject, JsonValue, ObjectRef, ObjectWrite, Store } from "../store/index.ts";
@@ -19,6 +21,7 @@ import type {
   ChainRun,
   OpenerKind,
   Task,
+  TaskChange,
   TaskDoneRule,
   TaskFinding,
   TaskFindingSeverity,
@@ -28,6 +31,7 @@ import type {
   TaskReport,
   TaskReview,
   TaskRules,
+  TaskSentBack,
   TaskStart,
   TaskState,
   TaskStep,
@@ -193,6 +197,27 @@ function decodeWaived(value: unknown): string[] {
   return [];
 }
 
+function decodeChange(value: unknown): TaskChange | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) throw new TaskRuleError("change in the stored task is not an object");
+  return {
+    files: number(value.files, "change.files"),
+    added: number(value.added, "change.added"),
+    removed: number(value.removed, "change.removed"),
+  };
+}
+
+function decodeSentBack(value: unknown): readonly TaskSentBack[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new TaskRuleError("sentBack in the stored task is not an array");
+  return value.map((item) => {
+    if (!isRecord(item)) throw new TaskRuleError("a sent back event in the stored task is not an object");
+    const by = text(item.by, "sentBack.by");
+    if (by !== "check" && by !== "review") throw new TaskRuleError("sentBack.by in the stored task is not known");
+    return { at: number(item.at, "sentBack.at"), by };
+  });
+}
+
 function decodeFailedRerun(value: unknown): FailedRerun {
   if (!isRecord(value)) {
     throw new TaskRuleError("a failed rerun in the stored task is not an object");
@@ -333,6 +358,8 @@ function decodeTask(id: string, data: JsonObject, beside: Beside): Task {
   const chainRun = decodeChainRun(data.chainRun);
   const title = optionalText(data.title);
   const brief = optionalText(data.brief);
+  const change = decodeChange(data.change);
+  const sentBack = decodeSentBack(data.sentBack);
   const openerText = optionalText(textOf("openerText"));
   const review = decodeReview(data.review);
   const treeOf = optionalText(data.treeOf);
@@ -382,6 +409,8 @@ function decodeTask(id: string, data: JsonObject, beside: Beside): Task {
     ...(lastFailure === undefined ? {} : { lastFailure }),
     ...(acceptedBy === undefined ? {} : { acceptedBy }),
     ...(result === undefined ? {} : { result }),
+    ...(change === undefined ? {} : { change }),
+    ...(sentBack === undefined ? {} : { sentBack }),
     ...(mergingRevision === undefined ? {} : { mergingRevision }),
     ...(changed === undefined ? {} : { changed }),
     ...(stepAt === undefined ? {} : { stepAt }),
@@ -545,6 +574,12 @@ function encodeTask(task: Task): JsonObject {
   };
   if (task.title !== undefined) data.title = task.title;
   if (task.brief !== undefined) data.brief = task.brief;
+  if (task.change !== undefined) {
+    data.change = { files: task.change.files, added: task.change.added, removed: task.change.removed };
+  }
+  if (task.sentBack !== undefined) {
+    data.sentBack = task.sentBack.map((event) => ({ at: event.at, by: event.by }));
+  }
   if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
   if (task.treeOf !== undefined) data.treeOf = task.treeOf;
   if (task.reviewAutomatic === true) data.reviewAutomatic = true;
@@ -658,6 +693,7 @@ export function taskRowRefs(task: Task): readonly ObjectRef[] {
     { type: TASK_OBJECT_TYPE, id: task.id },
     ...TASK_TEXT_FIELDS.map((field) => ({ type: TASK_TEXT_OBJECT_TYPE, id: taskTextId(task.id, field) })),
     ...task.messages.map((_, place) => ({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place) })),
+    ...(task.sentBack ?? []).map((_, index) => ({ type: TASK_RETURN_OBJECT_TYPE, id: taskReturnId(task.id, index) })),
   ];
 }
 
@@ -848,7 +884,21 @@ export function saveTasks(store: Store, tasks: readonly Task[], cause: string): 
   const copy = copyOf(store);
   const timed = tasks.map((task) => withStepAt(task, copy.entry(task.id)?.task));
   const pending = timed.map((task) => taskWrites(store, task));
-  const stored = store.putMany(pending.flatMap((item) => item.writes), cause);
+  const returns: ObjectWrite[] = [];
+  for (const task of timed) {
+    const before = copy.entry(task.id)?.task;
+    const events = task.sentBack ?? [];
+    for (let index = before?.sentBack?.length ?? 0; index < events.length; index += 1) {
+      const event = events[index];
+      if (event === undefined) continue;
+      returns.push({
+        type: TASK_RETURN_OBJECT_TYPE,
+        id: taskReturnId(task.id, index),
+        data: { taskId: task.id, at: event.at, by: event.by },
+      });
+    }
+  }
+  const stored = store.putMany([...pending.flatMap((item) => item.writes), ...returns], cause);
   let end = 0;
   return pending.map(({ task, beside, writes }) => {
     // A task's own row is the last of its writes.
@@ -898,6 +948,31 @@ export function readTasks(
   where: Readonly<Record<string, string>> = {},
 ): readonly Task[] {
   return copyOf(store).select(where);
+}
+
+/** Reads one task straight from its row, without filling the in-memory copy. */
+export function readTaskStored(store: Store, id: string): Task | undefined {
+  const stored = store.get(TASK_OBJECT_TYPE, id);
+  if (stored === undefined) return undefined;
+  return taskOf(entryOf(id, stored.version, stored.data, readBeside(store, id)(id)));
+}
+
+/** Reads the tasks matching top-level filters straight from their rows, in id order. */
+export function readTasksStored(store: Store, where: Readonly<Record<string, string>> = {}): readonly Task[] {
+  const tasks: Task[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = store.list(TASK_OBJECT_TYPE, {
+      where,
+      ...(cursor === undefined ? {} : { cursor }),
+      limit: PAGE_LIMIT,
+    });
+    for (const stored of page.objects) {
+      tasks.push(taskOf(entryOf(stored.id, stored.version, stored.data, readBeside(store, stored.id)(stored.id))));
+    }
+    if (page.next === undefined) return tasks;
+    cursor = page.next;
+  }
 }
 
 /** All tasks by id and by what relates them, read-only. */

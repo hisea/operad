@@ -9,6 +9,7 @@ export { agentCapabilities, agentGoesOn, type AgentCapabilities } from "./capabi
 export * from "./fake.ts";
 export * from "./failures.ts";
 export * from "./limits.ts";
+export { AGENT_PROGRAMS } from "./programs.ts";
 export { agentProgramFound, catalogModelName,
   readOnce, createModelCatalog, modelDisplayNameOf, modelOptionOf, NO_MODEL_CATALOG, type ModelAnswer, type ModelCatalog, type ModelCatalogOptions } from "./models.ts";
 export { MODEL_DISPLAY_NAME_MAX, modelDisplayName, modelOption, modelValues, uniqueModels, type ModelOption } from "./model-ask.ts";

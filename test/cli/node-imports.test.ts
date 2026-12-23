@@ -58,6 +58,7 @@ describe("the worker node's command", () => {
       "src/platform/pty-start-gate.ts",
       "src/platform/pty.ts",
       "src/platform/serve-presence.ts",
+      "src/platform/service.ts",
       "src/platform/sqlite-open.ts",
       "src/platform/start-program.ts",
       "src/platform/step-reap.ts",

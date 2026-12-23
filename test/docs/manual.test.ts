@@ -162,6 +162,8 @@ const NOT_SETTINGS = new Set([
   "accept_task", "answer_question", "change_schedule", "close_task", "dismiss_findings", "list_inbox", "list_projects", "list_scheduled",
   "list_tasks", "move_task_to_front", "open_review", "open_task", "pause_scheduled", "propose_settings_change", "read_project_settings",
   "queue_status", "read_task", "rename_task", "reply_to_task", "report_on_task", "resume_scheduled", "run_checks_again", "run_scheduled_now",
+  "today", "zone",
+  "doctor", "ageMs",
 ]);
 
 describe("what the manual says", () => {

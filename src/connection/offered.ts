@@ -25,14 +25,24 @@ function allTools(): readonly ToolDefinition[] {
   return [...TOOLS, ...SCHEDULE_TOOLS];
 }
 
-/** The tools a session with this grant sees and may call. */
-export function toolsOffered(grant: SessionGrant): readonly ToolDefinition[] {
+/** Whether this session gets the read-only doctor tool: bots' chats and leads, not a task's agent. */
+export function offersDoctorTool(grant: SessionGrant, taskAgent = false): boolean {
+  return grant.task !== true && !taskAgent;
+}
+
+/** The tools a session with this grant sees and may call; `taskAgent` is true when its session is a task's. */
+export function toolsOffered(grant: SessionGrant, taskAgent = false): readonly ToolDefinition[] {
   if (grant.bot !== undefined && botOfApartChat(grant.session) === grant.bot) {
     return BOT_OWN_TOOLS.filter((tool) => REVIEW_TOOL_NAMES.includes(tool.name));
   }
+  const doctor = offersDoctorTool(grant, taskAgent);
   if (grant.bot !== undefined) {
-    return [...allTools(), ...BOT_OWN_TOOLS, ...BOT_MEMORY_TOOLS, ...PROJECT_TOOLS, ...MANUAL_TOOLS].filter((tool) => BOT_TOOL_NAMES.includes(tool.name));
+    return [...allTools(), ...BOT_OWN_TOOLS, ...BOT_MEMORY_TOOLS, ...PROJECT_TOOLS, ...MANUAL_TOOLS].filter(
+      (tool) => BOT_TOOL_NAMES.includes(tool.name) && (tool.name !== "doctor" || doctor),
+    );
   }
   // An agent of a task has no token of the server, so what is left leads tasks: it reads the manual too.
-  return [...allTools(), ...MANUAL_TOOLS, ...(offersSettingsTools(grant) ? SETTINGS_TOOLS : [])];
+  return [...allTools(), ...MANUAL_TOOLS, ...(offersSettingsTools(grant) ? SETTINGS_TOOLS : [])].filter(
+    (tool) => tool.name !== "doctor" || doctor,
+  );
 }

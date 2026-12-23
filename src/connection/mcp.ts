@@ -45,6 +45,13 @@ export function rpcFailure(id: RpcId | null, code: number, message: string): Rpc
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
+function isTaskAgent(context: ToolContext): boolean {
+  if (context.grant.bot !== undefined) return false;
+  const session = context.grant.session;
+  if (context.tasks?.get(session) !== undefined) return true;
+  return context.served.some((project) => project.projects.tasks.get(session) !== undefined);
+}
+
 async function callTool(sent: unknown, context: ToolContext): Promise<unknown> {
   // The one place a session's words enter operad through its tools: everything of the call, the names of keys
   // and the tool's name too, is masked with the one set before it is checked or run, so that no refusal,
@@ -54,7 +61,7 @@ async function callTool(sent: unknown, context: ToolContext): Promise<unknown> {
     throw new RpcError(RPC_ERRORS.params, "tools/call needs a tool name");
   }
   const name = params.name;
-  const tool = toolsOffered(context.grant).find((item) => item.name === name);
+  const tool = toolsOffered(context.grant, isTaskAgent(context)).find((item) => item.name === name);
   if (tool === undefined) throw new RpcError(RPC_ERRORS.params, `unknown tool "${name}"`);
   let args: Record<string, unknown>;
   try {
@@ -88,7 +95,7 @@ async function dispatch(method: string, params: unknown, context: ToolContext): 
       return {};
     case "tools/list":
       return {
-        tools: toolsOffered(context.grant).map(({ name, description, inputSchema }) => ({
+        tools: toolsOffered(context.grant, isTaskAgent(context)).map(({ name, description, inputSchema }) => ({
           name,
           description,
           inputSchema,

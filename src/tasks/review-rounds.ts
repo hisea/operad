@@ -323,9 +323,11 @@ export class ReviewRounds {
     const text = `${header}\n${lines.join("\n")}`;
     if (reviewed.chainRun !== undefined && inReview) {
       const reason = `review found major problems ${majorRounds} times`;
-      this.tasks.moveChain(reviewed.id, "tasks:review-returned", (at, now, limit) => chainFailed(at, { text, reason }, now, limit));
+      this.tasks.moveChain(reviewed.id, "tasks:review-returned", (at, now, limit) =>
+        chainFailed(at, { text, reason, sentBackBy: "review" }, now, limit),
+      );
     } else {
-      this.tasks.reply(reviewed.id, text, { sender: { type: "server" } });
+      this.tasks.reply(reviewed.id, text, { sender: { type: "server" }, sentBackBy: "review" });
     }
     this.schedule();
   }

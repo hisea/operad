@@ -30,6 +30,8 @@ export interface SessionGrant {
    * the token's own record, not a name the session chose.
    */
   readonly bot?: string;
+  /** True when the token is for a task's agent, not a bot's chat or a lead. */
+  readonly task?: boolean;
   readonly createdAt: number;
   readonly lastUsedAt?: number;
 }
@@ -51,7 +53,7 @@ function storedGrants(store: Store): StoredGrant[] {
       limit: 1000,
     });
     for (const object of page.objects) {
-      const { hash, projects, createdAt, lastUsedAt, bot } = object.data;
+      const { hash, projects, createdAt, lastUsedAt, bot, task } = object.data;
       if (typeof hash !== "string" || !Array.isArray(projects) || typeof createdAt !== "number") {
         continue;
       }
@@ -61,6 +63,7 @@ function storedGrants(store: Store): StoredGrant[] {
         createdAt,
         projects: projects.filter((item): item is string => typeof item === "string"),
         ...(typeof bot === "string" && bot.length > 0 ? { bot } : {}),
+        ...(task === true ? { task: true } : {}),
         ...(typeof lastUsedAt === "number" ? { lastUsedAt } : {}),
       });
     }
@@ -75,6 +78,7 @@ function publicGrant(grant: StoredGrant): SessionGrant {
     projects: grant.projects,
     createdAt: grant.createdAt,
     ...(grant.bot === undefined ? {} : { bot: grant.bot }),
+    ...(grant.task === true ? { task: true } : {}),
     ...(grant.lastUsedAt === undefined ? {} : { lastUsedAt: grant.lastUsedAt }),
   };
 }
@@ -87,7 +91,7 @@ export function grantSees(grant: SessionGrant, project: string): boolean {
 /** Makes a session's token. A session has one: an earlier token stops working. */
 export function createSessionToken(
   store: Store,
-  input: { readonly session: string; readonly projects: readonly string[]; readonly bot?: string },
+  input: { readonly session: string; readonly projects: readonly string[]; readonly bot?: string; readonly task?: boolean },
   clock: () => number = Date.now,
 ): { readonly token: string; readonly grant: SessionGrant } {
   if (input.session.trim().length === 0) throw new Error("a token needs a session id");
@@ -105,6 +109,7 @@ export function createSessionToken(
     projects: [...input.projects],
     createdAt: clock(),
     ...(input.bot === undefined ? {} : { bot: input.bot }),
+    ...(input.task === true ? { task: true } : {}),
   };
   store.put(
     TOKEN_OBJECT_TYPE,
@@ -114,6 +119,7 @@ export function createSessionToken(
       projects: [...grant.projects],
       createdAt: grant.createdAt,
       ...(grant.bot === undefined ? {} : { bot: grant.bot }),
+      ...(grant.task === true ? { task: true } : {}),
     },
     "connection:token-created",
   );
