@@ -19,7 +19,7 @@ export interface AgentCapabilities {
   readonly goesOn: readonly AccessLevel[];
   /** The efforts the agent knows; none for an agent without them. */
   readonly efforts: readonly string[];
-  /** Whether the agent takes skill folders; false for an agent that ignores them. */
+  /** Whether the agent is given skill folders, loaded by itself or listed in its prompt; false for an agent that ignores them. */
   readonly skills: boolean;
   /** Whether the agent can be given operad's own tools as an MCP server. */
   readonly mcp: boolean;
@@ -27,10 +27,10 @@ export interface AgentCapabilities {
 
 const BY_AGENT: Readonly<Record<string, AgentCapabilities>> = {
   claude: { access: ACCESS_LEVELS, goesOn: ACCESS_LEVELS, efforts: CLAUDE_EFFORTS, skills: true, mcp: true },
-  codex: { access: CODEX_ACCESS, goesOn: ACCESS_LEVELS, efforts: CODEX_EFFORTS, skills: false, mcp: true },
-  grok: { access: GROK_ACCESS, goesOn: ACCESS_LEVELS, efforts: GROK_EFFORTS, skills: false, mcp: true },
+  codex: { access: CODEX_ACCESS, goesOn: ACCESS_LEVELS, efforts: CODEX_EFFORTS, skills: true, mcp: true },
+  grok: { access: GROK_ACCESS, goesOn: ACCESS_LEVELS, efforts: GROK_EFFORTS, skills: true, mcp: true },
   // agy loads a session with the agent it was opened with, so a read-only one cannot be held to it again.
-  agy: { access: AGY_ACCESS, goesOn: ACCESS_LEVELS.filter((level) => level !== "plan"), efforts: AGY_EFFORTS, skills: false, mcp: true },
+  agy: { access: AGY_ACCESS, goesOn: ACCESS_LEVELS.filter((level) => level !== "plan"), efforts: AGY_EFFORTS, skills: true, mcp: true },
   radian: { access: ACCESS_LEVELS, goesOn: ACCESS_LEVELS, efforts: [], skills: false, mcp: true },
   pi: { access: ACCESS_LEVELS, goesOn: ACCESS_LEVELS, efforts: PI_EFFORTS, skills: true, mcp: true },
 };

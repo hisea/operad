@@ -3,6 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { CodexAdapter } from "../../../src/agents/codex/index.ts";
 import { cleanupTempRoots, runSession, tempRoot } from "../support.ts";
+import { ASK_FOR_THE_WORD, SKILL_WORD, wordSkillIn } from "../skill-folder.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -30,6 +31,21 @@ describe("the real codex app-server", () => {
         .join("");
       expect(text.toLowerCase()).toContain("pong");
       expect(typeof end.sessionId).toBe("string");
+    },
+    300_000,
+  );
+
+  test.skipIf(!enabled)(
+    "a skill asked for by its description is read from its file",
+    async () => {
+      const root = await tempRoot();
+      const skill = wordSkillIn(await tempRoot());
+      const { events, end } = await runSession(
+        await new CodexAdapter().start({ cwd: root, prompt: ASK_FOR_THE_WORD, access: { denyPaths: [skill], readPaths: [skill] }, skills: [skill] }),
+      );
+      expect(end.reason).toBe("done");
+      expect(events.some((event) => event.type === "question")).toBe(false);
+      expect(events.map((event) => (event.type === "text" ? event.text : "")).join("")).toContain(SKILL_WORD);
     },
     300_000,
   );

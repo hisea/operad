@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { GrokAdapter, type GrokAdapterOptions } from "../../../src/agents/grok/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import { cleanStandInRoots, standIn } from "../stand-in-root.ts";
+import { SKILL_BODY, skillFolderIn } from "../skill-folder.ts";
 import { cleanupTempRoots, runSession } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -102,6 +103,19 @@ describe("the grok adapter", () => {
     if (ends === undefined) return;
     expect(end.reason).toBe(ends === "done" ? "done" : "failed");
     if (ends !== "done") expect(end.message).toContain(ends);
+  });
+
+  test("a new session is told the list of its skills with no body, and one that goes on is not", async () => {
+    const env = await setup("done");
+    const skill = skillFolderIn(env.root, "pdf", "Reads PDF files");
+    const given = { ...request(env, { level: "full" }), skills: [skill] };
+    await runSession(await env.adapter.start(given));
+    await runSession(await env.adapter.resume({ ...given, sessionId: "fake-grok-session" }));
+    const [first, later] = env.paramsOf("session/prompt").map((params) => (params["prompt"] as { text: string }[])[0]?.text);
+    expect(first).toContain(`- pdf: Reads PDF files (${join(skill, "SKILL.md")})`);
+    expect(first).toEndWith("\n\nhello");
+    expect(first).not.toContain(SKILL_BODY);
+    expect(later).toBe("hello");
   });
 
   test("tool updates become start and end events with masked summaries", async () => {

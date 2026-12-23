@@ -193,6 +193,7 @@ export function roundRequest(given: RoundGiven, start: RoundStart, gifts: RoundG
     ...(effort === undefined ? {} : { effort }),
     ...(node === undefined ? {} : { node }),
     ...(skills.length === 0 ? {} : { skills }),
+    ...(skills.length > 0 && start.memory === "again" ? { skillsAgain: true } : {}),
     ...(tools === undefined ? {} : { operad: tools.operad }),
     ...(mcp === undefined || mcp.servers.length === 0 ? {} : { mcpServers: mcp.servers }),
     ...(keeping === undefined ? {} : { compact: { at: keeping.compactAt, flush: keeping.save } }),

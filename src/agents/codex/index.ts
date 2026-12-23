@@ -14,6 +14,7 @@ import { watchLevel, type LevelWatch } from "../runtime/level-watch.ts";
 import { AgentProcess, directoryProblem } from "../runtime/process.ts";
 import { GrantTracker, SessionRuntime } from "../runtime/session.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
+import { sessionPrompt } from "../worker/skills.ts";
 import { AppServerClient, type AppServerEnd } from "./app-server.ts";
 import { allowsCall, answerQuestions, type CodexAsks } from "./asks.ts";
 import { brokenEnding, codexEndingOf, type CodexEnding, type CodexRunResult } from "./end.ts";
@@ -255,7 +256,7 @@ function clientOf(plan: CodexPlan, server: CodexServer): AppServerClient {
   }));
   return new AppServerClient({
     cwd,
-    prompt: [{ type: "text", text: request.prompt, text_elements: [] }],
+    prompt: [{ type: "text", text: sessionPrompt(request, resumeSession), text_elements: [] }],
     ...(resumeSession === undefined ? {} : { resumeSession }),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),

@@ -6,6 +6,8 @@ import { defaultProjectSettings } from "../../../src/tasks/project-settings.ts";
 import { CodexAdapter, SANDBOX_MODE, APPROVAL_POLICY, type CodexAdapterOptions } from "../../../src/agents/codex/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import { cleanStandInRoots, standIn } from "../stand-in-root.ts";
+import { SKILL_BODY, skillFolderIn } from "../skill-folder.ts";
+import { join } from "node:path";
 import { alive, cleanupTempRoots, manualClock, runSession, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -363,6 +365,19 @@ describe("the codex adapter", () => {
     expect(env.paramsOf("thread/resume")[0]?.excludeTurns).toBe(true);
     expect(JSON.stringify(events)).not.toContain("an earlier message");
     expect(events.some((event) => event.type === "tool-start" && event.id === "old1")).toBe(false);
+  });
+
+  test("a new session is told the list of its skills with no body, and one that goes on is not", async () => {
+    const env = await setup("done");
+    const skill = skillFolderIn(env.root, "pdf", "Reads PDF files");
+    const given = { ...accessOf(env, {}), skills: [skill] };
+    await runSession(await env.adapter.start(given));
+    await runSession(await env.adapter.resume({ ...given, sessionId: "fake-thread-1" }));
+    const [first, later] = env.paramsOf("turn/start").map((params) => (params["input"] as { text: string }[])[0]?.text);
+    expect(first).toContain(`- pdf: Reads PDF files (${join(skill, "SKILL.md")})`);
+    expect(first).toEndWith("\n\nhello");
+    expect(first).not.toContain(SKILL_BODY);
+    expect(later).toBe("hello");
   });
 
   test("a turn that ends without a status fails the run and keeps the text", async () => {

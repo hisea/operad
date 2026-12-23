@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { AGY_TOOL_TABLE, AgyAdapter, type AgyAdapterOptions } from "../../../src/agents/agy/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import { cleanStandInRoots, standIn } from "../stand-in-root.ts";
+import { SKILL_BODY, skillFolderIn } from "../skill-folder.ts";
 import { cleanupTempRoots, manualClock, runSession, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -65,6 +66,19 @@ describe("the agy adapter", () => {
     expect(
       events.some((event) => event.type === "thinking" && event.text === "thinking about it"),
     ).toBe(true);
+  });
+
+  test("a new session is told the list of its skills with no body, and one that goes on is not", async () => {
+    const env = await setup("done");
+    const skill = skillFolderIn(env.root, "pdf", "Reads PDF files");
+    const given = { ...request(env, { level: "full" }), skills: [skill] };
+    await runSession(await env.adapter.start(given));
+    await runSession(await env.adapter.resume({ ...given, sessionId: "fake-agy-session" }));
+    const [first, later] = promptTextsOf(env);
+    expect(first).toContain(`- pdf: Reads PDF files (${join(skill, "SKILL.md")})`);
+    expect(first).toEndWith("\n\nhello");
+    expect(first).not.toContain(SKILL_BODY);
+    expect(later).toBe("hello");
   });
 
   test("agy's words arrive from agent_message_chunk updates that carry a message id", async () => {
