@@ -75,7 +75,12 @@ export interface EditorCalls {
   readonly run: (program: string, args: string[]) => Promise<{ readonly code?: number | null; readonly stderr: string }>;
 }
 
+/** Whether two states draw the same rows: equal states made by two reads are one state to the page. */
+const sameState = (a: EditorState, b: EditorState): boolean => JSON.stringify(a) === JSON.stringify(b);
+
 export class EditorChoice {
+  private shown: EditorState = NO_EDITORS;
+
   constructor(
     private readonly calls: EditorCalls,
     private readonly show: (state: EditorState) => void,
@@ -87,7 +92,11 @@ export class EditorChoice {
     const asked = KNOWN_EDITORS.map((editor) => editor.id);
     if (saved !== undefined && !asked.includes(saved.id)) asked.push(saved.id);
     const state = editorState(saved, await this.calls.installed(asked));
-    this.show(state);
+    // Showing an equal state again would make the rows anew, and a press that falls meanwhile is lost.
+    if (!sameState(state, this.shown)) {
+      this.shown = state;
+      this.show(state);
+    }
     return state;
   }
 

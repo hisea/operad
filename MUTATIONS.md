@@ -6356,3 +6356,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-zyde-M22 | desktop/src/logic/sectionfacts.ts | took an answer of the server before | desktop/test/logic/sectionfacts.test.ts: is told section by section, and forgotten with the server |
 | 261223-zyde-M23 | desktop/src/logic/workernodes.ts | did not say that a server has no worker nodes route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it |
 | 261223-zyde-M24 | desktop/src/logic/setup.ts | did not say that a server has no agents route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it |
+| 261223-zyde-M25 | desktop/src/logic/editor.ts | showed the editors again after a read that changed nothing, so their rows were made anew under a press | desktop/test/logic/editor.test.ts: a read that finds what is shown already shows nothing again: the rows under a press stay |

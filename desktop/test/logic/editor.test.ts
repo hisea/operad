@@ -156,3 +156,12 @@ test("a press that fails gives a line: what `open` says, else that it failed", a
     expect(await failing.choice.open("/p/t1")).toEqual({ kind: "failed", line });
   }
 });
+
+test("a read that finds what is shown already shows nothing again: the rows under a press stay", async () => {
+  const w = world({ saved: ZED, installed: [ZED.id] });
+  await w.choice.read();
+  await w.choice.read();
+  expect(w.shown).toEqual([{ chosen: ZED, listed: [ZED] }]);
+  await w.choice.pick(OWN);
+  expect(w.shown.length).toBe(2);
+});
