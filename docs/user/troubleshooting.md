@@ -25,6 +25,7 @@ The reason is beside the task's state.
 
 - `queue "…" is full`: it waits for a place. Raise `places` of that queue in `.operad/project.json`. See [Agents and queues](queues.md).
 - `queue "…" has no agents`: the queue is only for commands. Name another for the task.
+- `queue "default" has no agents`: it also comes with no `agents.json`, when none of the agents is installed and logged in, or the server is still asking them. Install one or log in to it; the task then starts by itself.
 - `waiting for tasks: …`: it comes after those. When one of them was closed, a message to the task means: go on without it.
 - Paused: a scheduled task. Open it on the **Tasks** page, under **Scheduled**, and press **Resume**.
 - `prepare failed: …`: a `prepare` command failed. Try it in a fresh clone of the repository.
@@ -38,7 +39,7 @@ The reason is beside the task's state.
 
 - `agent …: … is not on the PATH` in `operad doctor`: install the program. The server looks on the PATH of its service and in the usual folders of your home, such as `~/.local/bin`, also for a program installed after it started. If the program is in another folder, run `operad serve install` again from a terminal where the agent works, so that the service finds it too.
 - It asks to log in: start it once in a terminal on the server's computer and log in there.
-- It never starts: only the agents in `agents.json` are used. See [Agents settings](settings-agents.md).
+- It never starts: with an `agents.json`, only the agents it names are used. See [Agents settings](settings-agents.md).
 - `… did not continue the session …; it answered with …`: asked to go on in an earlier session, the agent opened another one. The run fails and nothing is sent to it. The chat keeps its session, and operad opens no new one in its place.
 - A usage limit is used up: the panel of the desktop app's menu bar shows when it resets.
 

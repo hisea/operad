@@ -1,7 +1,7 @@
 /** What the runner is opened with and what it answers; the parts of the runner read these too. */
 
 import type { SecretMask } from "../chats/secret-mask.ts";
-import type { AgentAdapter, AgentsSettings } from "../agents/index.ts";
+import type { AgentAdapter, AgentState, AgentsSettings } from "../agents/index.ts";
 import type { Bot, BotEffects, Bots } from "../bots/index.ts";
 import type { ChatMcp, ChatSessionTools, Chats } from "../chats/types.ts";
 import type { Clock } from "../platform/process-group.ts";
@@ -34,6 +34,8 @@ export interface RunnerOptions {
   readonly home: string;
   /** Whether this computer has an agent's program; unset, all are here. */
   readonly installed?: ((agent: string) => boolean) | undefined;
+  /** An agent's state now, for the queues of the home's default agents. */
+  readonly agentState?: ((agent: string) => AgentState) | undefined;
   readonly watchOptions?: FileWatchOptions | undefined;
   readonly attachmentsDir?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;

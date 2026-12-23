@@ -20,6 +20,7 @@ import {
   REMOVE_CHOICE,
   REMOVE_QUESTION,
   requestWorld,
+  planRemove,
   SecretMask,
   type Bot,
   type ModelAnswer,
@@ -263,6 +264,14 @@ describe("proposing a project", () => {
     expect((await chatTexts(f, "bot-ada", 1))[0]).toContain("Its own .operad/project.json was kept as it was.");
     expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe(own);
     expect(listed(f)).toEqual({ kept: { path: folder } });
+  });
+
+  test("a project with no settings file is shown with the agent the home's default agents would take first", async () => {
+    const f = await world();
+    const folder = repository(f, "plain");
+    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { plain: { path: folder } } }));
+    const asked = requestWorld(f.homeFolder, () => [], ["claude", "codex"], undefined, () => "codex");
+    expect(planRemove("plain", asked).agent).toBe("codex");
   });
 
   test("a folder whose settings file is empty or only white space is refused before anything is asked", async () => {

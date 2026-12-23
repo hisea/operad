@@ -95,6 +95,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
 }
 
 interface Launch {
+  /** Routes that stand in place of the world's own. */
+  readonly network?: Record<string, (request: StubRequest) => StubResponse>;
   readonly width?: number;
   readonly colorScheme?: "light" | "dark";
   readonly languages?: string[];
@@ -108,7 +110,7 @@ async function launch(w: World, options: Launch = {}) {
     colorScheme: options.colorScheme ?? "light",
     clock: {},
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
+    network: { ...routes(w, LOCAL), ...routes(w, REMOTE), ...options.network },
     modules: {
       os: { homedir: () => HOME },
       "fs/promises": {
@@ -266,6 +268,33 @@ test("on a computer connected to a server elsewhere there is no Log in: the comm
   await app.press("id:agent:codex:run:copy");
   expect(app.clipboard()).toBe("codex login");
   expect(app.texts()).toContain("Run this in Terminal, then come back.");
+});
+
+test("a switch of servers: a read of the server before that is answered afterwards leaves the new server's rows", async () => {
+  const w = world([agent("claude", "needs-login")]);
+  const late = JSON.stringify({ agents: [agent("claude", "logged-in")], git: w.git });
+  let reads = 0;
+  const app = await launch(w, {
+    network: {
+      [`GET ${LOCAL}/v1/settings/agents`]: () => {
+        reads += 1;
+        return { body: "", parts: [{ delay: 5_000, body: late }] };
+      },
+    },
+  });
+  await app.waitFor("id:nav:server");
+  await app.waitUntil(() => reads > 0);
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => settings(w)["address"] === REMOTE);
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:agent:claude:state");
+  expect(app.texts()).toContain("Needs login");
+  await app.clock?.runFor(5_000);
+  expect(app.texts()).toContain("Needs login");
+  expect(app.texts()).not.toContain("Logged in");
 });
 
 test("Skip ends the page for good on this server, and keeps the other keys", async () => {

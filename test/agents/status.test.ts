@@ -8,6 +8,7 @@ import {
   type AgentState,
   type AgentStatusService,
 } from "../../src/agents/index.ts";
+import { defaultAgentUse, nextDefaultAgent } from "../../src/agents/status.ts";
 import { grokWhoamiState } from "../../src/agents/status.ts";
 import { findGit, type GitFinderHost } from "../../src/platform/git-program.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
@@ -359,5 +360,34 @@ describe("the agents' status", () => {
   test("the default time limit is short enough for one program", () => {
     expect(AGENT_STATUS_TIMEOUT_MS).toBeGreaterThan(0);
     expect(AGENT_STATUS_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
+  });
+});
+
+describe("what may be done with an agent", () => {
+  const byDefault = { agents: {}, noFile: true } as const;
+  test.each([
+    ["logged-in", "use"],
+    ["unknown", "use"],
+    ["checking", "wait"],
+    ["needs-login", "leave"],
+    ["not-installed", "leave"],
+  ] as const)("one there by default that is %s: %s", (state, use) => {
+    expect(defaultAgentUse(byDefault, "codex", () => state)).toBe(use);
+  });
+
+  test("one of a home with a file, or one that is not a default, is used and its state is not asked", () => {
+    const unasked = (): never => {
+      throw new Error("asked");
+    };
+    expect(defaultAgentUse({ agents: {} }, "codex", unasked)).toBe("use");
+    expect(defaultAgentUse(byDefault, "radian", unasked)).toBe("use");
+  });
+
+  test("a project's chat takes the first that is not left, else the first whose program is here", () => {
+    const left = (names: readonly string[]) => (agent: string) => (names.includes(agent) ? "leave" : "use");
+    const none = left(["claude", "pi", "codex", "grok", "agy"]);
+    expect(nextDefaultAgent(left(["claude", "pi"]), () => true)).toBe("codex");
+    expect(nextDefaultAgent(none, (agent) => agent === "pi")).toBe("pi");
+    expect(nextDefaultAgent(none, () => false)).toBe("claude");
   });
 });

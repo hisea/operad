@@ -10,7 +10,7 @@ export * from "./fake.ts";
 export * from "./failures.ts";
 export * from "./limits.ts";
 export { AGENT_PROGRAMS, agentSearchPath, findAgentProgram, type FindAgentProgramOptions } from "./programs.ts";
-export { AGENT_STATUS_REFRESH_MS, AGENT_STATUS_TIMEOUT_MS, createAgentStatusService, piLoginProvider, type AgentState, type AgentStatus, type AgentStatusOptions, type AgentStatusService, type GitStatus } from "./status.ts";
+export { AGENT_STATUS_REFRESH_MS, AGENT_STATUS_TIMEOUT_MS, createAgentStatusService, defaultAgentUse, nextDefaultAgent, piLoginProvider, type DefaultAgentUse, type AgentState, type AgentStatus, type AgentStatusOptions, type AgentStatusService, type GitStatus } from "./status.ts";
 export { agentProgramFound, catalogModelName,
   readOnce, createModelCatalog, modelDisplayNameOf, modelOptionOf, NO_MODEL_CATALOG, type ModelAnswer, type ModelCatalog, type ModelCatalogOptions } from "./models.ts";
 export { MODEL_DISPLAY_NAME_MAX, modelDisplayName, modelOption, modelValues, uniqueModels, type ModelOption } from "./model-ask.ts";

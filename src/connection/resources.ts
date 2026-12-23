@@ -8,6 +8,7 @@
 
 import {
   agentCapabilities,
+  DEFAULT_AGENT_NAMES,
   agentSettingsFor,
   catalogModelName,
   readOnce,
@@ -148,6 +149,8 @@ export interface ResourcesOptions {
   readonly installed?: ((agent: string) => boolean) | undefined;
   /** What the agents say of their models; without it they have no list of their own. */
   readonly models?: ModelCatalog | undefined;
+  /** The agent a project's default queue takes first where the home's default agents work on it; unset: the first named. */
+  readonly defaultAgent?: (() => string | undefined) | undefined;
   /** Whether each agent is installed and logged in, and whether git is there. */
   readonly agentStatus?: AgentStatusService | undefined;
   /** Reads the agents' subscription usage (the agents module's `readAgentUsage`). */
@@ -730,7 +733,8 @@ function afterAction(options: ResourcesOptions, found: FoundTask): Json {
 /** The agent a project's chat runs: the first of its default queue, on that queue's model for it. */
 function projectChatAgent(options: ResourcesOptions, project: ServedProject): { agent: string; model?: string } {
   const settings = project.projects.settings();
-  const entry = settings.queues[settings.defaultQueue]?.agents[0];
+  const named = settings.queues[settings.defaultQueue]?.agents;
+  const entry = (named === DEFAULT_AGENT_NAMES ? options.defaultAgent?.() : undefined) ?? named?.[0];
   if (entry === undefined) throw new HttpRefusal(409, `project "${project.id}" names no agent in its default queue`);
   const agent = typeof entry === "string" ? entry : entry.agent;
   // The queue's own model for the agent, else the model its settings name.

@@ -7,6 +7,9 @@ import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { chatEvent, follow, httpFixture, type HttpFixture, refusal } from "./http-support.ts";
 import { getBot } from "../../src/bots/bots.ts";
+import { defaultAgentUse, nextDefaultAgent, readAgentsSettings, type AgentState } from "../../src/agents/index.ts";
+import { loadProjectSettings } from "../../src/index.ts";
+import { writeSettings } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -45,6 +48,38 @@ async function turn(f: HttpFixture, adapter: AwaitedAdapter, chat: string, text:
 async function lines(f: HttpFixture, chat: string): Promise<string[]> {
   return (await f.api.readChat(chat)).messages.filter((message) => message.newSession === true).map((message) => message.text);
 }
+
+describe("the agent of a project's chat", () => {
+  // The states are the test's own: claude is not installed, pi is not logged in, codex is.
+  const STATES: Readonly<Record<string, AgentState>> = { claude: "not-installed", pi: "needs-login", codex: "logged-in" };
+
+  test.each([
+    { name: "no agents.json takes the first default agent that can be used", file: undefined, agent: "codex" },
+    { name: "an agents.json keeps the first, installed or not", file: { agents: { claude: {}, codex: {} } }, agent: "claude" },
+  ])("in a project with only the default queue, a home with $name", async ({ file, agent }) => {
+    const home = await tempRoot("operad-chat-default-");
+    if (file !== undefined) writeFileSync(join(home, "agents.json"), JSON.stringify(file));
+    const { settings } = await readAgentsSettings(home);
+    const state = (name: string): AgentState => STATES[name] ?? "not-installed";
+    const f = await httpFixture({
+      defaultAgent: () =>
+        nextDefaultAgent(
+          (name) => defaultAgentUse(settings, name, state),
+          (name) => state(name) !== "not-installed",
+        ),
+    });
+    const adapters = ["claude", "pi", "codex"].map((name) => new AwaitedAdapter(name));
+    f.chats.setAdapters(adapters);
+    writeSettings(f.alpha.projectPath, {});
+    f.alpha.applySettings(await loadProjectSettings(f.alpha.projectPath));
+    await f.api.sendMessage("project-alpha", { text: "hello" });
+    expect((await f.chats.get("project-alpha"))?.agent).toBe(agent);
+    const session = await adapters.find((adapter) => adapter.name === agent)?.session();
+    session?.end("done");
+    await chatEvent(f, "project-alpha", "message", 2);
+    await f.stop();
+  });
+});
 
 describe("the agent of one bot's chat", () => {
   test("a chat says its agent and offers the installed ones, each marked whether the bot's access can be carried", async () => {

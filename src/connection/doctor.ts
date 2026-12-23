@@ -905,6 +905,11 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
       continue;
     }
     const found = findProgramPath(program, options.path === undefined ? {} : { path: options.path });
+    // An agent that is there only by default may well not be installed: nothing has failed.
+    if (found === undefined && agents.settings.noFile === true) {
+      checks.push(check("agent", label, "off", "not installed", { agent: name, program }));
+      continue;
+    }
     const failure = name === "claude" && found !== undefined ? readClaudeSdkFailure(home) : undefined;
     checks.push(
       check(
