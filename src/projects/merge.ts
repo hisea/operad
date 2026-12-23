@@ -19,6 +19,7 @@ import type {
   CheckWaitHooks,
   MergeRunResult,
   Task,
+  TaskChange,
   TaskMerger,
 } from "../tasks/types.ts";
 import { taskCheckDefinitions } from "../tasks/project-settings.ts";
@@ -51,6 +52,7 @@ import {
 } from "./settings.ts";
 import { readCheckRecord } from "./state.ts";
 import { noteBatchLog, projectLogDirectoryFor } from "./log.ts";
+import { changeSize } from "./work.ts";
 import { gateWorktreePath, resolveRemote, workBranch, worktreePath } from "./worktree.ts";
 
 /** How many times a moved main makes a candidate build again. */
@@ -123,7 +125,7 @@ function contextLogDirectory(context: MergeContext): string {
 interface MergeRequest {
   readonly task: Task;
   readonly signal: AbortSignal;
-  readonly commit: () => void;
+  readonly commit: (change?: TaskChange) => void;
   readonly context: MergeContext;
   readonly wait?: CheckWaitHooks | undefined;
   readonly resolve: (result: MergeRunResult) => void;
@@ -452,9 +454,15 @@ async function attemptLand(
   const projectPath = context.projectPath;
   // Record the merge before any await after main moved: the gate removal can
   // yield to a reply, which must then see a done task rather than cancel it.
-  const succeed = (head: string): AttemptResult => ({
+  const succeed = (head: string, base: string): AttemptResult => ({
     kind: "ok",
-    results: entries.map((entry) => commitResult(entry.request, head)),
+    results: entries.map((entry) =>
+      commitResult(
+        entry.request,
+        head,
+        base === head ? undefined : changeSize(projectPath, base, entry.sha),
+      ),
+    ),
   });
   const resolved = resolveRemote(projectPath, settings);
   const gate = gateWorktreePath(projectPath, resolved, "merge-queue");
@@ -523,7 +531,7 @@ async function attemptLand(
         }
         pending.push({ entry, index });
       }
-      if (pending.length === 0) return succeed(base);
+      if (pending.length === 0) return succeed(base, base);
 
       for (const { entry, index } of pending) {
         const message = `Merge work/${entry.task.id} (${shortSha(entry.sha)})`;
@@ -621,19 +629,19 @@ async function attemptLand(
           }
           return { kind: "error", message: written.message };
         }
-        return succeed(head);
+        return succeed(head, base);
       }
 
       const pushed = pushMain(gate, resolved);
       if (pushed.ok) {
-        const outcome = succeed(head);
+        const outcome = succeed(head, base);
         followLocalMainAfterPush(projectPath, resolved, head);
         return outcome;
       }
       fetchRemote(projectPath, resolved);
       const now = commitOf(projectPath, baseRef(resolved));
       if (now !== undefined && (now === head || isAncestor(projectPath, head, now))) {
-        const outcome = succeed(head);
+        const outcome = succeed(head, base);
         followLocalMainAfterPush(projectPath, resolved, head);
         return outcome;
       }
@@ -675,9 +683,9 @@ function mergeError(message: string): MergeError {
   return new MergeError(message);
 }
 
-function commitResult(request: MergeRequest, head: string): MergeRunResult {
+function commitResult(request: MergeRequest, head: string, change?: TaskChange): MergeRunResult {
   try {
-    request.commit();
+    request.commit(change);
     return { ok: true };
   } catch (error) {
     if (error instanceof MergeCancelledError) {
@@ -723,6 +731,7 @@ async function processSingle(entry: MergeEntry): Promise<void> {
     settle(request, {
       ok: false,
       conflict: checkFailureText(attempt.reason, attempt.log),
+      checkFailed: true,
     });
     return;
   }

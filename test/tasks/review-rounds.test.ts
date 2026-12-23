@@ -109,6 +109,7 @@ describe("a finished review", () => {
     expect(line).not.toMatch(/\p{Cf}/u);
     expect(line.endsWith("…")).toBe(true);
     expect(line.length).toBeLessThan(MAX_FINDING_FIELD_CHARS * 3 + 80);
+    expect(f.task().sentBack).toEqual([{ at: expect.any(Number), by: "review" }]);
   });
 
   test("one reply names at most the capped number of findings", async () => {

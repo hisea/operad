@@ -1640,6 +1640,69 @@ export interface QueuesAnswer {
   readonly nodes: readonly WorkerNode[];
 }
 
+/**
+ * The size of a task's change against main, kept when the task merged: files changed and
+ * lines added and removed.
+ */
+export interface TodayChange {
+  readonly files: number;
+  readonly added: number;
+  readonly removed: number;
+}
+
+/**
+ * A task merged or done today: when it ended, how long it took from opening to the end, and
+ * the size of its change when one was stored at its merge.
+ */
+export interface TodayDone {
+  readonly id: string;
+  readonly title?: string;
+  readonly endedAt: number;
+  readonly tookMs: number;
+  readonly change?: TodayChange;
+}
+
+/** How many times a check and a review sent the task back today. */
+export interface TodaySentBackBy {
+  readonly check: number;
+  readonly review: number;
+}
+
+/**
+ * A task sent back to work today by a check or a review: how many times in all and how many
+ * by each.
+ */
+export interface TodaySentBack {
+  readonly id: string;
+  readonly title?: string;
+  readonly times: number;
+  readonly by: TodaySentBackBy;
+}
+
+export interface TodayProject {
+  readonly project: string;
+  /** How many tasks work now. */
+  readonly working: number;
+  /** How many tasks were opened today. */
+  readonly opened: number;
+  /** The inbox's entries that wait for the person now, in its order, at most 50. */
+  readonly waiting: readonly InboxItem[];
+  /** How many entries wait for the person now. */
+  readonly waitingCount: number;
+  /** The tasks merged or done today, the newest end first, at most 50. */
+  readonly merged: readonly TodayDone[];
+  /** How many tasks were merged or done today. */
+  readonly mergedCount: number;
+  /** The tasks a check or a review sent back today, most often first, at most 50. */
+  readonly sentBack: readonly TodaySentBack[];
+  /** How many tasks a check or a review sent back today. */
+  readonly sentBackCount: number;
+}
+
+export interface TodayAnswer {
+  readonly projects: readonly TodayProject[];
+}
+
 export type DoctorState = "ok" | "off" | "failed";
 
 /**
@@ -1949,6 +2012,16 @@ export interface OperadClient {
    * the request comes straight from the computer the server runs on.
    */
   listTerminals(signal?: AbortSignal): Promise<TerminalList>;
+  /**
+   * The day in each project, from local midnight to now, also on a day the clock changes: what
+   * was merged or done today with its end, duration and stored change size; the inbox entries
+   * that wait for the person now with their reasons; how many tasks work now and were opened
+   * today; and the tasks a check or a review sent back today, how often and by which, most
+   * often first. Reviews and other link tasks are part of their task, not entries of their
+   * own. An optional project names one project, and an optional zone is an IANA time zone
+   * name, the computer's when absent. Each list has at most 50 entries and its full count.
+   */
+  listToday(query?: { readonly project?: string; readonly zone?: string }, signal?: AbortSignal): Promise<TodayAnswer>;
   /**
    * A bot's topics, the chats it has beside its own: open and closed, the most recently used
    * first. A topic a Telegram topic opened says so.
@@ -2313,6 +2386,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskList>(send("GET", "/v1/tasks" + search(query), undefined, {}, signal)),
     listTerminals: (signal) =>
       json<TerminalList>(send("GET", "/v1/terminals", undefined, {}, signal)),
+    listToday: (query, signal) =>
+      json<TodayAnswer>(send("GET", "/v1/today" + search(query), undefined, {}, signal)),
     listTopics: (bot, signal) =>
       json<TopicList>(send("GET", `/v1/bots/${segment(bot)}/topics`, undefined, {}, signal)),
     listWikiNotes: (signal) =>

@@ -242,6 +242,20 @@
         }
       }
     },
+    "/v1/today": {
+      "get": {
+        "operationId": "listToday",
+        "summary": "The day in each project, from local midnight to now, also on a day the clock changes: what was merged or done today with its end, duration and stored change size; the inbox entries that wait for the person now with their reasons; how many tasks work now and were opened today; and the tasks a check or a review sent back today, how often and by which, most often first. Reviews and other link tasks are part of their task, not entries of their own. An optional project names one project, and an optional zone is an IANA time zone name, the computer's when absent. Each list has at most 50 entries and its full count.",
+        "parameters": [
+          { "name": "project", "in": "query", "required": false, "schema": { "type": "string" } },
+          { "name": "zone", "in": "query", "required": false, "schema": { "type": "string" }, "description": "An IANA time zone name, such as Europe/Paris; the computer's when absent." }
+        ],
+        "responses": {
+          "200": { "description": "The day.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TodayAnswer" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/doctor": {
       "get": {
         "operationId": "readDoctor",
@@ -2436,6 +2450,76 @@
           "nodes": { "type": "array", "items": { "$ref": "#/components/schemas/WorkerNode" } }
         },
         "required": ["projects", "agents", "nodes"],
+        "additionalProperties": false
+      },
+      "TodayChange": {
+        "type": "object",
+        "description": "The size of a task's change against main, kept when the task merged: files changed and lines added and removed.",
+        "properties": {
+          "files": { "type": "integer" },
+          "added": { "type": "integer" },
+          "removed": { "type": "integer" }
+        },
+        "required": ["files", "added", "removed"],
+        "additionalProperties": false
+      },
+      "TodayDone": {
+        "type": "object",
+        "description": "A task merged or done today: when it ended, how long it took from opening to the end, and the size of its change when one was stored at its merge.",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "endedAt": { "type": "integer" },
+          "tookMs": { "type": "integer", "minimum": 0 },
+          "change": { "$ref": "#/components/schemas/TodayChange" }
+        },
+        "required": ["id", "endedAt", "tookMs"],
+        "additionalProperties": false
+      },
+      "TodaySentBackBy": {
+        "type": "object",
+        "description": "How many times a check and a review sent the task back today.",
+        "properties": {
+          "check": { "type": "integer" },
+          "review": { "type": "integer" }
+        },
+        "required": ["check", "review"],
+        "additionalProperties": false
+      },
+      "TodaySentBack": {
+        "type": "object",
+        "description": "A task sent back to work today by a check or a review: how many times in all and how many by each.",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "times": { "type": "integer" },
+          "by": { "$ref": "#/components/schemas/TodaySentBackBy" }
+        },
+        "required": ["id", "times", "by"],
+        "additionalProperties": false
+      },
+      "TodayProject": {
+        "type": "object",
+        "properties": {
+          "project": { "type": "string" },
+          "working": { "type": "integer", "description": "How many tasks work now." },
+          "opened": { "type": "integer", "description": "How many tasks were opened today." },
+          "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/InboxItem" }, "description": "The inbox's entries that wait for the person now, in its order, at most 50." },
+          "waitingCount": { "type": "integer", "description": "How many entries wait for the person now." },
+          "merged": { "type": "array", "items": { "$ref": "#/components/schemas/TodayDone" }, "description": "The tasks merged or done today, the newest end first, at most 50." },
+          "mergedCount": { "type": "integer", "description": "How many tasks were merged or done today." },
+          "sentBack": { "type": "array", "items": { "$ref": "#/components/schemas/TodaySentBack" }, "description": "The tasks a check or a review sent back today, most often first, at most 50." },
+          "sentBackCount": { "type": "integer", "description": "How many tasks a check or a review sent back today." }
+        },
+        "required": ["project", "working", "opened", "waiting", "waitingCount", "merged", "mergedCount", "sentBack", "sentBackCount"],
+        "additionalProperties": false
+      },
+      "TodayAnswer": {
+        "type": "object",
+        "properties": {
+          "projects": { "type": "array", "items": { "$ref": "#/components/schemas/TodayProject" } }
+        },
+        "required": ["projects"],
         "additionalProperties": false
       },
       "DoctorState": { "type": "string", "enum": ["ok", "off", "failed"] },
