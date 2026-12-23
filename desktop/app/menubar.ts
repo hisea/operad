@@ -10,6 +10,7 @@ import type { Bounds } from "nsh/types";
 import type { Inbox, OperadClient } from "../src/api/operad-api";
 import type { OpenTarget } from "../src/logic/host";
 import { hideWindow } from "../src/logic/mainwindow";
+import { readUsage } from "../src/logic/usage";
 import { shownLanguage } from "./language";
 import {
   EMPTY_PANEL,
@@ -73,7 +74,10 @@ export function startMenuBar(options: {
       setPanel: (model) => panel.set(model),
     },
     readInbox: options.readInbox,
-    readUsage: () => options.client()?.readAgentUsage(),
+    readUsage: () => {
+      const client = options.client();
+      return client === undefined ? undefined : readUsage(client);
+    },
     open: (target) => {
       options.open(target);
       showWindow();

@@ -486,7 +486,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         return runner.currentAgentsSettings().agents;
       },
     };
-    // What is left of each plan, for the routes and for /queues in Telegram: only the agents in use are asked.
+    // What is left of each plan, for the routes and for /queues and /usage in Telegram: only the agents in use are asked.
     const readUsage = () =>
       readAgentUsage({
         settings: runner.currentAgentsSettings(),

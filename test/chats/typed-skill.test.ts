@@ -24,6 +24,7 @@ async function setup(agent: string, options: { readonly typed?: boolean } = {}) 
     writeSkill(root, "quiet", "Say nothing twice.", "disable-model-invocation: true\n"),
     writeSkill(root, "new", "A skill named like a command."),
     writeSkill(root, "today", "A skill named like a command of the card."),
+    writeSkill(root, "usage", "Another named like a command of the card."),
   ];
   const adapter = new AwaitedAdapter(agent);
   const named: string[] = [];
@@ -83,7 +84,7 @@ describe("a skill typed by name", () => {
 
   test("a name no skill has, a name inside the text, and a command of the field are ordinary text", async () => {
     const f = await setup("pi");
-    for (const text of ["/coffee for two", "brew /tea", "/teas", "/new plan", "/today please"]) expect(await f.given(text)).toBe(text);
+    for (const text of ["/coffee for two", "brew /tea", "/teas", "/new plan", "/today please", "/usage please"]) expect(await f.given(text)).toBe(text);
     f.store.close();
   });
 

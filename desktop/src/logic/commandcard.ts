@@ -1,6 +1,6 @@
 /**
- * The card of /queues, /today and /doctor, for both apps and free of any view (boards Command* and Phone*): which of the
- * three a server offers, what each card says of the server's answers, and the reads of the card that is open. The card
+ * The card of /queues, /today, /doctor and /usage, for both apps and free of any view (boards Command* and Phone*):
+ * which of them a server offers, what each card says of the server's answers, and the reads of the card that is open. The card
  * is the app's own: nothing of it is sent to an agent or stored in the chat.
  */
 import {
@@ -25,19 +25,25 @@ import { messageOf } from "./host";
 import { computerZone, timeOfDay } from "./scheduled";
 import { taskReasonText } from "./serverlines";
 import { stateIcon, type StateIcon } from "./stateicon";
-import { agoChangeDelay } from "./steps";
+import { agoChangeDelay, span } from "./steps";
 import { taskNote } from "./tasks";
 import { questionHeading } from "./serverquestion";
-import { shareLeft, span, tightestOf } from "./tray";
+import { knownUsage, readUsage, shareLeft, tightestOf, usageChangeIn } from "./usage";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
-export type CardName = "/queues" | "/today" | "/doctor";
+export type CardName = "/queues" | "/today" | "/doctor" | "/usage";
 
-export const CARD_NAMES: readonly CardName[] = ["/queues", "/today", "/doctor"];
+export const CARD_NAMES: readonly CardName[] = ["/queues", "/today", "/doctor", "/usage"];
 
 /** The line after each command's name in the list "/". */
 export function cardCommandLine(name: CardName): string {
-  return name === "/queues" ? WORDS.queuesCommandLine : name === "/today" ? WORDS.todayCommandLine : WORDS.doctorCommandLine;
+  const lines: Readonly<Record<CardName, string>> = {
+    "/queues": WORDS.queuesCommandLine,
+    "/today": WORDS.todayCommandLine,
+    "/doctor": WORDS.doctorCommandLine,
+    "/usage": WORDS.usageCommandLine,
+  };
+  return lines[name];
 }
 
 /** What a card is about: one project, or all of them. */
@@ -61,7 +67,8 @@ function lacks(error: unknown): boolean {
 
 /**
  * The commands whose reads the server has, asked once for a client. A read that failed for another reason (the server
- * is away) keeps its command, so that the card says the failure, and the next ask reads again.
+ * is away) keeps its command, so that the card says the failure, and the next ask reads again. /usage is not asked
+ * for: its read asks every provider, and the route is older than the others.
  */
 export function cardsOf(client: OperadClient): Promise<readonly CardName[]> {
   const kept = found.get(client);
@@ -78,7 +85,7 @@ export function cardsOf(client: OperadClient): Promise<readonly CardName[]> {
     );
   const asked = Promise.all([has(client.listQueues({})), has(client.listToday({})), has(client.readDoctor())]).then((present) => {
     if (!sure) found.delete(client);
-    return CARD_NAMES.filter((_, index) => present[index] === true);
+    return CARD_NAMES.filter((name, index) => name === "/usage" || present[index] === true);
   });
   found.set(client, asked);
   return asked;
@@ -526,7 +533,8 @@ export function doctorView(answer: DoctorAnswer, now: number): DoctorView {
 export type CardData =
   | { readonly name: "/queues"; readonly answer: QueuesAnswer; readonly usage: readonly Usage[] }
   | { readonly name: "/today"; readonly answer: TodayAnswer }
-  | { readonly name: "/doctor"; readonly answer: DoctorAnswer };
+  | { readonly name: "/doctor"; readonly answer: DoctorAnswer }
+  | { readonly name: "/usage"; readonly usage: readonly Usage[] };
 
 export interface CardState {
   readonly name: CardName;
@@ -543,15 +551,18 @@ export function cardTouched(name: CardName, change: Change, scope: CardScope): b
     "/queues": ["queues", "agents", "projects"],
     "/today": ["question", "projects"],
     "/doctor": ["bot", "agents", "projects", "login"],
+    // No event says that a plan's numbers moved, and a read asks every provider.
+    "/usage": [],
   };
   if (change.events.some((event) => kinds[name].includes(event.type))) return true;
-  return name !== "/doctor" && touchesTasks(change, scope);
+  return (name === "/queues" || name === "/today") && touchesTasks(change, scope);
 }
 
 /** The next moment a time the card shows changes, from `at`; undefined when it shows none that runs. */
 export function cardChangeIn(state: CardState | undefined, at: number): number | undefined {
   const data = state?.data;
   if (data === undefined) return undefined;
+  if (data.name === "/usage") return usageChangeIn(data.usage, at);
   const times =
     data.name === "/queues"
       ? [
@@ -590,7 +601,9 @@ export class CommandCards {
     this.close();
     const stop = new AbortController();
     this.stop = stop;
-    this.state.set({ name });
+    // What was read before of the plans is shown at once, and read afresh.
+    const usage = name === "/usage" ? knownUsage(this.client) : undefined;
+    this.state.set(usage === undefined ? { name } : { name: "/usage", data: { name: "/usage", usage } });
     this.reads = new CoalescedRead(() => this.read(name, stop.signal), this.clock);
     this.reads.request();
   }
@@ -629,10 +642,10 @@ export class CommandCards {
       let data: CardData;
       if (name === "/queues") {
         // What is left of a plan is beside the queues: without it they are still shown, with what was read before.
-        const kept = before?.name === "/queues" ? before.usage : [];
+        const kept = knownUsage(this.client) ?? [];
         const [answer, usage] = await Promise.all([
           this.client.listQueues(query, signal),
-          this.client.readAgentUsage(signal).then(
+          readUsage(this.client, signal).then(
             (list) => list.usage,
             () => kept,
           ),
@@ -640,8 +653,10 @@ export class CommandCards {
         data = { name, answer, usage };
       } else if (name === "/today") {
         data = { name, answer: await this.client.listToday({ ...query, zone: computerZone() }, signal) };
-      } else {
+      } else if (name === "/doctor") {
         data = { name, answer: await this.client.readDoctor(signal) };
+      } else {
+        data = { name, usage: (await readUsage(this.client, signal)).usage };
       }
       next = { name, data };
     } catch (error) {

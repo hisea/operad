@@ -32,7 +32,7 @@ const field = async (app: App, text: string): Promise<void> => {
 };
 
 /** Opens a card as a person does: its name in the field, then Return. */
-async function command(app: App, name: "/queues" | "/today" | "/doctor"): Promise<void> {
+async function command(app: App, name: "/queues" | "/today" | "/doctor" | "/usage"): Promise<void> {
   await field(app, name);
   await app.waitFor(`id:command:${name}`);
   await app.keyboard.press("Enter");
@@ -42,7 +42,7 @@ async function command(app: App, name: "/queues" | "/today" | "/doctor"): Promis
 const has = (app: App, text: string): boolean => app.texts().some((line) => line.includes(text));
 
 for (const kind of ["bot", "project"] as const) {
-  test(`"/" in a ${kind}'s chat lists the three commands, each with its line`, async () => {
+  test(`"/" in a ${kind}'s chat lists the four commands, each with its line`, async () => {
     const app = await page({ kind });
     await field(app, "/");
     await app.waitFor("id:command:/queues");
@@ -51,6 +51,7 @@ for (const kind of ["bot", "project"] as const) {
     expect(app.texts()).toContain("Show the queues and what waits in them");
     expect(app.texts()).toContain("Show what happened today");
     expect(app.texts()).toContain("Check the server and what it connects to");
+    expect(app.texts()).toContain("Show what is left of each plan");
     await app.keyboard.press("Escape");
     await app.waitFor("id:commands", { state: "gone" });
   });
@@ -345,4 +346,83 @@ test("in a chat that shows only its newest messages \"/\" and the card work, and
   const last = app.layout("id:message:m99");
   expect(card?.y ?? 0).toBeGreaterThanOrEqual((last?.y ?? 0) + (last?.height ?? 0));
   expect(app.texts().filter((text) => text === "Only you see this")).toHaveLength(1);
+});
+
+// ---------------------------------------------------------------- /usage
+
+const WARN = { light: "#9c5600ff" };
+const ERR = { light: "#c3242cff" };
+
+test("/usage: each plan with its windows, what is left as a bar and in words, and the tightest beside the command", async () => {
+  const app = await page({ theme: "light" });
+  await command(app, "/usage");
+  await app.waitFor("id:usage:codex");
+  expect(app.accessibility("id:command-card")?.label).toBe("/usage");
+  for (const text of ["Claude", "Max 20x", "Codex", "Pro", "5h", "7d", "7d Opus", "62% left", "71% left", "41% left", "resets in 2h 5m", "resets in 3d 4h", "Codex 5h 41% left"]) expect(app.texts()).toContain(text);
+  expect(app.accessibility("id:usage-row:claude:0")?.label).toBe("5h, 62% left, resets in 2h 5m");
+  const bar = app.layout("id:usage-bar:claude:0");
+  const fill = app.layout("id:usage-fill:claude:0");
+  expect(bar?.height).toBe(6);
+  expect(Math.round(((fill?.width ?? 0) / (bar?.width ?? 1)) * 100)).toBe(62);
+  expect(app.layout("id:usage-row:claude:0")?.height).toBe(28);
+  expect(app.value("id:draft")).toBe("");
+  expect(app.texts().join(" ")).not.toContain("sent:");
+});
+
+test("/usage: a low window is in the colour of a warning, a used up one says Limit reached with an empty bar", async () => {
+  const app = await page({ example: "limit", theme: "light" });
+  await command(app, "/usage");
+  await app.waitFor("id:usage:codex");
+  expect(app.texts()).toContain("Limit reached");
+  expect(app.texts()).toContain("Codex 7d limit reached");
+  expect(app.spanStyle("text:Codex 7d limit reached")?.color).toBe(ERR.light);
+  expect(app.spanStyle("text:Limit reached")?.color).toBe(ERR.light);
+  expect(app.layout("id:usage-fill:codex:1")?.width ?? 0).toBe(0);
+  expect(app.spanStyle("text:12% left")?.color).toBe(WARN.light);
+  expect(app.viewStyle("id:usage-fill:claude:0")?.backgroundColor).toBe(WARN.light);
+  expect(app.spanStyle("text:38% left")?.color).not.toBe(WARN.light);
+});
+
+test("/usage: old numbers say when they were read and do not count beside the command; an unreadable plan has its reason and no rows", async () => {
+  const app = await page({ example: "old", theme: "light" });
+  await command(app, "/usage");
+  await app.waitFor("id:usage:grok");
+  for (const text of ["Not current, read 12m ago", "Not current: grok is not logged in", "no numbers yet"]) expect(app.texts()).toContain(text);
+  expect(app.shows("id:card-head")).toBe(false);
+  expect(app.shows("id:usage-row:claude:0")).toBe(true);
+  expect(app.shows("id:usage-row:grok:0")).toBe(false);
+  expect(app.spanStyle("text:Not current, read 12m ago")?.color).toBe(WARN.light);
+});
+
+test("/usage: eight windows are eight rows", async () => {
+  const app = await page({ example: "eight" });
+  await command(app, "/usage");
+  await app.waitFor("id:usage-row:claude:7");
+  expect(app.texts()).toContain("Claude w6 18% left");
+});
+
+test("/usage opened again shows what was read at once, then the fresh read; a change of queues asks nothing", async () => {
+  const app = await page();
+  await command(app, "/usage");
+  await app.waitFor("text:62% left");
+  await app.press("id:card-close");
+  await app.waitFor("id:command-card", { state: "gone" });
+  await app.press("id:ctl:used");
+  await app.press("id:ctl:hold");
+  await command(app, "/usage");
+  expect(app.texts()).toContain("62% left");
+  await app.press("id:ctl:release");
+  await app.waitFor("text:33% left");
+  const reads = () => app.texts().join(" ").split("usage:all").length - 1;
+  const before = reads();
+  await app.press("id:ctl:emit-queues");
+  await app.wait(60_000);
+  expect(reads()).toBe(before);
+});
+
+test("/usage in Chinese", async () => {
+  const app = await page({ example: "limit", language: "zh-CN" });
+  await command(app, "/usage");
+  await app.waitFor("id:usage:codex");
+  for (const text of ["已到上限", "Codex 7d 已到上限", "剩余 12%", "45 分钟后重置"]) expect(app.texts()).toContain(text);
 });

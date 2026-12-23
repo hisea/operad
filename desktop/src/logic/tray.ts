@@ -3,10 +3,10 @@ import { NEARLY_USED_UP_PERCENT } from "./context";
 import { messageOf, type OpenTarget } from "./host";
 import { MARK_SVG, svgColor } from "./icons";
 import { LOGIN_ITEM, openInboxLink } from "./links";
-import { ago } from "./steps";
+import { ago, span } from "./steps";
 import { questionHeading } from "./serverquestion";
-import { serverLineText } from "./serverlines";
 import { itemChat, taskNote, withoutReviews } from "./tasks";
+import { percent, shareLeft, staleLine, tightestOf, windowName } from "./usage";
 import { WORDS } from "./words";
 
 /** One entry of the native menu (a secondary click, and a system that does not say where its icon is); `nativeMenu` turns it into nsh's tray menu. */
@@ -133,33 +133,6 @@ export function itemEntry(item: InboxItem): TrayEntry {
   return { type: "normal", label: cut(questionHeading(item.question)), action: "open-chat", data: { chat: itemChat(item) } };
 }
 
-/** A time span the way the panel says it: `45m`, `2h 5m`, `3d 4h`. */
-export function span(ms: number): string {
-  const minutes = Math.max(0, Math.round(ms / 60_000));
-  if (minutes < 60) return WORDS.spanText({ minutes });
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return WORDS.spanText(minutes % 60 === 0 ? { hours } : { hours, minutes: minutes % 60 });
-  const days = Math.floor(hours / 24);
-  return WORDS.spanText(hours % 24 === 0 ? { days } : { days, hours: hours % 24 });
-}
-
-function percent(window: UsageWindow): number {
-  return Math.round(Math.min(100, Math.max(0, window.leftPercent)));
-}
-
-/** The window with the least share left: the server's choice, or found from the windows. */
-export function tightestOf(row: Usage): UsageWindow | undefined {
-  if (row.tightest !== undefined) return row.tightest;
-  let found: UsageWindow | undefined;
-  for (const window of row.windows) if (found === undefined || window.leftPercent < found.leftPercent) found = window;
-  return found;
-}
-
-/** The share left as the panel says it, `12% left`: the words of the usage line without its window's name. */
-export function shareLeft(window: UsageWindow): string {
-  return WORDS.usageLine("", percent(window), undefined).trim();
-}
-
 /** Whether little is left: the bar and the share are in `warn`. */
 export function isLow(window: UsageWindow): boolean {
   return window.leftPercent <= LOW_LEFT_PERCENT;
@@ -168,18 +141,6 @@ export function isLow(window: UsageWindow): boolean {
 /** One window in a line, for a screen reader: `5h 60% left · resets in 2h 5m`. */
 export function windowLine(window: UsageWindow, now: number): string {
   return WORDS.usageLine(windowName(window), percent(window), window.resetsAt === undefined ? undefined : span(window.resetsAt - now));
-}
-
-function windowName(window: UsageWindow): string {
-  return window.group === undefined ? window.label : `${window.label} ${window.group}`;
-}
-
-/** The line under a row whose numbers are old or could not be read, or undefined when they are current. */
-export function staleLine(row: Usage, now: number): string | undefined {
-  if (!row.stale && row.error === undefined && row.errorLine === undefined) return undefined;
-  if (row.errorLine !== undefined) return WORDS.notCurrentLine(serverLineText(row.errorLine));
-  if (row.error !== undefined) return WORDS.notCurrentLine(row.error);
-  return row.checkedAt === undefined ? WORDS.notCurrentLine(WORDS.noNumbers) : WORDS.notCurrentRead(span(now - row.checkedAt));
 }
 
 /** The title in the menu bar: how many things wait, and the share left in the tightest window of all. */

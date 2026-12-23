@@ -20,6 +20,8 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["5h 60% with a reset", words.usageLine("5h", 60, reset)],
       ["7d 20% without one", words.usageLine("7d", 20, undefined)],
     ],
+    resetsInLine: [["2 hours 5 minutes", words.resetsInLine(reset)]],
+    limitReachedNamed: [["Codex 7d", words.limitReachedNamed("Codex 7d")]],
     notCurrentRead: [["5 minutes", words.notCurrentRead(words.spanText({ minutes: 5 }))]],
     agoLine: [["5 minutes", words.agoLine(words.spanText({ minutes: 5 }))]],
     spanText: [

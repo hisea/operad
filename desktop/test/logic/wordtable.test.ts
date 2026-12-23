@@ -97,7 +97,7 @@ test("the working line's words in Chinese are the ones the owner approved", () =
 test("the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19)", () => {
   const zh = WORD_TABLES["zh-Hans"];
   expect([zh.stepNames.check, zh.runChecksAgain, zh.checks, zh.checksFailed]).toEqual(["测试中", "重新测试", "测试", "测试失败"]);
-  // The 检查 left are looks over something, not a task's checks: a theme file, and an agent's login (owner, 2026-12-22).
+  // The 检查 left are looks over something, not a task's checks: a theme file, the server with its connections (owner, 2026-12-23), and an agent's login (owner, 2026-12-22).
   const kept = wordRows().filter((row) => row.zh.includes("检查")).map((row) => row.key);
-  expect(kept).toEqual(["themeFileHint", "checkingAgent"]);
+  expect(kept).toEqual(["themeFileHint", "doctorCommandLine", "checkingAgent"]);
 });

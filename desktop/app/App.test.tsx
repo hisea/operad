@@ -11096,3 +11096,20 @@ test("the card of a bot's chat is gone after one of its topics is opened", async
   await app.waitFor("id:bot-chat:b1");
   expect(app.shows("id:command-card")).toBe(false);
 });
+
+test("the card of /usage shows at once what the menu bar last read, also when its own read fails", async () => {
+  const w = running();
+  w.usage = [CLAUDE];
+  let away = false;
+  const usage: StubResponse = { status: 500, body: { message: "the providers are away" } };
+  const app = await openOn("project:p1", w, {
+    network: { [`GET ${LOCAL}/v1/settings/agents/usage`]: () => (away ? usage : { body: { usage: w.usage } }) },
+  });
+  await app.waitFor("text:Plan the release");
+  await app.waitUntil(() => w.trays.at(-1) === "20%");
+  away = true;
+  await app.type("id:draft", "/usage");
+  await app.press("id:command:/usage");
+  await app.waitFor("id:card-failed");
+  expect(app.shows("id:usage-row:claude:0")).toBe(true);
+});

@@ -170,3 +170,13 @@ export function workingDotPulses(
   if (source === undefined || source.output !== "") return false;
   return source.task === undefined ? source.turnStartedAt !== undefined : source.task.state === "working" && barPulses(source.task, { asking: source.asking });
 }
+
+/** A time span the way the app says it: `45m`, `2h 5m`, `3d 4h`. */
+export function span(ms: number): string {
+  const minutes = Math.max(0, Math.round(ms / 60_000));
+  if (minutes < 60) return WORDS.spanText({ minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return WORDS.spanText(minutes % 60 === 0 ? { hours } : { hours, minutes: minutes % 60 });
+  const days = Math.floor(hours / 24);
+  return WORDS.spanText(hours % 24 === 0 ? { days } : { days, hours: hours % 24 });
+}

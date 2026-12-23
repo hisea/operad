@@ -34,6 +34,7 @@ Only a bot's chat and its topics have these:
 - **Stop** ends the reply that is being written.
 - The model's name in the field opens a menu of the model, the effort and the access for this chat only.
 - `/` lists the commands: `/model`, `/effort`, `/new` for a new topic, and `/reflect`, which starts [reflecting](memory.md).
+- `/usage`, in any chat, shows a card with what is left of each plan, one row for each window, and when each resets; the tightest one is named beside the command. Only you see it, and nothing is sent. It is also a command in [Telegram](telegram.md).
 
 ## The menu bar
 

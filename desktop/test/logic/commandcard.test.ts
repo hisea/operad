@@ -402,18 +402,59 @@ describe("the commands a server offers", () => {
   test("a read the server does not know (404) or cannot do (503) leaves its command out, asked once", async () => {
     let asked = 0;
     const client = clientOf({ listQueues: fails(404), listToday: () => (asked++, ok()), readDoctor: fails(503) });
-    expect(await cardsOf(client)).toEqual(["/today"]);
-    expect(await cardsOf(client)).toEqual(["/today"]);
+    expect(await cardsOf(client)).toEqual(["/today", "/usage"]);
+    expect(await cardsOf(client)).toEqual(["/today", "/usage"]);
     expect(asked).toBe(1);
   });
 
   test("a read that failed for another reason keeps its command, and is asked again", async () => {
     let asked = 0;
     const client = clientOf({ listQueues: ok, listToday: () => (asked++, Promise.reject(new Error("away"))), readDoctor: ok });
-    expect(await cardsOf(client)).toEqual(["/queues", "/today", "/doctor"]);
+    expect(await cardsOf(client)).toEqual(["/queues", "/today", "/doctor", "/usage"]);
     await cardsOf(client);
     expect(asked).toBe(2);
   });
+});
+
+test("/usage shows what was read before at once, reads afresh, and asks again only after a reconnect or Try again", async () => {
+  const usage = (left: number): Usage => ({ id: "codex", title: "Codex", windows: [{ label: "5h", leftPercent: left }], stale: false });
+  let asked = 0;
+  let left = 60;
+  let answer: () => void = () => undefined;
+  const client = {
+    readAgentUsage: () => {
+      asked += 1;
+      const said = { usage: [usage(left)] };
+      return new Promise((done) => (answer = () => done(said)));
+    },
+  } as unknown as OperadClient;
+  const clock = new ManualReadClock();
+  const cards = new CommandCards(cells, client, () => ({}), clock);
+  const shown = () => {
+    const data = cards.state()?.data;
+    return data?.name === "/usage" ? data.usage[0]?.windows[0]?.leftPercent : undefined;
+  };
+  cards.open("/usage");
+  expect(shown()).toBeUndefined();
+  answer();
+  await settle();
+  expect(shown()).toBe(60);
+  cards.close();
+  left = 41;
+  cards.open("/usage");
+  expect(shown()).toBe(60);
+  answer();
+  await settle();
+  expect(shown()).toBe(41);
+  // No event of the stream says a plan's numbers moved, and a read asks every provider.
+  cards.changed({ reconnected: false, events: [{ type: "queues" }, { type: "agents" }, { type: "projects" }] } as unknown as Change);
+  clock.run();
+  await settle();
+  expect(asked).toBe(2);
+  cards.changed({ reconnected: true, events: [] });
+  clock.run();
+  await settle();
+  expect(asked).toBe(3);
 });
 
 describe("the open card's reads", () => {
