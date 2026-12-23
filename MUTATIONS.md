@@ -6230,3 +6230,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-9zfe-M7 | desktop/app/botform.tsx | the desktop bot settings page did not follow the change stream | `desktop/app/botform.test.tsx: a bot's settings read their choices again when an agent's list arrives` |
 | 261223-bhsf-M44 | desktop/app/chat.tsx | the card was not shown in a chat with older messages still to read | `desktop/app/commandcard.test.tsx: in a chat that shows only its newest messages "/" and the card work` |
 | 261223-bhsf-M45 | ios/app/task.tsx | the card was not shown in a chat with older messages still to read | `ios/app/commandcard.test.tsx: in a chat that shows only its newest messages "/" and the card work` |
+| 261223-afgc-M21 | desktop/app/editor.tsx | the last editor button took its edge shift in a narrow window | `desktop/app/App.test.tsx: the editor button standing last is not shifted in a narrow window` |
+| 261223-afgc-M22 | desktop/app/editor.tsx | the editor button's icon stayed weak with the keyboard's focus | `desktop/app/App.test.tsx: the editor button's icon is mid with the keyboard's focus` |
+| 261223-qmsk-M1 | desktop/app/pages.tsx | a failed read kept the folder | `desktop/app/App.test.tsx: the Inbox sheet drops the editor button when the task changes and its new detail read fails` |
