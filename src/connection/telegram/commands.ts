@@ -43,6 +43,7 @@ interface QueueTaskRead {
   readonly queue: string;
   readonly since: number;
   readonly reason?: string;
+  readonly reasonLine?: { readonly code: string };
   readonly held: boolean;
   readonly checks?: readonly string[];
 }
@@ -57,6 +58,7 @@ export interface TodayRead {
       readonly kind: string;
       readonly chat?: string;
       readonly task?: { readonly id: string; readonly title?: string; readonly reason?: string };
+      readonly question?: { readonly text: string; readonly details?: readonly unknown[] };
     }[];
     readonly waitingCount: number;
     readonly merged: readonly { readonly id: string; readonly title?: string; readonly endedAt: number; readonly tookMs: number }[];
@@ -71,6 +73,8 @@ const STEPS: Readonly<Record<TaskStep, string>> = { prepare: "Preparing", work: 
 const AGENTS: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex" };
 const EMPTY = "Nothing here";
 const WAITING_SHOWN = 3;
+/** The waiting codes said as waiting for a place, as the apps' card says them; any other reason is said as it is. */
+const PLACE_WAITS: ReadonlySet<string> = new Set(["waiting-for-place", "queue-full"]);
 
 function span(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
@@ -123,7 +127,8 @@ export function queuesText(read: QueuesRead, usage: readonly SubscriptionUsage[]
       const waiting = queue.tasks.filter((task) => !task.held);
       for (const task of [...queue.tasks.filter((one) => one.held), ...waiting.slice(0, WAITING_SHOWN)]) {
         const word = task.state === "working" && task.step !== undefined && task.step !== "work" ? STEPS[task.step] : STATES[task.state];
-        const status = task.held ? word : (task.reason ?? "waiting for a place");
+        const place = task.reason === undefined || PLACE_WAITS.has(task.reasonLine?.code ?? "");
+        const status = task.held ? word : place ? "waiting for a place" : task.reason;
         const own = task.queue === queue.name ? "" : ` (Queue ${task.queue})`;
         lines.push(`- ${named(task)}${own} — ${status}, ${span(now - task.since)}`);
         if (shared.has(task.id)) for (const command of task.checks ?? []) lines.push(`    ${command}`);
@@ -132,6 +137,12 @@ export function queuesText(read: QueuesRead, usage: readonly SubscriptionUsage[]
     }
   }
   return lines.join("\n");
+}
+
+/** The heading of a question without a task, as the apps' card heads it: with details, only the first line of its text. */
+function headingOf(question: { readonly text: string; readonly details?: readonly unknown[] }): string {
+  if (question.details === undefined || question.details.length === 0) return question.text;
+  return question.text.split("\n")[0] ?? question.text;
 }
 
 export function todayText(read: TodayRead): string {
@@ -144,9 +155,10 @@ export function todayText(read: TodayRead): string {
       lines.push(`Waiting for you ${project.waitingCount}`);
       for (const item of project.waiting) {
         if (item.kind === "login") continue;
-        const about = item.task === undefined ? (item.chat ?? "") : named(item.task);
+        const about = item.task === undefined ? (item.question === undefined ? undefined : headingOf(item.question)) : named(item.task);
         const why = item.kind === "question" ? "asks a question" : item.task?.reason;
-        lines.push(`- ${about}${why === undefined ? "" : ` — ${why}`}`);
+        // A chat's id is nothing to read: a line with no task and no question says only why.
+        lines.push(`- ${[about, why].filter((part) => part !== undefined).join(" — ")}`);
       }
     }
     if (project.merged.length > 0) {

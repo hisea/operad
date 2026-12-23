@@ -11,7 +11,7 @@ const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const MINUTE = 60_000;
 
 const held = (id: string, title: string, minutes: number): QueueTask => ({ id, title, state: "working", queue: "claude", since: NOW - minutes * MINUTE, waitsFor: [], held: true });
-const queued = (id: string, title: string, minutes: number): QueueTask => ({ ...held(id, title, minutes), state: "queued", held: false, reason: "waiting for a place", reasonLine: { code: "waiting-for-place", text: "waiting for a place" } });
+const queued = (id: string, title: string, minutes: number): QueueTask => ({ ...held(id, title, minutes), state: "queued", held: false, reason: 'waiting for a place in queue "claude"', reasonLine: { code: "waiting-for-place", text: 'waiting for a place in queue "claude"', queue: "claude" } });
 
 const check = (code: string, extra: Partial<DoctorCheck> = {}): DoctorCheck => ({ code, state: "ok", check: code, text: `${code} text`, line: `ok ${code}`, ...extra });
 

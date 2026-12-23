@@ -14,6 +14,8 @@ const params = (host.params ?? {}) as Record<string, unknown>;
 const param = (name: string): string | undefined => (typeof params[name] === "string" ? (params[name] as string) : undefined);
 const kind = (param("kind") ?? "bot") as "bot" | "project";
 const example = param("example") ?? "usual";
+/** The worker node's name, for a long one. */
+const machine = param("node") ?? "mini";
 /** The reads this server does not have. */
 const without = (params["without"] as string[] | undefined) ?? [];
 const count = (params["messages"] as number | undefined) ?? 1;
@@ -41,12 +43,12 @@ const running = (id: string, title: string, minutes: number, extra: Partial<Queu
   ...extra,
 });
 
-const waiting = (id: string, title: string, minutes: number, reason = "waiting for a place"): QueueTask => ({
+const waiting = (id: string, title: string, minutes: number, reason = 'waiting for a place in queue "pi"'): QueueTask => ({
   ...running(id, title, minutes, { state: "queued", held: false, queue: "pi" }),
   reason,
   reasonLine: reason.startsWith("waiting for tasks")
     ? { code: "waiting-for-tasks", text: reason, tasks: reason.slice("waiting for tasks: ".length).split(", ") }
-    : { code: "waiting-for-place", text: reason },
+    : { code: "waiting-for-place", text: reason, queue: "pi" },
 });
 
 function queues(project: string | undefined): QueuesAnswer {
@@ -58,7 +60,7 @@ function queues(project: string | undefined): QueuesAnswer {
         name: "pi",
         places: 2,
         used: 1,
-        workerNode: "mini",
+        workerNode: machine,
         tasks: [
           running("261222-h7mc", "Settings: one place for the agents", 41, { queue: "pi" }),
           waiting("261222-w9qe", "The server tells what each queue does", 26, "waiting for tasks: 261222-h7mc"),
@@ -82,12 +84,12 @@ function queues(project: string | undefined): QueuesAnswer {
   }
   if (example === "idle") operad.queues = operad.queues.map((queue) => ({ ...queue, used: 0, tasks: [] }));
   if (example === "offline") {
-    operad.queues = [{ name: "pi", places: 2, used: 0, workerNode: "mini", tasks: [{ ...waiting("261222-w9qe", "Waits for the node", 26), reason: "worker node mini does not answer", reasonLine: { code: "worker-node-does-not-answer", text: "worker node mini does not answer", node: "mini" } }] }];
+    operad.queues = [{ name: "pi", places: 2, used: 0, workerNode: machine, tasks: [{ ...waiting("261222-w9qe", "Waits for the node", 26), reason: "worker node mini does not answer", reasonLine: { code: "worker-node-does-not-answer", text: "worker node mini does not answer", node: "mini" } }] }];
   }
   return {
     projects: example === "nothing" ? [] : [operad, atlas].filter((one) => project === undefined || one.project === project),
     agents: example === "nothing" ? [] : [{ name: "claude", used: 3 }, { name: "codex", used: 0 }, { name: "pi", used: waitingAgents }],
-    nodes: [{ name: "mini", fingerprint: "SHA256:a", joinedAt: 0, online: example !== "offline", ready: true, lastSeenAt: now - 12 * MINUTE }],
+    nodes: [{ name: machine, fingerprint: "SHA256:a", joinedAt: 0, online: example !== "offline", ready: true, lastSeenAt: now - 12 * MINUTE }],
   };
 }
 

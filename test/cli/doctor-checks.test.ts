@@ -263,7 +263,7 @@ describe("the doctor's checks and their states", () => {
     const home = await baseHome();
     const gone = join(home, "gone");
     writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { harbor: { path: gone } } }));
-    writeFileSync(join(home, "bots.json"), JSON.stringify({ bots: { helper: { folder: home, agent: "pi" } } }));
+    writeFileSync(join(home, "bots.json"), JSON.stringify({ bots: { helper: { name: "Home Helper", folder: home, agent: "pi" } } }));
     writeFileSync(join(home, "telegram.json"), JSON.stringify({ users: [42], bot: "helper" }));
     mkdirSync(join(home, "secrets"), { recursive: true, mode: 0o700 });
     writeFileSync(join(home, "secrets", "telegram.json"), JSON.stringify({ token: "1:made-up" }), { mode: 0o600 });
@@ -272,7 +272,7 @@ describe("the doctor's checks and their states", () => {
     writeLastError(home, "getUpdates: Unauthorized");
     const checks = await runDoctorChecks(baseOptions(home));
     expect(checks.find((item) => item.code === "project" && item.project === "harbor")).toMatchObject({ state: "failed", problem: "no-folder", path: "~/gone" });
-    expect(checks.find((item) => item.code === "telegram")).toMatchObject({ state: "failed", problem: "token-refused", bot: "helper" });
+    expect(checks.find((item) => item.code === "telegram")).toMatchObject({ state: "failed", problem: "token-refused", bot: "Home Helper" });
 
     writeLastError(home, "getUpdates: timed out");
     const again = await runDoctorChecks(baseOptions(home));

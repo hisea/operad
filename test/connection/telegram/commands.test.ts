@@ -2,6 +2,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { commandAnswers, doctorText, messagesOf, queuesText, telegramCommandOf, todayText, type TelegramCommand, type QueuesRead, type TodayRead } from "../../../src/connection/telegram/commands.ts";
+import { taskReasonLine } from "../../../src/connection/lines.ts";
 import type { DoctorCheck } from "../../../src/connection/doctor.ts";
 import { cleanupTempRoots } from "../../support.ts";
 import { createTelegramWorld, FakeApi, telegramSource, update } from "./support.ts";
@@ -98,6 +99,39 @@ describe("what the answers say", () => {
       nodes: [],
     };
     expect(queuesText(read, [], NOW)).toContain("claude 1/1\n- a Title a — Running checks, 4m\n    bun run lint\nchecks 1/1\n- a Title a (Queue claude) — Running checks, 4m\n    bun test");
+  });
+
+  test("/queues: a full queue is waiting for a place, as the server's two codes for it are; another reason is said as it is", () => {
+    const waits = [
+      ["a", 'waiting for a place in queue "claude"'],
+      ["b", 'queue "claude" is full'],
+      ["c", 'queue "claude" has no agents'],
+    ] as const;
+    const tasks = waits.map(([id, reason]) => task(id, false, 4, { reason, reasonLine: taskReasonLine(reason) }));
+    const read: QueuesRead = { projects: [{ project: "operad", queues: [{ name: "claude", places: 1, used: 1, tasks }] }], agents: [], nodes: [] };
+    expect(queuesText(read, [], NOW).split("\n").slice(-3)).toEqual([
+      "- a Title a — waiting for a place, 4m",
+      "- b Title b — waiting for a place, 4m",
+      '- c Title c — queue "claude" has no agents, 4m',
+    ]);
+  });
+
+  test("/today: a question without a task is headed as the card heads it, never with a chat's id", () => {
+    const project: TodayRead["projects"][number] = {
+      project: "operad",
+      working: 0,
+      opened: 0,
+      waiting: [
+        { kind: "question", chat: "1761-made-up", question: { text: "Which port should it use?" } },
+        { kind: "question", chat: "1762-made-up", question: { text: "Run a command\nrm -r build", details: [{ label: "Command", value: "rm -r build" }] } },
+      ],
+      waitingCount: 2,
+      merged: [],
+      mergedCount: 0,
+      sentBack: [],
+      sentBackCount: 0,
+    };
+    expect(todayText({ projects: [project] }).split("\n").slice(-2)).toEqual(["- Which port should it use? — asks a question", "- Run a command — asks a question"]);
   });
 
   test("/today: the counts and the lists that have something; a day with nothing says so", () => {

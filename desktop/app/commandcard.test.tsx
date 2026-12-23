@@ -3,10 +3,10 @@
 // that nothing of it is sent.
 import { expect, open, test } from "nsh/test";
 
-async function page(options: { kind?: "bot" | "project"; example?: string; without?: string[]; messages?: number; language?: "en-US" | "zh-CN"; height?: number; theme?: "light" | "dark" } = {}) {
+async function page(options: { kind?: "bot" | "project"; example?: string; without?: string[]; messages?: number; language?: "en-US" | "zh-CN"; height?: number; width?: number; node?: string; theme?: "light" | "dark" } = {}) {
   return open("./commandcard-check.tsx", {
     platform: "macos",
-    width: 900,
+    width: options.width ?? 900,
     height: options.height ?? 1100,
     clock: {},
     ...(options.theme === undefined ? {} : { colorScheme: options.theme }),
@@ -16,6 +16,7 @@ async function page(options: { kind?: "bot" | "project"; example?: string; witho
         ...(options.example === undefined ? {} : { example: options.example }),
         ...(options.without === undefined ? {} : { without: options.without }),
         ...(options.messages === undefined ? {} : { messages: options.messages }),
+        ...(options.node === undefined ? {} : { node: options.node }),
       },
     },
     localeSettings: { languages: [options.language ?? "en-US"] },
@@ -129,6 +130,23 @@ test("a node that is away says when it was last seen", async () => {
   // Its queue stays, and its task waits with the reason.
   expect(app.shows("id:card-row:operad/pi:261222-w9qe")).toBe(true);
   expect(has(app, "does not answer")).toBe(true);
+});
+
+test("in the narrowest chat a long machine name is cut and its state stays whole", async () => {
+  const name = "build-linux-arm64-02-in-the-back-room-of-the-office-behind-the-printer";
+  const app = await page({ kind: "project", example: "offline", width: 360, node: name });
+  await command(app, "/queues");
+  await app.waitFor("id:node:operad/pi");
+  const card = app.layout("id:command-card");
+  const machine = app.layout("id:node-name:operad/pi");
+  const state = app.layout("id:node-state:operad/pi");
+  expect(app.texts()).toContain("Last seen 12m ago");
+  // One line each: the name has what the line leaves it, the state after it keeps its own width.
+  expect([machine?.height, state?.height]).toEqual([16, 16]);
+  expect(machine?.width ?? 0).toBeGreaterThan(100);
+  expect((machine?.x ?? 0) + (machine?.width ?? 0)).toBeLessThan(state?.x ?? 0);
+  expect((state?.x ?? 999) + (state?.width ?? 999)).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0));
+  expect(state?.width ?? 0).toBeGreaterThan(90);
 });
 
 test("a queue with nothing in it is one line", async () => {

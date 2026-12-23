@@ -21,6 +21,7 @@ import {
 } from "../../src/logic/commandcard";
 import type { Cell, Cells } from "../../src/logic/chatsession";
 import { task as fixtureTask } from "../fixtures";
+import { taskReasonLine } from "../../../src/connection/lines";
 
 // A clock the test moves by hand: a run ends every wait there is.
 class ManualReadClock implements ReadClock {
@@ -58,6 +59,46 @@ const queues = (tasks: readonly QueueTask[], extra: Partial<QueuesAnswer> = {}):
 });
 
 const rowsOf = (answer: QueuesAnswer, opened: ReadonlySet<string> = new Set()) => queuesView(answer, [], {}, opened, NOW).groups[0]?.queues[0];
+
+// Every reason the server can give a task that /v1/queues lists (queued or working), in the server's own words, with the
+// code its mapping gives it. "place": the card words it; "server": the card shows the server's own line.
+const WAITS: readonly { readonly reason: string; readonly code: string; readonly shows: "place" | "server"; readonly begins?: string }[] = [
+  { reason: 'waiting for a place in queue "claude"', code: "waiting-for-place", shows: "place" },
+  { reason: 'queue "claude" is full', code: "queue-full", shows: "place" },
+  { reason: 'queue "claude" has no agents', code: "queue-has-no-agents", shows: "server" },
+  { reason: 'queue "claude" has no settings', code: "queue-has-no-settings", shows: "server" },
+  { reason: 'queue "claude" is not in the project settings', code: "queue-not-in-settings", shows: "server" },
+  { reason: 'queue "claude" names worker node "mini", which the home does not know', code: "queue-names-unknown-node", shows: "server" },
+  { reason: 'no agent in queue "claude" allows model "opus"; allowed models: sonnet, haiku', code: "no-agent-for-model", shows: "server" },
+  { reason: 'worker node "mini" does not answer', code: "worker-node-does-not-answer", shows: "server" },
+  { reason: "waiting for tasks: a, b", code: "waiting-for-tasks", shows: "server" },
+  { reason: "starts at 1800000600000", code: "starts-at", shows: "server", begins: "starts at " },
+  { reason: "next at 1800000600000", code: "next-at", shows: "server", begins: "Next: " },
+  { reason: "skipped 2 times, next at 1800000600000", code: "skipped-times-next-at", shows: "server", begins: "skipped 2 times, Next: " },
+  { reason: "could not open repeat: no such queue", code: "repeat-could-not-open", shows: "server" },
+  { reason: "waiting for confirmation", code: "waiting-for-confirmation", shows: "server" },
+  { reason: "paused", code: "paused", shows: "server" },
+  { reason: "waiting to merge", code: "waiting-to-merge", shows: "server" },
+  { reason: "checks run again", code: "checks-run-again", shows: "server" },
+  { reason: "checks changed, run again", code: "checks-changed-run-again", shows: "server" },
+];
+
+describe("what a queued task waits for", () => {
+  for (const wait of WAITS) {
+    test(wait.code, () => {
+      const reasonLine = taskReasonLine(wait.reason);
+      expect(reasonLine.code).toBe(wait.code);
+      const status = rowsOf(queues([queued("t", false, { reason: wait.reason, reasonLine })]))?.rows[0]?.status;
+      if (wait.shows === "place") expect(status).toBe("waiting for a place");
+      else if (wait.begins === undefined) expect(status).toBe(wait.reason);
+      else {
+        // A time in the server's line is read as a time of day.
+        expect(status).toStartWith(wait.begins);
+        expect(status).not.toContain("1800000600000");
+      }
+    });
+  }
+});
 
 describe("the list \"/\"", () => {
   const rows: readonly { readonly name: string; readonly text: string; readonly cards: readonly CardName[]; readonly found: readonly string[] }[] = [
@@ -111,7 +152,6 @@ describe("/queues", () => {
   const lines: readonly { readonly name: string; readonly task: QueueTask; readonly status: string }[] = [
     { name: "a working task says Working", task: queued("t", true, { step: "work" }), status: "Working" },
     { name: "a step other than the agent's work is named", task: queued("t", true, { step: "check" }), status: "Running checks" },
-    { name: "one that waits for a place", task: queued("t", false, { reason: "queue is full", reasonLine: { code: "waiting-for-place", text: "queue is full" } }), status: "waiting for a place" },
     { name: "one with no reason waits for a place", task: queued("t", false), status: "waiting for a place" },
     {
       name: "one that waits for tasks says which, in the present",

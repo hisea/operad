@@ -167,10 +167,16 @@ function holds(task: QueueTask): boolean {
   return task.held ?? task.state !== "queued";
 }
 
+/**
+ * The waiting codes the card words itself: a place that is not free yet, whether the queue is full or the server says
+ * only that the task waits for one. A queued task with any other code shows the server's own line.
+ */
+const PLACE_WAITS: ReadonlySet<string> = new Set(["waiting-for-place", "queue-full"]);
+
 function queueRow(task: QueueTask, queue: string, shared: ReadonlySet<string>): QueueRow {
   const held = holds(task);
   const own = task.queue === queue ? undefined : WORDS.queueNamed(task.queue);
-  const waitingPlace = task.reasonLine === undefined ? task.reason === undefined : task.reasonLine.code === "waiting-for-place";
+  const waitingPlace = task.reasonLine === undefined ? task.reason === undefined : PLACE_WAITS.has(task.reasonLine.code);
   const status = held ? stateWord(task.state, task.step) : waitingPlace ? WORDS.waitingForPlace : (taskReasonText(task) ?? WORDS.waitingForPlace);
   const step = task.step === undefined ? {} : { step: task.step };
   return {

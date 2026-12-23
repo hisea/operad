@@ -200,10 +200,10 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
-/** The bot Telegram's chats are bound to, when the home has it. */
-async function defaultTelegramBot(home: string, bots: readonly string[]): Promise<string | undefined> {
+/** The name of the bot Telegram's chats are bound to, when the home has it. The setting holds the bot's id. */
+async function defaultTelegramBot(home: string, bots: readonly { readonly id: string; readonly name: string }[]): Promise<string | undefined> {
   const read = await readTelegramSettings(home);
-  return read.ok && bots.includes(read.settings.bot) ? read.settings.bot : undefined;
+  return read.ok ? bots.find((bot) => bot.id === read.settings.bot)?.name : undefined;
 }
 
 function checkStore(home: string): DoctorCheck {
@@ -869,7 +869,7 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
       { name: String(bots.bots.length) },
     ),
   );
-  const telegramBot = telegram.refused === true ? await defaultTelegramBot(home, bots.ok ? bots.bots.map((bot) => bot.name) : []) : undefined;
+  const telegramBot = telegram.refused === true ? await defaultTelegramBot(home, bots.ok ? bots.bots : []) : undefined;
   const telegramState: DoctorState = !telegram.ok ? "failed" : telegram.on ? "ok" : "off";
   checks.push(
     check("telegram", "telegram", telegramState, telegram.detail, {
