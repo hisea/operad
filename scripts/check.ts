@@ -332,6 +332,8 @@ export const REQUIRE_TOOLS_FLAG = "--require-tools";
 
 export const DESKTOP_COMMAND = "bash scripts/verify-desktop.sh";
 export const PHONE_COMMAND = "bash scripts/verify-ios-nsh.sh";
+/** The desktop's logic tests, run by `bun test test/logic` in `desktop/`. */
+export const DESKTOP_LOGIC_DIRECTORY = "desktop/test/logic";
 export const CHECK_ALL_ENV = "OPERAD_CHECK_ALL";
 
 const globCache = new Map<string, RegExp>();
@@ -523,6 +525,13 @@ export interface DesktopPackageTestPlan {
   readonly reason: string;
 }
 
+/** Whether the server suite runs the desktop's logic tests as one more step. */
+export interface DesktopLogicPlan {
+  readonly directory: string;
+  readonly runs: boolean;
+  readonly reason: string;
+}
+
 export interface CheckPlan {
   readonly counts: PartCounts;
   readonly parts: readonly Part[];
@@ -540,6 +549,8 @@ export interface CheckPlan {
   readonly left: readonly SkippedCommand[];
   /** Whether the desktop packaging test runs, and why. */
   readonly desktopPackageTest: DesktopPackageTestPlan;
+  /** Whether the server suite also runs the desktop's logic tests, and why. */
+  readonly desktopLogic: DesktopLogicPlan;
 }
 
 export interface PlanOptions {
@@ -664,6 +675,21 @@ export function planForClassification(
     command: REAL_TEST_COMMAND,
     reason: REAL_TEST_SKIP_REASON,
   });
+  // The desktop check runs the whole desktop test folder, so a plan that runs
+  // it needs no separate desktop logic step. The apps part leaves the server
+  // suite's light tests to the server part.
+  const desktopVerifyRuns = selected.has("desktop") && side !== "server";
+  const desktopLogicRuns =
+    side !== "apps" && selected.has("server") && !desktopVerifyRuns;
+  const desktopLogicReason = desktopLogicRuns
+    ? all
+      ? forcedReason
+      : `server files changed${sharedNote}`
+    : !selected.has("server")
+      ? "no server files changed"
+      : side === "apps"
+        ? "left to the server part"
+        : "scripts/verify-desktop.sh runs the desktop's bun test";
   return {
     counts: classification.counts,
     parts: classification.parts,
@@ -680,6 +706,11 @@ export function planForClassification(
       file: DESKTOP_PACKAGE_TEST_FILE,
       runs: packagingTestRuns,
       reason: packagingTestRuns ? packagingTestReason : packagingTestSkipReason,
+    },
+    desktopLogic: {
+      directory: DESKTOP_LOGIC_DIRECTORY,
+      runs: desktopLogicRuns,
+      reason: desktopLogicReason,
     },
     ...(side === undefined ? {} : { side }),
   };
@@ -970,7 +1001,7 @@ export function logMarker(log: (line: string) => void, name: string): void {
   log(failureMarker(name));
 }
 
-export type TestStepName = "light" | "heavy" | "serial";
+export type TestStepName = "light" | "heavy" | "serial" | "desktopLogic";
 
 /** One `bun test` step: the files it runs, its worker count and its report. */
 export interface TestStep {
@@ -979,6 +1010,8 @@ export interface TestStep {
   readonly parallel: number;
   readonly args: readonly string[];
   readonly reportPath: string;
+  /** The folder the step runs in; the check's working folder when absent. */
+  readonly cwd?: string | undefined;
 }
 
 export interface TestStepContext {
@@ -1078,6 +1111,30 @@ function buildTestStep(
   };
 }
 
+function buildDesktopLogicStep(
+  cwd: string,
+  reportPath: string,
+  preload: string,
+): TestStep {
+  return {
+    name: "desktopLogic",
+    files: ["test/logic"],
+    parallel: 1,
+    reportPath,
+    cwd,
+    args: [
+      "test",
+      "--timeout",
+      String(TEST_TIMEOUT_MS),
+      "--preload",
+      preload,
+      "--reporter=junit",
+      `--reporter-outfile=${reportPath}`,
+      "test/logic",
+    ],
+  };
+}
+
 async function spawnTestStep(
   step: TestStep,
   context: TestStepContext,
@@ -1088,7 +1145,7 @@ async function spawnTestStep(
   const follow = context.onOutput === undefined ? undefined : followFile(outputPath, context.onOutput);
   try {
     const child = Bun.spawn(["bun", ...step.args], {
-      cwd: context.cwd,
+      cwd: step.cwd ?? context.cwd,
       env: definedEnv(context.env),
       stdin: "ignore",
       stdout: fd,
@@ -1239,6 +1296,8 @@ export interface RunTestsOptions {
   readonly files?: readonly string[] | undefined;
   /** False leaves the desktop packaging test out; true keeps it. */
   readonly desktopPackageTest?: boolean | undefined;
+  /** True adds the desktop's logic tests as one more step, in `desktop/`. */
+  readonly desktopLogic?: boolean | undefined;
   readonly runStep?: TestStepRunner | undefined;
   readonly write?: ((text: string) => void) | undefined;
   readonly writeError?: ((text: string) => void) | undefined;
@@ -1308,6 +1367,15 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       else light.push(file);
     }
     const preload = join(import.meta.dir, "test", "per-file-tmpdir.ts");
+    const desktopCwd = join(options.cwd, "desktop");
+    const desktopLogicStep =
+      options.desktopLogic === true && existsSync(join(desktopCwd, "test", "logic"))
+        ? buildDesktopLogicStep(
+            desktopCwd,
+            join(reports, "desktop-logic.xml"),
+            preload,
+          )
+        : undefined;
     const childEnv: Readonly<Record<string, string | undefined>> = {
       ...env,
       TMPDIR: scratch,
@@ -1324,9 +1392,12 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       heavy.length === 0
         ? undefined
         : buildTestStep("heavy", heavy, heavyParallel, join(reports, "heavy.xml"), preload);
-    const [lightOutcome, heavyOutcome] = await Promise.all([
+    const [lightOutcome, heavyOutcome, desktopLogicOutcome] = await Promise.all([
       lightStep === undefined ? Promise.resolve(undefined) : run(lightStep, context),
       heavyStep === undefined ? Promise.resolve(undefined) : run(heavyStep, context),
+      desktopLogicStep === undefined
+        ? Promise.resolve(undefined)
+        : run(desktopLogicStep, { ...context, cwd: desktopCwd }),
     ]);
     const tests: TestTime[] = [];
     let exitCode = 0;
@@ -1345,6 +1416,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
     };
     show(lightOutcome);
     show(heavyOutcome);
+    show(desktopLogicOutcome);
     if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests, folderGone: true };
     if (alone.length > 0) {
       const serialStep = buildTestStep(
@@ -1397,7 +1469,7 @@ export async function runServerSuite(
   env: Readonly<Record<string, string | undefined>>,
   output: Pick<
     RunTestsOptions,
-    "write" | "writeError" | "side" | "files" | "desktopPackageTest"
+    "write" | "writeError" | "side" | "files" | "desktopPackageTest" | "desktopLogic"
   > = {},
 ): Promise<ServerSuiteOutcome> {
   const outcome = await runTests({ cwd, env, ...output });
@@ -1414,7 +1486,7 @@ export type ServerSuiteRunner = (
   env: Readonly<Record<string, string | undefined>>,
   output?: Pick<
     RunTestsOptions,
-    "write" | "writeError" | "side" | "files" | "desktopPackageTest"
+    "write" | "writeError" | "side" | "files" | "desktopPackageTest" | "desktopLogic"
   >,
 ) => Promise<ServerSuiteOutcome>;
 
@@ -1467,6 +1539,11 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
         runs: false,
         reason: "the working folder is missing",
       },
+      desktopLogic: {
+        directory: DESKTOP_LOGIC_DIRECTORY,
+        runs: false,
+        reason: "the working folder is missing",
+      },
     };
     return { plan, commandsRun: [], exitCode: 2, totalMs: performance.now() - started };
   }
@@ -1506,7 +1583,11 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
         const suiteOutput =
           planned.command === DESKTOP_PACKAGE_COMMAND
             ? { side: options.side, files: [DESKTOP_PACKAGE_TEST_FILE], desktopPackageTest: true }
-            : { side: options.side, desktopPackageTest: plan.desktopPackageTest.runs };
+            : {
+                side: options.side,
+                desktopPackageTest: plan.desktopPackageTest.runs,
+                desktopLogic: plan.desktopLogic.runs,
+              };
         const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv, suiteOutput);
         serverTests = suite.tests;
         code = suite.exitCode;
