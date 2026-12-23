@@ -14,7 +14,7 @@ First run `operad doctor`: it prints `FAIL` beside what is wrong. The server's o
 
 ## An app does not find the server
 
-- The desktop app cannot find `operad`: package the app again from a terminal where `operad` works. It remembers where the program was then.
+- An app packaged from source cannot find `operad`: package the app again from a terminal where `operad` works. It remembers where the program was then.
 - On a phone at home: the phone must be on the same network, and `listen.json` must name the computer's present address.
 - On a phone elsewhere: the Tailnet node must be running on both sides, and the address must be the `https://….ts.net` one.
 - The app asks to pair again: its token is no longer valid. Run `operad pair` again.

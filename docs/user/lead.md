@@ -26,7 +26,7 @@ operad mcp --url http://127.0.0.1:8766/mcp --token-file <file>
 
 `OPERAD_TOKEN` can hold the token instead of a file, and `OPERAD_MCP_URL` the address.
 
-The repository's `skills/lead` folder is a skill that says how to lead. Link it into the agent's skills folder.
+The `skills/lead` folder is a skill that says how to lead. From a clone of the repository, link it into the agent's skills folder. With the app, it is under `~/Library/Application Support/io.operad.desktop/server/<version>/`; the version changes with the app, so copy the folder, and copy it again after an update.
 
 ## Its tools
 

@@ -22,6 +22,16 @@ export const UPDATE_FEED_PATH = "/updates/desktop/latest.json";
 /** How often the app checks again. */
 export const UPDATE_CHECK_MS = 60 * 60_000;
 
+/**
+ * A server with an empty feed (a release that publishes nothing) answers the
+ * manifest with 404, which nsh rejects as `HTTP 404`: there is no update, and
+ * nothing to report.
+ */
+function nothingPublished(error: unknown): null {
+  if (/\bHTTP 404\b/.test(messageOf(error))) return null;
+  throw error;
+}
+
 /** What nsh's updater (`nsh/updater`) does for the app; a test passes a fake. */
 export interface UpdaterPort {
   /** A newer signed package of the app's code at `url`, or null. */
@@ -155,7 +165,7 @@ export class UpdateChecker {
     if (url === undefined) return;
     const { updater } = this.options;
     try {
-      const code = await updater.checkForPackage(url);
+      const code = await updater.checkForPackage(url).catch(nothingPublished);
       if (code !== null) {
         if (this.packageBuild !== undefined && code.build <= this.packageBuild) return;
         await updater.downloadPackage();
@@ -163,7 +173,7 @@ export class UpdateChecker {
         this.offer({ kind: "package", version: code.version, build: code.build });
         return;
       }
-      const app = await updater.checkForUpdate(url);
+      const app = await updater.checkForUpdate(url).catch(nothingPublished);
       if (app === null || !app.canInstall) return;
       if (this.appVersion !== undefined && !newerVersion(app.version, this.appVersion)) return;
       await updater.downloadUpdate();

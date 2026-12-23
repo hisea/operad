@@ -11,6 +11,10 @@ A Native Shell module (nshm) for the app's icon. nsh 0.10.1 sets it once, from
   shows its own message after a change. The app has to be packaged with those
   alternate icons; this module does not add them.
 
+It also exports `AppBundle.resources()`: the `Contents/Resources` folder of the
+app's bundle, or an empty text for an app that does not run from one. nsh does
+not tell it, and a release build of the desktop app finds its server there.
+
 ```tsx
 import { AppIcon } from "nsh-appicon";
 import light from "./light.png";

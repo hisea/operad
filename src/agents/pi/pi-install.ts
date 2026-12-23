@@ -4,8 +4,9 @@
  * path; walking up from there reaches the package directory whose
  * `package.json` is `@earendil-works/pi-coding-agent`, and the file its
  * `exports["."]` names is the library. When there is no such command, the pi
- * operad installed in the home's plugin project is used instead. Nothing here
- * installs or bundles pi; the CLI installs it when the plugin is enabled.
+ * operad installed in the home's plugin project is used instead, and when
+ * there is neither, the pi a server of the desktop app carries (ADR 0002 D10).
+ * Nothing here installs pi.
  */
 
 import { messageOf, isRecord } from "../../platform/support.ts";
@@ -15,6 +16,8 @@ import {
   findProgram,
   isCommandPath,
   isDesktopWrapper,
+  OWN_ROOT,
+  packagedServer,
   type CommandHost,
   type CommandProgram,
   type PathProgram,
@@ -187,6 +190,8 @@ export interface FindPiOptions {
    * operad installed into the home's plugin project is used (ADR 0023 D9).
    */
   readonly home?: string | undefined;
+  /** The folder of the server's own code, whose pi is the last one tried when it is packaged. */
+  readonly root?: string | undefined;
   /** The system the lookup is for; a test can ask for the Windows path. */
   readonly platform?: NodeJS.Platform | undefined;
   /** The file system a lookup reads; a test supplies its own. */
@@ -292,11 +297,22 @@ export function homePiPackageDir(home: string): string {
   return join(home, HOME_PLUGIN_PROJECT, "node_modules", PI_PACKAGE);
 }
 
-/** True when there is a pi to look at: the command on PATH, or the home's install. */
-export function piPresent(home: string, path: string = process.env.PATH ?? ""): boolean {
+/**
+ * The package directory of the pi a packaged server carries; a source checkout
+ * has none, though its own `node_modules` holds one to type-check against.
+ */
+function shippedPiDir(root: string): string | undefined {
+  if (packagedServer(root) === undefined) return undefined;
+  const dir = join(root, "node_modules", PI_PACKAGE);
+  return existsSync(join(dir, "package.json")) ? dir : undefined;
+}
+
+/** True when there is a pi to look at: the command on PATH, the home's install, or the server's own. */
+export function piPresent(home: string, path: string = process.env.PATH ?? "", root: string = OWN_ROOT): boolean {
   return (
     findOnPath(DEFAULT_PI_COMMAND, path) !== undefined ||
-    existsSync(join(homePiPackageDir(home), "package.json"))
+    existsSync(join(homePiPackageDir(home), "package.json")) ||
+    shippedPiDir(root) !== undefined
   );
 }
 
@@ -389,8 +405,8 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
   const floor = options.floor ?? PI_FLOOR;
   const located = locate(command, options);
   if (located === undefined) {
-    if (command === DEFAULT_PI_COMMAND && options.home !== undefined) {
-      const install = findHomePi(options.home, floor);
+    if (command === DEFAULT_PI_COMMAND) {
+      const install = findOwnPi(options, floor);
       if (install !== undefined) return install;
     }
     throw new PiInstallError(
@@ -483,10 +499,24 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
  */
 export function findHomePi(home: string, floor: string = PI_FLOOR): PiInstall | undefined {
   const dir = homePiPackageDir(home);
+  return piAt(dir, floor, [home, dir]);
+}
+
+/** The home's pi, else the one a packaged server carries. */
+function findOwnPi(options: FindPiOptions, floor: string): PiInstall | undefined {
+  const own = options.home === undefined ? undefined : findHomePi(options.home, floor);
+  if (own !== undefined) return own;
+  const shipped = shippedPiDir(options.root ?? OWN_ROOT);
+  // The pi a release carries runs on the Bun the release carries, whatever else is installed.
+  return shipped === undefined ? undefined : piAt(shipped, floor, []);
+}
+
+/** The pi in a package directory, on the installer's node when one is found from `starts`, else on operad's Bun. */
+function piAt(dir: string, floor: string, starts: readonly string[]): PiInstall | undefined {
   const manifest = readJson(join(dir, "package.json"));
   if (manifest === undefined || manifest.name !== PI_PACKAGE) return undefined;
   const install = installAt(dir, floor);
-  return { ...programWords(programOf(dir), installerNode([home, dir])), realPath: dir, ...install };
+  return { ...programWords(programOf(dir), installerNode(starts)), realPath: dir, ...install };
 }
 
 /** One word as a person's shell reads it: POSIX quoting, or Windows' own. */
@@ -558,9 +588,9 @@ function typedCommand(command: string, options: FindPiOptions): string {
     }
     return typedLocated(command, located, platform, options);
   }
-  if (command === DEFAULT_PI_COMMAND && options.home !== undefined) {
+  if (command === DEFAULT_PI_COMMAND) {
     try {
-      const own = findHomePi(options.home);
+      const own = findOwnPi(options, PI_FLOOR);
       if (own !== undefined) return typedLine(own, platform);
     } catch {
       // A home pi that cannot be used is named only in a wrapper's place.
