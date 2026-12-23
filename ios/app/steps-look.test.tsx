@@ -5,6 +5,7 @@
 import { open, test, type App } from "nsh/test";
 import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
 import { chained, failedCheck, FOUND, pairByHand, withFindings } from "./steps-fixture";
+import type { LinkProgress } from "../../desktop/src/api/operad-api";
 
 const DIR = "/tmp/operad-steps-look";
 
@@ -20,7 +21,7 @@ function many(w: StandIn): void {
   const names = ["code", "check", "Screenshots in four themes", "review", "look", "docs", "merge", "close"];
   const exec = (kind: string): boolean => kind === "check" || kind === "Screenshots in four themes";
   const chain = names.map((kind) => ({ kind, doer: exec(kind) ? "exec" : "agent", ...(exec(kind) ? { commands: ["bun scripts/shots.ts --themes all"] } : {}), changes: kind === "code", reviews: kind === "review" }));
-  const progress = names.map((kind, index) => ({ kind, doer: exec(kind) ? "exec" : "agent", state: index < 2 ? "passed" : index === 2 ? "running" : "later", runs: index < 2 ? 2 : index === 2 ? 1 : 0, failures: 0, sentBack: 0, ...(index < 3 ? { startedAt: 1_000 } : {}) }));
+  const progress: LinkProgress[] = names.map((kind, index) => ({ kind, doer: exec(kind) ? "exec" : "agent", state: index < 2 ? "passed" : index === 2 ? "running" : "later", runs: index < 2 ? 2 : index === 2 ? 1 : 0, failures: 0, sentBack: 0, ...(index < 3 ? { startedAt: 1_000 } : {}) }));
   const links = [
     { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
     { number: 2, kind: "check", state: "passed", startedAt: 2_100, endedAt: 3_000 },

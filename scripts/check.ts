@@ -106,6 +106,8 @@ export const CHECK_TABLE: CheckTable = {
   shared: [
     "src/connection/api.json",
     "desktop/src/api/**",
+    // The view tests of both apps import it.
+    "desktop/test/fixtures.ts",
   ],
 };
 
