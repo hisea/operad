@@ -11038,7 +11038,7 @@ test("the card of /usage shows at once what the menu bar last read, also when it
 
 // A project's page: its tasks, and the one button that asks a bot about it (boards ProjectTasks, ProjectAsk, ProjectTasksEmpty, ProjectNoBot).
 const sentBy = (app: TestApp): number => app.requests().filter((request) => request.method === "POST" && request.url.endsWith("/messages")).length;
-const draftText = (app: TestApp): string => app.value("id:draft");
+const draftText = (app: TestApp): string | null => app.value("id:draft");
 
 test("a project's page with tasks and one bot: Ask {bot} opens the bot's chat with the text in the field, before the draft and once, and sends nothing", async () => {
   const w = running();
