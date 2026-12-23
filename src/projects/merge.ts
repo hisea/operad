@@ -731,6 +731,7 @@ async function processSingle(entry: MergeEntry): Promise<void> {
     settle(request, {
       ok: false,
       conflict: checkFailureText(attempt.reason, attempt.log),
+      checkFailed: true,
     });
     return;
   }

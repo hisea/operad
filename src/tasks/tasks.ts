@@ -910,7 +910,7 @@ class TaskService implements Tasks {
     return saved;
   }
 
-  mergeConflicted(id: string, conflict: string, revision?: number): Task {
+  mergeConflicted(id: string, conflict: string, revision?: number, failedCheck = false): Task {
     const text = requireText(conflict, "conflict");
     const task = this.requireWorkingStep(id, "merge");
     if (revision !== undefined && revision !== task.head) {
@@ -919,11 +919,13 @@ class TaskService implements Tasks {
       );
     }
     const now = this.clock();
-    return this.queueAfterMergeFailure(task, now, "tasks:merge-conflict", {
-      text,
-      time: now,
-      sender: { type: "server" },
-    });
+    return this.queueAfterMergeFailure(
+      task,
+      now,
+      "tasks:merge-conflict",
+      { text, time: now, sender: { type: "server" } },
+      failedCheck ? "check" : undefined,
+    );
   }
 
   stopActive(): void {
@@ -955,9 +957,14 @@ class TaskService implements Tasks {
     now: number,
     cause: string,
     posted: TaskMessage,
+    sentBackBy?: "check" | undefined,
   ): Task {
     if (task.chainRun !== undefined) {
-      const failure = { text: posted.text, reason: oneLine(posted.text) };
+      const failure = {
+        text: posted.text,
+        reason: oneLine(posted.text),
+        ...(sentBackBy === undefined ? {} : { sentBackBy }),
+      };
       return this.moveChain(task.id, cause, (at, time, limit) => chainFailed(at, failure, time, limit));
     }
     const again = task.prepareAgain === true;
@@ -972,7 +979,8 @@ class TaskService implements Tasks {
     const next = changeTask(queued, now, {
       reason: this.places.queuedReasonFor(queued, map, now),
     });
-    const saved = saveTask(this.store, next, cause);
+    const returning = sentBackBy === undefined ? next : withSentBack(next, now, sentBackBy);
+    const saved = saveTask(this.store, returning, cause);
     this.places.leaveWorking(task.id);
     return saved;
   }
@@ -1169,7 +1177,8 @@ class TaskService implements Tasks {
     if (!this.running.mergeStillActive(current, controller, revision)) return current;
     const { notApproved } = result;
     if (notApproved !== undefined) return this.moveChain(id, "tasks:approval-stale", (at, now) => approvalWentStale(at, now, notApproved));
-    return this.mergeConflicted(id, result.conflict, revision);
+    const failedCheck = result.checkFailed === true || result.failedCheck === true || result.kind === "check";
+    return this.mergeConflicted(id, result.conflict, revision, failedCheck);
   }
 
   private applyCheckPassed(task: Task, changedByCheck?: boolean, commit?: string): Task {

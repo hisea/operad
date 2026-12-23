@@ -411,6 +411,12 @@ export type MergeRunResult =
       readonly conflict: string;
       /** The branch has this commit, and the person approved another: they are asked again. */
       readonly notApproved?: string | undefined;
+      /** True when the check of the merged branch failed, not a conflict of the merge. */
+      readonly checkFailed?: true | undefined;
+      /** The older spelling of checkFailed, accepted by the tasks module. */
+      readonly failedCheck?: true | undefined;
+      /** Another spelling of the failed merged-check result. */
+      readonly kind?: "check" | "conflict" | undefined;
     };
 
 /**
@@ -591,7 +597,7 @@ export interface Tasks {
   runChecks(id: string): Promise<Task>;
   accept(id: string, by: TaskAcceptActor, options?: AcceptOptions): Task;
   completeMerge(id: string, revision?: number, change?: TaskChange): Task;
-  mergeConflicted(id: string, conflict: string, revision?: number): Task;
+  mergeConflicted(id: string, conflict: string, revision?: number, failedCheck?: boolean): Task;
   /** Says what the work step waits for, such as a worker node that does not answer; undefined once it goes on. */
   workWaits(id: string, reason: string | undefined): void;
   /** A step could not run; a working task waits for a person with the reason. */

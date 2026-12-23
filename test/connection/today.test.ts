@@ -18,6 +18,7 @@ import {
   type ServedProject,
   type StoreInternals,
   type Task,
+  type TaskMerger,
   type Tasks,
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -53,7 +54,7 @@ interface TodayAnswer {
   }[];
 }
 
-async function world(initial = Date.UTC(2026, 5, 15, 12)) {
+async function world(initial = Date.UTC(2026, 5, 15, 12), extra: { readonly merge?: TaskMerger } = {}) {
   const root = await tempRoot();
   const now = { value: initial };
   const store = openStore({ path: join(root, "store.sqlite"), clock: () => now.value, follow: false });
@@ -68,6 +69,7 @@ async function world(initial = Date.UTC(2026, 5, 15, 12)) {
       checks: [],
     }),
     agents: AGENTS,
+    ...(extra.merge === undefined ? {} : { merge: extra.merge }),
   });
   const chats = {
     openQuestions: () => Promise.resolve(new Map()),
@@ -380,6 +382,95 @@ describe("the lists and counts of a day", () => {
     expect(waits.read.projects[0]?.sentBackCount).toBe(0);
   });
 
+  test("a failed check of the merged branch is sent back by a check, but a merge conflict is not", async () => {
+    async function mergeFailure(failure: { readonly conflict: string; readonly checkFailed?: true }) {
+      const w = await world(Date.parse("2026-06-15T12:00:00Z"), {
+        merge: { merge: () => ({ ok: false, ...failure }) },
+      });
+      try {
+        const base = w.now.value;
+        openTask(w.tasks, "t", "p1", {}, "Merged check");
+        w.tasks.start("t");
+        w.tasks.finishWork("t", { changed: true });
+        w.tasks.checkPassed("t");
+        w.tasks.accept("t", "person");
+        const after = await w.tasks.runMerge("t");
+        const read = await answer(w, base + 1_000, "UTC");
+        return { after, read };
+      } finally {
+        w.store.close();
+      }
+    }
+    const checked = await mergeFailure({
+      conflict: "The check of the merged branch failed: red\n\nLog: /tmp/log\n\nFix the failure and continue.",
+      checkFailed: true,
+    });
+    expect(checked.after).toMatchObject({ state: "queued" });
+    expect(checked.after.sentBack).toEqual([{ at: Date.parse("2026-06-15T12:00:00Z"), by: "check" }]);
+    expect(checked.read.projects[0]?.sentBack).toEqual([
+      { id: "t", title: "Merged check", times: 1, by: { check: 1, review: 0 } },
+    ]);
+
+    const conflict = await mergeFailure({ conflict: "The task conflicts with the latest main." });
+    expect(conflict.after).toMatchObject({ state: "queued" });
+    expect(conflict.after.sentBack).toBeUndefined();
+    expect(conflict.read.projects[0]?.sentBackCount).toBe(0);
+  });
+
+  test("a chain whose merged-branch check failed records the check return", async () => {
+    const root = await tempRoot();
+    const now = Date.parse("2026-06-15T12:00:00Z");
+    const store = openStore({ path: join(root, "store.sqlite"), clock: () => now, follow: false });
+    try {
+      const tasks = openTasks({
+        store,
+        clock: () => now,
+        maxCheckFailures: 3,
+        projectSettings: validateProjectSettings({
+          remote: null,
+          defaultQueue: "code",
+          queues: {
+            code: { agents: ["fake"], places: 10 },
+            build: { places: 10 },
+          },
+          checks: [],
+          defaultKind: "code",
+          kinds: {
+            code: { queue: "code", brief: "work.md", then: "package" },
+            package: { queue: "build", run: ["package it"] },
+          },
+        }),
+        agents: AGENTS,
+        checks: { run: () => ({ passed: true }) },
+        merge: {
+          merge: () => ({
+            ok: false,
+            conflict: "The check of the merged branch failed: red",
+            checkFailed: true,
+          }),
+        },
+      });
+      tasks.open({
+        id: "t",
+        title: "Chain check",
+        owner: { type: "project", id: "p1" },
+        opener: OPENER,
+        message: "do it",
+        rules: { queue: "code", checks: [], doneBy: "accept" },
+      });
+      tasks.start("t");
+      tasks.finishWork("t", { changed: true });
+      await tasks.runChecks("t");
+      expect(tasks.get("t")?.state).toBe("pending");
+      expect(tasks.accept("t", "person")).toMatchObject({ state: "working", step: "merge" });
+      const after = await tasks.runMerge("t");
+      expect(after).toMatchObject({ state: "queued" });
+      expect(after.sentBack).toEqual([{ at: now, by: "check" }]);
+    } finally {
+      store.close();
+    }
+  });
+
   test("sent back twice by a check, and once by a review, most often first", async () => {
     const w = await world();
     try {
@@ -525,6 +616,59 @@ describe("the size of a merged change", () => {
       })) as unknown as TodayAnswer;
       expect(read.projects[0]?.merged).toMatchObject([
         { id: "t", title: "A change", change: { files: 1, added: 2, removed: 0 } },
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("a real failed merged-branch check", () => {
+  test("comes back as a failed check, not a conflict, and is sent back by a check", async () => {
+    const root = await tempRoot();
+    const repo = join(root, "repo");
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const now = Date.parse("2026-06-15T12:00:00Z");
+    makeProject(repo, {
+      remote: null,
+      defaultQueue: "q",
+      queues: { q: { agents: ["fake"], places: 1 } },
+      checks: [],
+      mergedCheck: { commands: ["exit 1"] },
+      doneBy: "accept",
+    });
+    const store = openStore({ path: join(root, "store.sqlite"), clock: () => now, follow: false });
+    try {
+      const projects = openProjects({ store, projectPath: repo, projectId: "p1", home, clock: () => now, agents: AGENTS });
+      projects.openTask({
+        id: "t",
+        title: "Merged check",
+        owner: { type: "project", id: "p1" },
+        opener: OPENER,
+        message: "do it",
+        rules: { queue: "q", checks: [], doneBy: "accept" },
+      });
+      projects.tasks.start("t");
+      const tree = projects.ensureWorktree("t");
+      if (tree.kind !== "ready") throw new Error(tree.message);
+      commitFile(tree.path, "a.txt");
+      projects.tasks.finishWork("t", { changed: true });
+      projects.tasks.checkPassed("t");
+      projects.tasks.accept("t", "person");
+      const after = await projects.tasks.runMerge("t");
+      expect(after).toMatchObject({ state: "queued" });
+      expect(after.sentBack).toEqual([{ at: now, by: "check" }]);
+      const chats = { openQuestions: () => Promise.resolve(new Map()), ids: () => [] } as unknown as Chats;
+      const read = (await todayStatus({
+        served: [{ id: "p1", projects }],
+        store,
+        chats,
+        now,
+        zone: "UTC",
+      })) as unknown as TodayAnswer;
+      expect(read.projects[0]?.sentBack).toEqual([
+        { id: "t", title: "Merged check", times: 1, by: { check: 1, review: 0 } },
       ]);
     } finally {
       store.close();
