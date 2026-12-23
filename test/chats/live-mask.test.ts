@@ -3,7 +3,7 @@
  * is sent is what masking the whole reply at once gives, and no part of a value.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { afterAll } from "bun:test";
 import { FakeAdapter } from "../../src/agents/fake.ts";
@@ -160,6 +160,47 @@ async function writing(): Promise<{
 }
 
 describe("the live output of a chat", () => {
+  test("another chat's session that starts during a long reply makes nothing of it be looked at again", async () => {
+    const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
+    const adapter = new FakeAdapter();
+    const chats = openChats({ store, adapters: [adapter], secrets: ["token-12345678"] });
+    const sessionOf = async (chat: string): Promise<{ session: NonNullable<FakeAdapter["lastSession"]>; done: Promise<unknown> }> => {
+      const before = adapter.lastSession;
+      const done = chats.sendMessage(chat, { text: "go" });
+      let session = adapter.lastSession;
+      while (session === undefined || session === before) {
+        await new Promise((resolve) => setImmediate(resolve));
+        session = adapter.lastSession;
+      }
+      return { session, done };
+    };
+    const [one, two] = [chats.open({ agent: "fake", folder: "/tmp" }), chats.open({ agent: "fake", folder: "/tmp" })];
+    let arrived = (): void => undefined;
+    let last = "";
+    chats.watchOutput(one.id, (output) => {
+      last = output.text;
+      arrived();
+    });
+    const first = await sessionOf(one.id);
+    const say = async (piece: string): Promise<void> => {
+      const told = new Promise<void>((resolve) => (arrived = resolve));
+      first.session.text(piece);
+      await told;
+    };
+    await say("words ".repeat(10_000));
+    const pushed = spyOn(LiveMask.prototype, "push");
+    const second = await sessionOf(two.id);
+    await say("more");
+    expect(pushed.mock.results.map((result) => result.value)).toEqual([{ again: false, text: "more" }]);
+    expect(last).toBe("more");
+    pushed.mockRestore();
+    for (const { session, done } of [first, second]) {
+      session.end();
+      await done;
+    }
+    store.close();
+  });
+
   test("a value that becomes secret after it was sent is told again masked, and a new watcher never gets it", async () => {
     const reply = await writing();
     await reply.say("token-12345678 ");

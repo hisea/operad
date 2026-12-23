@@ -24,7 +24,7 @@ export interface TaskView extends ReadonlyMap<string, Task> {
   inState(state: TaskState): readonly Task[];
   /** The tasks of one owner, in id order. */
   ofOwner(owner: TaskOwner): readonly Task[];
-  /** The tasks in one of these states and of this owner, read from whichever of the two holds fewer. */
+  /** The tasks in this state and of this owner, found through whichever of the two holds fewer; without one, those of the other; without both, all. */
   among(state: TaskState | undefined, owner: TaskOwner | undefined): readonly Task[];
   /** The runs a repeating task opened, in id order. */
   runsOf(series: string): readonly Task[];
@@ -170,10 +170,13 @@ export class TaskIndex implements TaskView {
   }
 
   among(state: TaskState | undefined, owner: TaskOwner | undefined): readonly Task[] {
-    const states = state === undefined ? undefined : this.groups.of(stateKey(state));
-    const owned = owner === undefined ? undefined : this.groups.of(ownerKey(owner));
-    if (owner !== undefined && (state === undefined || (owned?.size ?? 0) < (states?.size ?? 0))) return this.ofOwner(owner);
-    return state === undefined ? [...this.values()] : this.inState(state);
+    if (state === undefined) return owner === undefined ? [...this.values()] : this.ofOwner(owner);
+    if (owner === undefined) return this.inState(state);
+    const inState = this.groups.of(stateKey(state));
+    const owned = this.groups.of(ownerKey(owner));
+    if (inState === undefined || owned === undefined) return [];
+    const [fewer, other] = inState.size <= owned.size ? [inState, owned] : [owned, inState];
+    return this.tasksOf(new Set([...fewer].filter((id) => other.has(id))));
   }
 
   runsOf(series: string): readonly Task[] {

@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { FakeAdapter } from "../../src/agents/fake.ts";
-import { messageFactPayload, questionEndFactPayload, questionFactPayload } from "../../src/chats/persistence.ts";
+import { messageFactPayload, questionEndFactPayload, questionFactPayload, unansweredMessages } from "../../src/chats/persistence.ts";
 import { CHAT_OBJECT_TYPE, MESSAGE_FACT, QUESTION_END_FACT, QUESTION_FACT } from "../../src/chats/types.ts";
 import { openChats, openStore, type Chats, type NewFact, type Store } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -21,6 +21,15 @@ function said(chat: string, at: number, role: "person" | "note" = "person"): New
     cause: "test:said",
     object: object(chat),
     payload: messageFactPayload({ id: `${chat}-m${at}`, role, text: `message ${at}`, attachments: [] }),
+  };
+}
+
+function replied(chat: string, at: number, replyTo: readonly string[]): NewFact {
+  return {
+    kind: MESSAGE_FACT,
+    cause: "test:replied",
+    object: object(chat),
+    payload: messageFactPayload({ id: `${chat}-m${at}`, role: "agent", text: `reply ${at}`, attachments: [], replyTo }),
   };
 }
 
@@ -84,7 +93,7 @@ describe("what is read of the chats grows with what is asked for, not with their
   const ASKED: readonly (readonly [string, (chats: Chats) => Promise<unknown>])[] = [
     ["the open questions of every chat", (chats) => chats.openQuestions()],
     ["the open questions of a chat with none", (chats) => chats.openQuestions("long")],
-    ["a chat for a list", (chats) => chats.brief("long")],
+    ["the brief of a chat", (chats) => chats.brief("long")],
   ];
 
   test.each(ASKED)("%s", async (_name, ask) => {
@@ -183,6 +192,37 @@ describe("the answer is the store's", () => {
     const payload = questionFactPayload({ id: "old", prompt: "may it?" }, {});
     store.append([said("one", 1), { kind: QUESTION_FACT, cause: "test:old", object: object("one"), payload }]);
     expect((await chats.openQuestions("one")).get("one")?.[0]?.after).toBe("one-m1");
+    store.close();
+  });
+
+  test("what is unanswered, read from the end, is what reading the whole chat gives", async () => {
+    const { store, chats, open } = await setup();
+    // A made history: rounds that answer all that waits, messages that come while one is written, and notes.
+    let seed = 1;
+    const chance = (of: number): number => (seed = (seed * 48_271) % 2_147_483_647) % of;
+    for (let history = 0; history < 40; history += 1) {
+      const chat = `c${history}`;
+      open(chat);
+      let waiting: string[] = [];
+      let next = 0;
+      const person = (): void => {
+        waiting.push(`${chat}-m${next}`);
+        store.append([said(chat, next++)]);
+      };
+      for (let step = chance(12); step > 0; step -= 1) {
+        const what = chance(4);
+        if (what === 0) person();
+        else if (what === 1) store.append(Array.from({ length: 1 + chance(12) }, () => said(chat, next++, "note")));
+        else if (waiting.length > 0) {
+          const taken = waiting;
+          waiting = [];
+          for (let late = chance(3) * chance(6); late > 0; late -= 1) person();
+          store.append([replied(chat, next++, taken)]);
+        }
+      }
+      expect((await chats.unanswered(chat)).map((message) => message.id)).toEqual(waiting);
+      expect(await chats.unanswered(chat)).toEqual(unansweredMessages((await chats.get(chat))?.messages ?? []));
+    }
     store.close();
   });
 

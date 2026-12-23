@@ -63,6 +63,7 @@ import {
   questionEndFactPayload,
   questionFactPayload,
   readChatFacts,
+  sinceLastReply,
   unansweredMessages,
   type ChatMeta,
   type SessionStart,
@@ -345,21 +346,18 @@ class ChatService implements Chats {
     }
   }
 
-  async list(): Promise<readonly Chat[]> {
+  async unanswered(id: string): Promise<readonly ChatMessage[]> {
     await this.ready;
-    const chats: Chat[] = [];
-    let cursor: string | undefined;
+    const object = { type: CHAT_OBJECT_TYPE, id: requireText(id, "chat id") };
+    let messages: readonly ChatMessage[] = [];
+    let before: number | undefined;
     for (;;) {
-      const page = this.store.list(CHAT_OBJECT_TYPE, {
-        ...(cursor === undefined ? {} : { cursor }),
-        limit: 1000,
-      });
-      for (const stored of page.objects) {
-        const facts = await this.readFacts(stored.id);
-        chats.push(chatFromFacts(stored, facts));
-      }
-      if (page.next === undefined) return chats;
-      cursor = page.next;
+      const facts = this.store.readSync({ object, kinds: [MESSAGE_FACT], last: LAST_SAID_READ, before });
+      messages = [...readChatFacts(facts).messages, ...messages];
+      const since = sinceLastReply(messages);
+      if (since !== undefined) return unansweredMessages(since);
+      before = facts[0]?.seq;
+      if (before === undefined || facts.length < LAST_SAID_READ) return unansweredMessages(messages);
     }
   }
 

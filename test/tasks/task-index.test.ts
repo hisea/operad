@@ -100,6 +100,11 @@ describe("the index against a scan of all tasks", () => {
         expect(ids(index.values())).toEqual(ids(sorted));
         expect(ids(index.inState("working"))).toEqual(ids(sorted.filter((task) => task.state === "working")));
         expect(ids(index.ofOwner(PROJECT))).toEqual(ids(sorted.filter((task) => task.owner.type === "project")));
+        for (const state of ["queued", "working", "done", "closed"] as const) {
+          expect(ids(index.among(state, PROJECT))).toEqual(
+            ids(sorted.filter((task) => task.state === state && task.owner.type === "project")),
+          );
+        }
         expect(ids(index.runsOf(series))).toEqual(ids(runs));
         expect(index.hasWorkingRun(series)).toBe(runs.some((task) => task.state !== "done" && task.state !== "closed"));
         const newest = [...runs].sort(compareOpened).at(-1);

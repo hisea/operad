@@ -38,6 +38,8 @@ import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeAdapter } from "../../src/agents/fake.ts";
 import { openChats } from "../../src/chats/chats.ts";
+import type { BotApi } from "../../src/connection/telegram/api.ts";
+import { TelegramSource } from "../../src/connection/telegram/source.ts";
 import { createClientToken, createSessionToken } from "../../src/connection/tokens.ts";
 import { openProjects } from "../../src/index.ts";
 import {
@@ -48,6 +50,7 @@ import {
   toldId,
   type JsonObject,
   type ObjectWrite,
+  type Store,
 } from "../../src/store/index.ts";
 import { TASK_OBJECT_TYPE } from "../../src/tasks/persistence.ts";
 import {
@@ -591,6 +594,49 @@ async function send(port: number, token: string, path: string, body: unknown): P
   return answer;
 }
 
+/**
+ * What a start of Telegram does before it first asks for updates, on the made
+ * store: its time, the queries it makes and the facts it is handed.
+ */
+async function telegramStart(made: MadeStore): Promise<Record<string, number>> {
+  let queries = 0;
+  let facts = 0;
+  const store = openStore({ path: join(made.home, "store.sqlite"), onQuery: () => void (queries += 1) });
+  const counting: Store = Object.assign(Object.create(store) as Store, {
+    readSync: (options: Parameters<Store["readSync"]>[0]) => {
+      const read = store.readSync(options);
+      facts += read.length;
+      return read;
+    },
+    read: async function* (options: Parameters<Store["read"]>[0]) {
+      for await (const fact of store.read(options)) {
+        facts += 1;
+        yield fact;
+      }
+    },
+  });
+  const chats = openChats({ store: counting, adapters: [new FakeAdapter("codex")] });
+  // What opening the chats does is done before the count begins.
+  await chats.brief(made.longChat);
+  queries = 0;
+  facts = 0;
+  let polled = (): void => undefined;
+  const first = new Promise<void>((resolve) => (polled = resolve));
+  // The first ask for updates is never answered: the start is over by then.
+  const api = {
+    getUpdates: () => {
+      polled();
+      return new Promise<never>(() => undefined);
+    },
+  } as unknown as BotApi;
+  const started = performance.now();
+  new TelegramSource({ api, store: counting, chats, home: made.home, allowed: [42], defaultBot: made.bot }).start();
+  await first;
+  const taken = { telegramStartMs: round(performance.now() - started, 1), telegramStartQueries: queries, telegramStartFacts: facts };
+  store.close();
+  return taken;
+}
+
 /** A scheduling round with nothing due, and the open questions alone, asked of the modules on the store. */
 async function inProcess(made: MadeStore): Promise<Record<string, unknown>> {
   const store = openStore({ path: join(made.home, "store.sqlite") });
@@ -661,6 +707,7 @@ async function longUsed(root: string, size: Size, made: MadeStore, idleMs: numbe
         rssMiB: round(after.rssBytes / MIB, 0),
       },
       ...http,
+      ...(await telegramStart(made)),
       ...(await inProcess(made)),
     };
   } finally {
