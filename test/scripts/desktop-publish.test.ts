@@ -148,3 +148,20 @@ test("staging takes the folders of desktop/ whose names are not ASCII or have a 
   stageCommit(r.repo, r.start, build);
   expect(files.map((file) => existsSync(join(build, file)))).toEqual([true, true, true]);
 });
+
+test("staging leaves the tests out, so one that imports from a folder that is not staged stops no package", () => {
+  const r = repository(["README.md"]);
+  const write = (file: string, text: string): void => {
+    r.put(file);
+    writeFileSync(join(r.repo, file), text);
+  };
+  write("desktop/app/nsh.json", "{}");
+  write("desktop/app/App.tsx", "export const app = 1;\n");
+  write("desktop/app/App.test.tsx", 'import { bot } from "../test/fixtures";\n');
+  write("desktop/test/fixtures.ts", "export const bot = 1;\n");
+  const build = join(tempRootSync(), "build");
+  stageCommit(r.repo, r.commit(), build);
+  expect(existsSync(join(build, "desktop/app/App.tsx"))).toBe(true);
+  expect(existsSync(join(build, "desktop/app/App.test.tsx"))).toBe(false);
+  expect(stagedProblems(join(build, "desktop/app"))).toEqual([]);
+});
