@@ -907,6 +907,16 @@ describe("the stream", () => {
   });
 });
 
+describe("the server's version", () => {
+  test("is read as the server says it, and is absent when it cannot tell", async () => {
+    for (const [version, answer] of [["0.7.2792", { version: "0.7.2792" }], [undefined, {}]] as const) {
+      const f = await httpFixture(version === undefined ? {} : { version });
+      expect(await f.api.readVersion()).toEqual(answer);
+      await f.stop();
+    }
+  });
+});
+
 describe("the routes", () => {
   test("a path the description does not name is not served, and a wrong method is refused", async () => {
     const f = await httpFixture();

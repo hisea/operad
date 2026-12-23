@@ -739,6 +739,16 @@
         }
       }
     },
+    "/v1/version": {
+      "get": {
+        "operationId": "readVersion",
+        "summary": "Which version this server runs: a packaged one says the app version it was packaged with (major.minor.build), a source checkout the first twelve letters of its commit. Absent when the server cannot tell.",
+        "responses": {
+          "200": { "description": "The version of the server.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunningVersion" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/worker-nodes": {
       "get": {
         "operationId": "listWorkerNodes",
@@ -2623,6 +2633,13 @@
           "lastSeenAt": { "type": "integer", "description": "When the server last heard from it; absent when it never connected." }
         },
         "required": ["name", "fingerprint", "joinedAt", "online", "ready"],
+        "additionalProperties": false
+      },
+      "RunningVersion": {
+        "type": "object",
+        "properties": {
+          "version": { "type": "string" }
+        },
         "additionalProperties": false
       },
       "WorkerNodeList": {

@@ -11,6 +11,7 @@ import darkIcon from "./icons/dark.png";
 import lightIcon from "./icons/light.png";
 import paperDarkIcon from "./icons/paper-dark.png";
 import paperIcon from "./icons/paper.png";
+import appConfig from "./nsh.json";
 import { bot, chat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
 import type { ChainLink, Chat, Finding, LinkProgress, LinkProgressState, Message, Question, TaskBarStep, TaskDetail, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { builds } from "./pages";
@@ -82,6 +83,10 @@ interface World {
   readonly streams: Map<string, StubResponse>;
   /** Optional chat event streams by chat id (`GET /v1/chats/<id>/events`). */
   readonly chatStreams: Map<string, StubResponse>;
+  /** What `GET /v1/version` says; without it the server is one that has no such route. */
+  serverVersion?: string;
+  /** The version of the server at an origin that says another than `serverVersion`. */
+  serverVersions?: Record<string, string>;
   /** The change stream (`GET /v1/events`) each time it is opened; the last is kept for further opens. */
   changeStreams: StubResponse[];
   /** The Last-Event-ID of each change stream opened. */
@@ -385,6 +390,10 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/settings/agents/usage`]: guard(() => {
       w.usageReads += 1;
       return { body: { usage: w.usage } };
+    }),
+    [`GET ${origin}/v1/version`]: guard(() => {
+      const version = w.serverVersions?.[origin] ?? w.serverVersion;
+      return version === undefined ? { status: 404, body: { message: "there is nothing at this address" } } : { body: { version } };
     }),
     [`GET ${origin}/v1/worker-nodes`]: guard(() =>
       w.workerNodes === undefined ? { status: 404, body: { message: "there is nothing at this address" } } : { body: { nodes: w.workerNodes } },
@@ -2056,6 +2065,85 @@ test("the connection dot changes shape and label when offline vs connected", asy
   expect(app.viewStyle("id:conn-dot")?.borderWidths?.every((width) => width > 0)).toBe(true);
 });
 
+test("the versions stand at the bottom of Settings, a press copies both, and the server's line follows the connection", async () => {
+  const w = running();
+  w.serverVersion = "0.7.2792";
+  w.changeStreams = [
+    { body: "", parts: [{ delay: 10_000, body: changeFrame(7, { type: "question", chat: "chat-t9" }) }] },
+    { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
+  ];
+  const app = await openOn("settings", w);
+  const mine = `operad ${appConfig.version}`;
+  await app.waitFor("id:version-line:1");
+  expect(app.shows(`id:version-line:0 >> text:${"operad"}`)).toBe(true);
+  expect(app.shows(`id:version-line:0 >> text:${appConfig.version}`)).toBe(true);
+  expect(app.shows(`id:version-line:1 >> text:${"This computer"}`)).toBe(true);
+  expect(app.shows(`id:version-line:1 >> text:${"0.7.2792"}`)).toBe(true);
+  expect(app.accessibility("id:versions")?.label).toBe(`Copy ${mine}, This computer 0.7.2792`);
+  // At the bottom of the left column, 12 above its end, two lines of 16.
+  const list = app.layout("id:settings-list");
+  const button = app.layout("id:versions");
+  if (list === null || button === null) throw new Error("the list and its button have no place");
+  expect(button.x).toBe(list.x + 20);
+  expect([button.width, button.height]).toEqual([176, 44]);
+  expect(list.y + list.height - (button.y + button.height)).toBe(12);
+
+  // The copy icon shows under the pointer only.
+  expect(app.viewStyle("id:versions-copy-mark")?.opacity).toBe(0);
+  await app.hover("id:versions");
+  expect(app.viewStyle("id:versions-copy-mark")?.opacity).toBe(1);
+
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(`${mine}, This computer 0.7.2792`);
+  await app.waitFor("id:versions-copied");
+  await app.clock?.runFor(1_200);
+  expect(app.shows("id:versions-copied")).toBe(true);
+  await app.clock?.runFor(400 + MOTION_MS.copyOut);
+  expect(app.shows("id:versions-copied")).toBe(false);
+  expect(app.shows("id:versions-copy")).toBe(true);
+
+  // The stream ends and opens again: the server, restarted meanwhile, is asked again.
+  w.serverVersion = "0.7.2800";
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:version-line:1 >> text:0.7.2800");
+
+  await app.setNetworkState({ kind: "none" });
+  await app.waitFor("id:nav:server >> text:Reconnecting…");
+  expect(app.shows("id:version-line:1")).toBe(false);
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(mine);
+});
+
+test("after a change of server the line at the bottom of Settings has the new server's name and version", async () => {
+  const w = running();
+  w.serverVersions = { [LOCAL]: "0.7.2792", [REMOTE]: "0.7.3000" };
+  w.takes.set(REMOTE, "good");
+  const app = await openOn("settings", w);
+  await app.waitFor("text:0.7.2792");
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => w.items.get(REMOTE) === "good");
+  await app.press("id:nav:settings");
+  await app.waitFor("text:0.7.3000");
+  expect(app.shows(`id:version-line:1 >> text:${REMOTE}`)).toBe(true);
+  expect(app.shows("id:version-line:1 >> text:0.7.3000")).toBe(true);
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(`operad ${appConfig.version}, ${REMOTE} 0.7.3000`);
+});
+
+test("a server too old to say its version has no line at the bottom of Settings", async () => {
+  const app = await openOn("settings", running());
+  await app.waitFor("id:version-line:0");
+  // One Tab stop after the sidebar's 12 buttons and the five list items: the icon shows with the ring, and Return copies.
+  for (let i = 0; i < 18; i += 1) await app.keyboard.press("tab");
+  expect(app.viewStyle("id:versions-copy-mark")?.opacity).toBe(1);
+  await app.keyboard.press("enter");
+  expect(app.clipboard()).toBe(`operad ${appConfig.version}`);
+  expect(app.shows("id:version-line:1")).toBe(false);
+});
+
 test("keyboard Return opens a focused list row", async () => {
   const w = running();
   w.inbox = [
@@ -2994,8 +3082,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 12 sidebar buttons and the five list items to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the five list items and the versions to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 21; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -3189,8 +3277,8 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 12 sidebar buttons, the five list items, the eight swatches and the Transparency slider to Import a theme…
-  for (let i = 0; i < 27; i += 1) await first.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the five list items, the versions, the eight swatches and the Transparency slider to Import a theme…
+  for (let i = 0; i < 28; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
@@ -3201,7 +3289,7 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 29; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 30; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -3317,8 +3405,8 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 12 sidebar buttons and the five list items to the first row (the 18th stop), then two on to Chinese.
-  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons , the five list items and the versions to the first row (the 19th stop), then two on to Chinese.
+  for (let i = 0; i < 21; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
@@ -4600,8 +4688,8 @@ test("fonts: the scale leaves the window's frame and the columns as they are", a
 test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
-  // Tab past the 12 sidebar buttons and the five list items: Interface's family, Smaller, Larger, then Reading's family.
-  for (let i = 0; i < 18; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons , the five list items and the versions: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
   expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
@@ -7689,7 +7777,7 @@ test("the Chinese page: the section shows no English but Tailnet and the node's 
   expect(app.shows("id:tailnet-state >> text:需要登录")).toBe(true);
   expect(app.shows("id:tailnet-login >> text:登录")).toBe(true);
   const english = (): string[] =>
-    app.texts().filter((text) => /[A-Za-z]/.test(text) && !["Alpha", "Bot", "Scout", "Tailnet", "Tailnet 节点"].includes(text) && !text.includes("tailnet，"));
+    app.texts().filter((text) => /[A-Za-z]/.test(text) && !["Alpha", "Bot", "Scout", "operad", "Tailnet", "Tailnet 节点"].includes(text) && !text.includes("tailnet，"));
   expect(english()).toEqual([]);
   w.tailnet = { enabled: true, state: "running", ...NODE };
   await app.press("id:section:theme:item");
@@ -9054,8 +9142,8 @@ function withTransparency(choice: unknown, transparency: number): World {
 
 const SLIDER = "id:transparency";
 
-// Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the swatches.
-const TABS_TO_TRANSPARENCY = 26;
+// Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the versions, the swatches.
+const TABS_TO_TRANSPARENCY = 27;
 
 async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
   await app.press("id:nav:settings");

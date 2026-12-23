@@ -47,6 +47,7 @@ import {
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
+import { saidVersion } from "../platform/packaged.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
 import type { FileWatchOptions } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
@@ -539,6 +540,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
             }),
           terminals,
           tailnet: tailnetControl,
+          version: saidVersion(SOURCE_ROOT, commit),
           workerNodes: () => nodeLink.nodes(),
           watchQueues: (listener) => nodeLink.watch(listener),
           topics: topicSync,

@@ -46,6 +46,8 @@ import { nudgedTransparency } from "../src/logic/sidebarglass";
 import { chooseTransparency, transparency } from "./transparency";
 import { codeStyle, readStyle } from "./typeface";
 import { Button, Icon, Sheet, Toolbar, closeOnReset } from "./ui";
+import type { VersionLine } from "../src/logic/versions";
+import { shownVersions, VersionsButton } from "./versions";
 
 /** The 680px column of a section. */
 function SectionColumn(props: { readonly children?: JSX.Element }) {
@@ -779,7 +781,7 @@ function SectionBody(props: { readonly section: Section; readonly tailnet: () =>
  * The list of sections: the chosen one is a raised pill. Its words stand under the header's "Settings" on the 32 edge:
  * 20 at the list's left and 12 inside a row.
  */
-function SectionList(props: { readonly sections: () => readonly Section[]; readonly chosen: () => Section | undefined; readonly onChoose: (section: Section) => void }) {
+function SectionList(props: { readonly sections: () => readonly Section[]; readonly chosen: () => Section | undefined; readonly onChoose: (section: Section) => void; readonly versions: () => readonly VersionLine[] }) {
   return (
     <View
       testID="settings-list"
@@ -801,6 +803,10 @@ function SectionList(props: { readonly sections: () => readonly Section[]; reado
           </BaseButton>
         );
       })}
+      <View class="flex-1" />
+      <View class="pb-[calc(var(--u)*12)]">
+        <VersionsButton lines={props.versions} />
+      </View>
     </View>
   );
 }
@@ -808,6 +814,8 @@ function SectionList(props: { readonly sections: () => readonly Section[]; reado
 export function SettingsPage(props: {
   readonly client: OperadClient;
   readonly computer: () => string;
+  /** Whether the app is connected to the server now. */
+  readonly connected: () => boolean;
   /** Where the server's commands run: only this computer's can be logged in to from here. */
   readonly place: () => ServerPlace;
   /** Runs an agent's login command on the Terminal page. */
@@ -861,6 +869,7 @@ export function SettingsPage(props: {
   const tailnet = (): JSX.Element => <TailnetSection node={node} view={view} computer={props.computer} />;
   const workerNodes = (): JSX.Element => <NodesSection nodes={nodes} view={nodesView} />;
   const agentsSection = (): JSX.Element => <AgentsSection list={agentList} rows={agents} onLogIn={props.onLogIn} />;
+  const versions = shownVersions({ client: props.client, connected: props.connected, computer: props.computer });
   const opened = signal(false);
   closeOnReset(props.reset, () => opened.set(false));
   return (
@@ -873,7 +882,7 @@ export function SettingsPage(props: {
                 <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
               </Toolbar>
               <View class="min-h-0 flex-1 flex-row">
-                <SectionList sections={sections} chosen={chosen} onChoose={(section) => chosenSection.set(section)} />
+                <SectionList sections={sections} chosen={chosen} onChoose={(section) => chosenSection.set(section)} versions={versions} />
                 <SectionBody section={chosen()} tailnet={tailnet} agents={agentsSection} nodes={workerNodes} />
               </View>
             </View>
@@ -888,6 +897,7 @@ export function SettingsPage(props: {
               <SectionList
                 sections={sections}
                 chosen={() => undefined}
+                versions={versions}
                 onChoose={(section) => {
                   chosenSection.set(section);
                   opened.set(true);

@@ -18,6 +18,7 @@ import { leaveLogin, nodeEnabled, nodeLoggedIn, nodeMessage, nodeState, openLogi
 import { chosenScale, keepScale, stepScale } from "./textscale";
 import { keepTheme, chosenTheme, themeSwatches } from "./theme";
 import { GroupHeading, PageHeader } from "./ui";
+import { VersionsButton } from "./versions";
 
 /** The address the way a person says it: without its scheme or a closing slash. */
 export function shownAddress(address: string): string {
@@ -372,6 +373,7 @@ export function SettingsPage(props: { readonly connection: Connection }) {
             <Text class="text-base text-err">{WORDS.unpair}</Text>
           </BaseButton>
         </Block>
+        <VersionsButton connection={connection} away={away} />
       </Scroll>
     </View>
   );
