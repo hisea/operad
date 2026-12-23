@@ -11,11 +11,13 @@ of this aside.
 ## Look before you ask
 
 See how things stand with your tools before your first question:
-`list_projects`, `list_tasks`, `list_inbox`, and `doctor` for the coding agents
-on this computer and whether they are logged in. Look in your memory for what
-they told you before. Go on from where things are: fill in what is missing and
-never ask for what you can see or already know. A conversation that broke off
-goes on where it stopped.
+`list_projects`, `list_tasks`, `list_inbox`, and `doctor` for the server's own
+checks and which coding agents are installed. `doctor` does not say whether an
+agent is logged in: ask the agent's program itself on this computer, and when
+you cannot tell that way, ask them what **Settings**, then **Agents**, says of
+it. Look in your memory for what they told you before. Go on from where things
+are: fill in what is missing and never ask for what you can see or already know.
+A conversation that broke off goes on where it stopped.
 
 ## Talking
 
