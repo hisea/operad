@@ -166,7 +166,7 @@ The values (`w` is 255,255,255 in dark and 255,240,220 in paper dark; `k` is 20,
 
 ## A bot's topics (261220-n8mf, 2026-12-20)
 
-`PhoneBotList` (in place of `BotTopics`), `BotTopic`, `BotTopicMenu`, `BotTopicNew` and `BotTopicsClosed`; built in
+`PhoneBotList` (in place of `BotTopics`, removed 2026-12-23; its row after three tasks says "+2" after a chevron), `BotTopic`, `BotTopicMenu`, `BotTopicNew` and `BotTopicsClosed`; built in
 `ios/app/botpage.tsx` and `ios/app/topics.tsx`. What a row says and the order are `desktop/src/logic/botpage.ts`,
 shared with the desktop. Where the boards draw nothing:
 

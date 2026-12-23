@@ -369,3 +369,31 @@ here", "Skills", "Tool servers", "Expand the message box" and "Collapse the
 message box" are words the app already has. "Manage skills" and the three
 states of a tool server ("On", "Off", "Waiting for you") were approved by the
 owner on 2026-12-22 (ADR 0002 D2).
+
+Updated 2026-12-23 (after 261222-w6x7 and three choices of the owner):
+
+- **The bot's page as built.** `BotTopicNew`, `BotTopicMenu`, `BotTopicRename`
+  and `BotTopicsAll` are drawn again with the column of the bot's page beside
+  the chat: the sidebar holds one row for a bot and no topics, "New topic" is
+  only the plus beside Topics, and the All topics page keeps the column.
+  `BotTopic`, `BotTopicDark` and `BotTopicsMain` are removed; they drew the
+  topics in the sidebar. In `BotColumnMany` the row after three tasks says
+  "+2" after a chevron.
+- **The sidebar is tinted glass** (the owner chose direction C of
+  `SidebarGradient` on the canvas, 2026-12-22). Over the system's material
+  lies a gradient from top to bottom: at the top `now` mixed 12% into
+  `ground`, at 84%; from 64% of the height down `ground` at 90%. Where the
+  material cannot be had, or the system asks for less transparency, the same
+  gradient is opaque. It is made from `now` and `ground`, so a theme file
+  needs nothing new. On it the selected row is `ink` at 9%, the row under the
+  pointer `ink` at 5% and the lines of the tree `ink` at 16%. Boards:
+  `SidebarGlass` in the four themes, with the contrast over a pure white and
+  a pure black window behind the glass. This replaces "the sidebar glass is
+  68% `ground`"; the other boards still draw the 68% glass.
+- **"Restart to update" is an outlined button** (the owner chose direction E
+  on the canvas, 2026-12-23). The row stays above Settings with the same
+  words. Its icon is an arrow up in a circle in `ok`; its label is `ok` mixed
+  65% into `ink`, weight 500; its fill is `ok` at 14% (24% under the pointer)
+  and its line `ok` at 55%, 1.5px. Closed to 72px the icon keeps the fill and
+  the line. No new token. The menu bar's menu keeps its plain line. Boards:
+  `SidebarUpdateOutlined` in the four themes, with the measured contrast.
