@@ -23,6 +23,7 @@ import { messageOf } from "../platform/support.ts";
 import { shellQuote } from "../projects/commands.ts";
 import type { Store } from "../store/index.ts";
 import { SOURCE_ROOT } from "./node-version.ts";
+import { packagedServer } from "../platform/packaged.ts";
 import { readSettingsObject } from "./settings-file.ts";
 
 /** Where the app's updater asks: `/updates/desktop/latest.json`. */
@@ -142,6 +143,8 @@ export interface DesktopPublisherOptions {
   readonly store: Pick<Store, "watch">;
   readonly projects: () => readonly PublishedProject[];
   readonly log: (line: string) => void;
+  /** The folder of the server's own code; one the desktop app carries publishes nothing. */
+  readonly root?: string | undefined;
   /** The publish script; this server's own by default. */
   readonly script?: string | undefined;
   /** How a line runs; a process group of its own by default. */
@@ -206,6 +209,8 @@ export function openDesktopPublisher(options: DesktopPublisherOptions): DesktopP
     if (!read.ok) return warnOnce(read.message);
     const settings = read.settings;
     if (settings === undefined) return;
+    // The server a release of the app carries has no publish script, and a person's server publishes no app.
+    if (packagedServer(options.root ?? SOURCE_ROOT) !== undefined) return warnOnce("this server came with the desktop app and publishes no updates of it");
     const project = options.projects().find((one) => one.id === settings.project);
     if (project === undefined) return warnOnce(`no project is named "${settings.project}"`);
     const key = join(options.home, DESKTOP_UPDATER_KEY);

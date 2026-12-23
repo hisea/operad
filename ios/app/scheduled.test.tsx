@@ -5,7 +5,8 @@
 // from the date with the same calls the phone's zone answers.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
-import { event, makeStandIn, task, type StandIn } from "./stand-in";
+import { event, makeStandIn, type StandIn } from "./stand-in";
+import { task } from "../../desktop/test/fixtures";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;

@@ -193,3 +193,28 @@ test("runs the script in a process of its own, its output in the project's log, 
   await publisher.idle();
   expect(logged).toHaveLength(1);
 });
+
+test("a server the desktop app carries publishes nothing and says so once", async () => {
+  const root = home();
+  const server = join(root, "server");
+  mkdirSync(server);
+  writeFileSync(join(server, "server.json"), JSON.stringify({ version: "1.0.0" }));
+  writeFileSync(join(root, "desktop-updates.json"), JSON.stringify({ project: "operad", sign: "-" }));
+  const lines: string[] = [];
+  const ran: string[] = [];
+  const publisher = openDesktopPublisher({
+    home: root,
+    root: server,
+    store: { watch: () => () => {} },
+    projects: () => [{ id: "operad", projectPath: root, mainBranch: "main" }],
+    log: (line) => lines.push(line),
+    run: (line) => (ran.push(line), Promise.resolve({ exitCode: 0 })),
+  });
+  publisher.request();
+  await publisher.idle();
+  publisher.request();
+  await publisher.idle();
+  publisher.close();
+  expect(ran).toEqual([]);
+  expect(lines).toEqual(["desktop updates: this server came with the desktop app and publishes no updates of it"]);
+});
