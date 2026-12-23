@@ -8,6 +8,7 @@ import {
   summarizeCall,
   type AccessProfile,
 } from "../agents/index.ts";
+import { maskRange, secretForms, spansOf } from "./mask-spans.ts";
 import type { ChatLiveItem, ChatMessageItem, ChatMessageToolResult } from "./types.ts";
 
 /** The most items one message keeps; anything past it is only counted. */
@@ -19,7 +20,6 @@ export const TOOL_TEXT_CHARS = 300;
 
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASS|PASSWORD|AUTH|CREDENTIAL)/i;
 const SECRET_MIN_CHARS = 6;
-const MASK = "***";
 const REFUSED_PATTERN = /\b(?:denied|refused) by the access profile\b/i;
 
 /** The environment secrets the access summary already masks, plus any given. */
@@ -32,7 +32,7 @@ function secretValuesOf(
   for (const [name, value] of Object.entries(env)) {
     if (value !== undefined && value.length >= SECRET_MIN_CHARS && SECRET_NAME.test(name)) values.add(value);
   }
-  return [...values].sort((left, right) => right.length - left.length);
+  return [...values];
 }
 
 /** Masks every known secret value in a stored string. */
@@ -41,13 +41,8 @@ export function maskStoredText(
   secrets: readonly string[] | undefined,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  let masked = text;
-  for (const secret of secretValuesOf(secrets, env)) {
-    masked = masked.split(secret).join(MASK);
-    const escaped = JSON.stringify(secret).slice(1, -1);
-    if (escaped !== secret) masked = masked.split(escaped).join(MASK);
-  }
-  return masked;
+  const spans = spansOf(text, secretForms(secretValuesOf(secrets, env)));
+  return spans.length === 0 ? text : maskRange(text, spans, 0, text.length);
 }
 
 function cut(text: string, max: number): string {

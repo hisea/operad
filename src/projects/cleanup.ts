@@ -2,6 +2,7 @@
 
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
+import { canonicalPath } from "../platform/support.ts";
 import { Database } from "bun:sqlite";
 import { homePaths } from "../platform/home-paths.ts";
 import { baseRef, branchExists, currentBranch, git, isAncestor, isRegistered } from "./git.ts";
@@ -82,6 +83,36 @@ export function removeTaskWorktree(options: TaskRemovalOptions): RemovalResult {
   return "removed";
 }
 
+/** Whether a project has nothing left of a task's tree: no branch, no folder and no work tree git knows of. */
+export type NothingLeft = (settings: ProjectSettings, taskId: string) => boolean;
+
+/**
+ * What a sweep over many ended tasks asks git once for, instead of once for
+ * each: the branches and the work trees there are. Undefined when git does not
+ * say, and each task is then looked at by itself.
+ */
+export function nothingLeftIn(projectPath: string): NothingLeft | undefined {
+  const refs = git(projectPath, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]);
+  const trees = git(projectPath, ["worktree", "list", "--porcelain"]);
+  if (!refs.ok || !trees.ok) return undefined;
+  // A remote's branch is `refs/remotes/<remote>/<branch>`: every tail of it counts, which only keeps more.
+  const branches = new Set<string>();
+  for (const ref of refs.out.split("\n")) {
+    const parts = ref.split("/");
+    for (let at = 2; at < parts.length; at += 1) branches.add(parts.slice(at).join("/"));
+  }
+  const registered = new Set(
+    trees.out
+      .split("\n")
+      .filter((line) => line.startsWith("worktree "))
+      .map((line) => canonicalPath(line.slice("worktree ".length).trim())),
+  );
+  return (settings, taskId) => {
+    const path = worktreePath(projectPath, settings, taskId);
+    return !branches.has(workBranch(taskId)) && !existsSync(path) && !registered.has(canonicalPath(path));
+  };
+}
+
 export interface CleanupFacts {
   readonly ending: "merged" | "done" | "closed";
   readonly ownsTree: boolean;
@@ -137,11 +168,13 @@ export function cleanupEndedTask(options: {
   readonly store: import("../store/index.ts").Store;
   readonly chats: import("../chats/types.ts").Chats;
   readonly inUse: (id: string) => boolean;
+  /** What a sweep already asked git; without it the task is looked at by itself. */
+  readonly nothingLeft?: NothingLeft | undefined;
   readonly log: (message: string) => void;
 }): RemovalResult | "wait" | "nothing" {
   const { task, tasks, project, store, chats, inUse, log } = options;
   if (task.state !== "done" && task.state !== "closed") return "nothing";
-  const reviews = tasks.list({ owner: task.owner }).filter((candidate) => candidate.review?.of === task.id);
+  const reviews = tasks.view().namersOf(task.id).filter((candidate) => candidate.review?.of === task.id);
   const decision = decideCleanup({
     ending: task.state === "closed" ? "closed" : task.merged >= 0 ? "merged" : "done",
     ownsTree: task.owner.type === "project" && task.review === undefined,
@@ -150,7 +183,7 @@ export function cleanupEndedTask(options: {
   });
   if (decision === "wait" || decision === "nothing") return decision;
   let refusal = "";
-  const result = removeTaskWorktree({
+  const result = options.nothingLeft?.(project.settings(), task.id) === true ? "absent" : removeTaskWorktree({
     refused: (reason) => {
       refusal = reason;
     },

@@ -1,5 +1,6 @@
 /** A task record for tests of the pure decisions: no store opens it. */
 
+import { TaskIndex, type TaskView } from "../../src/tasks/task-index.ts";
 import type { Task } from "../../src/tasks/types.ts";
 
 export type TaskFields = Partial<Omit<Task, "rules">> & { readonly rules?: Partial<Task["rules"]> };
@@ -28,6 +29,6 @@ export function taskRecord(fields: TaskFields = {}): Task {
   };
 }
 
-export function byId(...tasks: readonly Task[]): ReadonlyMap<string, Task> {
-  return new Map(tasks.map((task) => [task.id, task]));
+export function byId(...tasks: readonly Task[]): TaskView {
+  return new TaskIndex(tasks);
 }

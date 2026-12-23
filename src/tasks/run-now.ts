@@ -8,6 +8,7 @@ import { chainInput } from "./chain-run.ts";
 import { TaskStateError } from "./errors.ts";
 import { compareOpened } from "./links.ts";
 import { latestStartTime, nextRepeatTime } from "./rules.ts";
+import type { TaskView } from "./task-index.ts";
 import type { OpenTaskInput, Task, TaskMessage } from "./types.ts";
 
 /** What a person reads when run now is refused because the last run has not ended. */
@@ -17,17 +18,27 @@ function ended(task: Task): boolean {
   return task.state === "done" || task.state === "closed";
 }
 
-function runsOf(template: Task, map: ReadonlyMap<string, Task>): readonly Task[] {
-  return [...map.values()].filter((task) => task.seriesId === template.id || task.id === template.lastRunId);
+/** The run a template names, when that one is not among the runs that carry its id. */
+function namedRun(template: Task, tasks: TaskView): Task | undefined {
+  const named = template.lastRunId === undefined ? undefined : tasks.get(template.lastRunId);
+  return named?.seriesId === template.id ? undefined : named;
+}
+
+function runsOf(template: Task, tasks: TaskView): readonly Task[] {
+  const named = namedRun(template, tasks);
+  return named === undefined ? tasks.runsOf(template.id) : [...tasks.runsOf(template.id), named];
 }
 
 /**
- * The run a repeating task opened last, from all the tasks by id: the newest
+ * The run a repeating task opened last: the newest
  * of its runs and the one it names. A server that stopped between saving a run
  * and naming it left the name on an older one.
  */
-export function lastRunOf(template: Task, map: ReadonlyMap<string, Task>): Task | undefined {
-  return runsOf(template, map).toSorted(compareOpened).at(-1);
+export function lastRunOf(template: Task, map: TaskView): Task | undefined {
+  return [map.latestRun(template.id), namedRun(template, map)]
+    .filter((run) => run !== undefined)
+    .sort(compareOpened)
+    .at(-1);
 }
 
 /**
@@ -41,7 +52,7 @@ export function lastRunOf(template: Task, map: ReadonlyMap<string, Task>): Task 
  */
 export function unrecordedRun(
   template: Task,
-  map: ReadonlyMap<string, Task>,
+  map: TaskView,
   at: number,
 ): { readonly repeatAfter?: number; readonly lastRunId: string } | undefined {
   const last = lastRunOf(template, map);
@@ -56,7 +67,7 @@ export function unrecordedRun(
  * the clock was set back. An older record does not say what it was opened for:
  * it counts for the last due time before it was made.
  */
-export function ranFor(template: Task, map: ReadonlyMap<string, Task>, due: number): boolean {
+export function ranFor(template: Task, map: TaskView, due: number): boolean {
   const next = nextRepeatTime(template, due) ?? Infinity;
   return runsOf(template, map).some((run) =>
     run.repeatTime === undefined ? run.createdAt >= due && run.createdAt < next : run.repeatTime === due,
@@ -64,8 +75,9 @@ export function ranFor(template: Task, map: ReadonlyMap<string, Task>, due: numb
 }
 
 /** Whether any run, the last or an older one, has not ended, so a new run is not opened. */
-export function runWorking(template: Task, map: ReadonlyMap<string, Task>): boolean {
-  return runsOf(template, map).some((run) => !ended(run));
+export function runWorking(template: Task, map: TaskView): boolean {
+  const named = namedRun(template, map);
+  return map.hasWorkingRun(template.id) || (named !== undefined && !ended(named));
 }
 
 /** The task a run opens as: the template's own words and rules, with its messages seeded at `at`. */
@@ -109,7 +121,7 @@ export function runOpening(
  * Whether a person may run a repeating task now, or why not. A paused task may
  * be run now, and stays paused; one a person has not confirmed may not.
  */
-export function checkRunNow(template: Task, map: ReadonlyMap<string, Task>): void {
+export function checkRunNow(template: Task, map: TaskView): void {
   if (template.confirmed !== true) {
     throw new TaskStateError(`task "${template.id}" is waiting for confirmation`);
   }

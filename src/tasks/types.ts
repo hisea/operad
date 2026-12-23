@@ -1,5 +1,6 @@
 /** The public shapes of the tasks module: a task as ADR 0002 D3 to D7. */
 
+import type { TaskView } from "./task-index.ts";
 import type { AgentsSettings, SessionClaim } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
 import type { ChainLink } from "./chain.ts";
@@ -481,6 +482,8 @@ export interface Tasks {
   propose(input: OpenTaskInput, options?: OpenTaskOptions): Task;
   get(id: string): Task | undefined;
   list(filter?: TaskFilter): readonly Task[];
+  /** All tasks by id and by what relates them, read-only. */
+  view(): TaskView;
   /** The model a task runs, ran or will run, when one is named or resolved. */
   modelOf(task: Task): string | undefined;
   /** The agent that has a task, had it last, or is first in line for it; none for a task whose queue names none. */

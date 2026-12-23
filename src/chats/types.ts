@@ -520,8 +520,11 @@ export interface Chats {
   head(id: string): ChatHead | undefined;
   /** The last thing a person or an agent said in a chat (not a note of the server's), without reading the history before it. */
   latestMessage(id: string): Promise<ChatMessage | undefined>;
-  /** Every chat, each with all its messages: it reads every chat's whole history. */
-  list(): Promise<readonly Chat[]>;
+  /**
+   * The chat's person messages no reply answers yet, oldest first, read from
+   * the end of the chat as far back as the last reply reaches.
+   */
+  unanswered(id: string): Promise<readonly ChatMessage[]>;
   /** The id of every chat, in id order, without reading any chat's messages. */
   ids(): readonly string[];
   /**

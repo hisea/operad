@@ -171,14 +171,27 @@ export function scheduledView(
   };
 }
 
-/** Every scheduled task that still goes on, oldest first, with its view. */
+/** The runs of each repeating task among these tasks, by its id. */
+function runsBySeries(all: readonly Task[]): (series: string) => readonly Task[] {
+  const runs = new Map<string, Task[]>();
+  for (const task of all) {
+    if (task.seriesId === undefined) continue;
+    const series = runs.get(task.seriesId);
+    if (series === undefined) runs.set(task.seriesId, [task]);
+    else series.push(task);
+  }
+  return (series) => runs.get(series) ?? [];
+}
+
+/** Every scheduled task that still goes on, oldest first, with its view; `runs` gives the runs of one, from `all` unless said. */
 export function listScheduled(
   all: readonly Task[],
   modelOf?: (task: Task) => string | undefined,
   modelDisplayNameOf?: (task: Task, model: string | undefined) => string | undefined,
+  runs: (series: string) => readonly Task[] = runsBySeries(all),
 ): readonly ScheduledView[] {
   return all
     .filter(isScheduled)
     .sort((left, right) => left.createdAt - right.createdAt || (left.id < right.id ? -1 : 1))
-    .flatMap((task) => scheduledView(task, all, modelOf, modelDisplayNameOf) ?? []);
+    .flatMap((task) => scheduledView(task, runs(task.id), modelOf, modelDisplayNameOf) ?? []);
 }

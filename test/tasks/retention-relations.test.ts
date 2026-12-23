@@ -2,7 +2,8 @@
 // version that scans all tasks for every run, over made-up task sets.
 import { expect, test } from "bun:test";
 import { expiredRuns } from "./expired-runs.ts";
-import { RunRelations } from "../../src/tasks/retention.ts";
+import { expiredFamily } from "../../src/tasks/retention.ts";
+import { TaskIndex } from "../../src/tasks/task-index.ts";
 import type { Task } from "../../src/tasks/types.ts";
 
 const DAY = 86_400_000;
@@ -112,7 +113,7 @@ test("relations told of each change say what a scan of all tasks finds", () => {
   const random = seeded(261222);
   for (let round = 0; round < 300; round += 1) {
     let all: Task[] = madeUpSet(random);
-    const relations = new RunRelations(all);
+    const relations = new TaskIndex(all);
     for (let change = 0; change < 20; change += 1) {
       const id = `t${random(35)}`;
       const next = random(3) === 0 ? undefined : madeUp(random, id, 35);
@@ -128,7 +129,7 @@ test("relations told of each change say what a scan of all tasks finds", () => {
       else if (before === undefined) all = byId([...all, kept]);
       else all[all.indexOf(before)] = kept;
       const told = all.flatMap((task) => {
-        const family = relations.expired(task.id, days, NOW);
+        const family = expiredFamily(relations, task.id, days, NOW);
         return family === undefined ? [] : [family];
       });
       expect(ids(told)).toEqual(ids(slow(all)));

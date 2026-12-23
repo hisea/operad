@@ -11,6 +11,7 @@ import type { JsonObject, JsonValue, ObjectRef, ObjectWrite, Store } from "../st
 import { isRecord } from "../platform/support.ts";
 import type { ChainDoer, ChainLink } from "./chain.ts";
 import type { LinkReturnCause, TaskLink, TaskLinkState } from "./links.ts";
+import { TaskIndex, type TaskView } from "./task-index.ts";
 import { TaskRuleError } from "./errors.ts";
 import type { CheckCommand, FailedRerun } from "./project-settings.ts";
 import type {
@@ -681,15 +682,19 @@ function entryOf(id: string, version: number, data: JsonObject, beside: Beside):
 const READ_ALL_FROM = 32;
 
 /**
- * The one in-memory copy of a store's tasks. Every read asks the store first
- * whether tasks may have changed (one cheap query); only then it compares the
- * versions of the rows and decodes again just the tasks whose version moved.
- * A write through `saveTask` puts the task it wrote straight in.
+ * The one in-memory copy of a store's tasks, with the index of them. Every read
+ * asks the store first whether tasks may have changed (one cheap query); only
+ * then it reads the facts since its last look and decodes again just the tasks
+ * they name. A write through `saveTask` puts the task it wrote straight in.
  */
 class TaskCopy {
   private stamp: string | undefined;
+  /** The place in the log up to which the copy has looked; undefined before the first read. */
+  private seen: number | undefined;
   private readonly entries = new Map<string, Entry>();
-  private ordered: [string, Entry][] | undefined;
+  private readonly index = new TaskIndex();
+  /** The rows that could not be decoded: they are not in the index, and reading them says why. */
+  private readonly broken = new Set<string>();
 
   constructor(private readonly store: Store) {}
 
@@ -698,59 +703,94 @@ class TaskCopy {
     return this.entries.get(id);
   }
 
-  /** Every entry in id order, as the store lists them. */
-  all(): readonly [string, Entry][] {
+  /** The index; it says why when a stored task cannot be read. */
+  view(): TaskIndex {
     this.refresh();
-    if (this.ordered === undefined) {
-      this.ordered = [...this.entries.entries()].sort(([left], [right]) =>
-        left < right ? -1 : left > right ? 1 : 0,
-      );
-    }
-    return this.ordered;
+    for (const id of this.broken) throw this.entries.get(id)?.error;
+    return this.index;
   }
 
-  remember(id: string, entry: Entry): void {
-    if (!this.entries.has(id)) this.ordered = undefined;
-    this.entries.set(id, entry);
-    if (this.ordered !== undefined) {
-      const at = this.ordered.findIndex(([key]) => key === id);
-      if (at >= 0) this.ordered[at] = [id, entry];
+  /** The tasks whose rows hold these values, in id order. */
+  select(where: Readonly<Record<string, string>>): readonly Task[] {
+    this.refresh();
+    const filters = Object.entries(where);
+    const matches = (entry: Entry): boolean => filters.every(([field, value]) => entry.data[field] === value);
+    for (const id of this.broken) {
+      const entry = this.entries.get(id);
+      if (entry !== undefined && matches(entry)) throw entry.error;
     }
+    const { state, ownerType, ownerId } = where;
+    const owner = ownerType === undefined || ownerId === undefined ? undefined : { type: ownerType as TaskOwnerKind, id: ownerId };
+    const candidates = this.index.among(state as TaskState | undefined, owner);
+    const tasks: Task[] = [];
+    for (const task of candidates) {
+      const entry = this.entries.get(task.id);
+      if (entry !== undefined && matches(entry)) tasks.push(task);
+    }
+    return tasks;
+  }
+
+  /** Takes what was just written; an older row than the one held is one a listener has already passed. */
+  remember(id: string, entry: Entry): void {
+    if ((this.entries.get(id)?.version ?? 0) > entry.version) return;
+    this.put(id, entry);
+  }
+
+  private put(id: string, entry: Entry): void {
+    this.entries.set(id, entry);
+    if (entry.task === undefined) this.broken.add(id);
+    else this.broken.delete(id);
+    this.index.set(id, entry.task);
+  }
+
+  private drop(id: string): void {
+    this.entries.delete(id);
+    this.broken.delete(id);
+    this.index.set(id, undefined);
   }
 
   private refresh(): void {
     const stamp = this.store.changeStamp(TASK_OBJECT_TYPE);
     if (stamp === this.stamp) return;
-    this.store.snapshot(() => {
-      if (this.entries.size === 0) {
-        this.readAll();
-        return;
-      }
-      const versions = this.store.versions(TASK_OBJECT_TYPE);
-      for (const id of [...this.entries.keys()]) {
-        if (!versions.has(id)) {
-          this.entries.delete(id);
-          this.ordered = undefined;
-        }
-      }
-      const changed = [...versions].filter(([id, version]) => this.entries.get(id)?.version !== version);
-      if (changed.length === 0) return;
-      if (changed.length >= READ_ALL_FROM) {
-        this.readAll(new Set(changed.map(([id]) => id)));
-        return;
-      }
-      for (const [id] of changed) {
-        const stored = this.store.get(TASK_OBJECT_TYPE, id);
-        if (stored === undefined) continue;
-        this.remember(id, entryOf(id, stored.version, stored.data, readBeside(this.store, id)(id)));
-      }
-    });
+    // Everything is read before anything is taken, so a failure leaves the copy as it was.
+    const found = this.store.snapshot(() => this.read());
+    for (const [id, entry] of found.entries) {
+      if (entry === undefined) this.drop(id);
+      else this.put(id, entry);
+    }
+    this.seen = found.seen;
     this.stamp = stamp;
   }
 
+  /** What changed since the last look, or every task at the first one. */
+  private read(): { readonly seen: number; readonly entries: ReadonlyMap<string, Entry | undefined> } {
+    if (this.seen === undefined) {
+      // The place is taken first, in the same snapshot as the rows.
+      const seen = this.store.lastSeq();
+      return { seen, entries: this.readRows() };
+    }
+    const seen = this.store.lastSeq();
+    const changed = this.store.changedIds(TASK_OBJECT_TYPE, this.seen);
+    if (changed.length >= READ_ALL_FROM) {
+      const wanted = new Set(changed);
+      const rows = this.readRows(wanted);
+      return { seen, entries: new Map(changed.map((id) => [id, rows.get(id)])) };
+    }
+    const entries = new Map<string, Entry | undefined>();
+    for (const id of changed) {
+      const stored = this.store.get(TASK_OBJECT_TYPE, id);
+      if (stored === undefined) entries.set(id, undefined);
+      else if (this.entries.get(id)?.version !== stored.version) {
+        entries.set(id, entryOf(id, stored.version, stored.data, readBeside(this.store, id)(id)));
+      }
+    }
+    return { seen, entries };
+  }
+
   /** Reads the wanted tasks, or every one, with a few queries for all of them. */
-  private readAll(wanted?: ReadonlySet<string>): void {
+  private readRows(wanted?: ReadonlySet<string>): Map<string, Entry> {
     const besideOf = readBeside(this.store);
+    const entries = new Map<string, Entry>();
     let cursor: string | undefined;
     for (;;) {
       const page = this.store.list(TASK_OBJECT_TYPE, {
@@ -759,9 +799,9 @@ class TaskCopy {
       });
       for (const stored of page.objects) {
         if (wanted?.has(stored.id) === false) continue;
-        this.remember(stored.id, entryOf(stored.id, stored.version, stored.data, besideOf(stored.id)));
+        entries.set(stored.id, entryOf(stored.id, stored.version, stored.data, besideOf(stored.id)));
       }
-      if (page.next === undefined) return;
+      if (page.next === undefined) return entries;
       cursor = page.next;
     }
   }
@@ -857,15 +897,10 @@ export function readTasks(
   store: Store,
   where: Readonly<Record<string, string>> = {},
 ): readonly Task[] {
-  const filters = Object.entries(where);
-  const tasks: Task[] = [];
-  for (const [, entry] of copyOf(store).all()) {
-    if (filters.every(([field, value]) => entry.data[field] === value)) tasks.push(taskOf(entry));
-  }
-  return tasks;
+  return copyOf(store).select(where);
 }
 
-/** Reads all tasks into a map by id. */
-export function taskMap(store: Store): Map<string, Task> {
-  return new Map(readTasks(store).map((task) => [task.id, task]));
+/** All tasks by id and by what relates them, read-only. */
+export function taskMap(store: Store): TaskView {
+  return copyOf(store).view();
 }
