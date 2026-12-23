@@ -692,6 +692,13 @@ export interface TaskDetail {
    * link of commands.
    */
   readonly mayAccept?: boolean;
+  /**
+   * The absolute path of the task's worktree on the server's machine, for an app on that
+   * machine to open. Absent for a request from another machine, when the folder is not there
+   * (not made yet, or removed after the task ended), when the task's agent works on a worker
+   * node, for a bot's task, and from older servers.
+   */
+  readonly folder?: string;
   readonly reports: readonly Report[];
   readonly result?: string;
   readonly check?: CheckResult;

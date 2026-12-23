@@ -1,0 +1,21 @@
+[package]
+name = "nsh-apps"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The apps of this Mac for Native Shell apps: which bundle ids are installed, and the system's panel for choosing an app."
+keywords = ["nshm"]
+
+# A crate of its own, not part of a parent workspace.
+[workspace]
+
+[dependencies]
+nsh-core = "0.10.1"
+tokio = { version = "1", features = ["sync"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow", "NSWorkspace", "objc2-uniform-type-identifiers"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSFileManager", "NSString", "NSURL"] }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }

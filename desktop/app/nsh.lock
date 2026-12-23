@@ -8,6 +8,12 @@
       "module": "nsh-appicon"
     },
     {
+      "name": "nsh-apps",
+      "version": "0.1.0",
+      "path": "../native/nsh-apps",
+      "module": "nsh-apps"
+    },
+    {
       "name": "nsh-keychain",
       "version": "0.2.0",
       "path": "../native/nsh-keychain",

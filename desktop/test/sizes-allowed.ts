@@ -17,6 +17,7 @@ const ICON = "an icon's offset";
 export const EXCEPTIONS: readonly Allowed[] = [
   allow("pages.tsx", "marginLeft: -6", TOOLBAR),
   allow("pages.tsx", "marginRight: -10", TOOLBAR),
+  allow("editor.tsx", "marginRight: -10", TOOLBAR),
   allow("topics.tsx", "marginRight: -10", TOOLBAR),
   allow("pages.tsx", u("ml", -13), `${TOOLBAR} (narrow window)`),
 

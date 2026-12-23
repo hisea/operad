@@ -3,7 +3,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { builtInThemes } from "../../src/logic/builtin-themes";
 import { withThemeChoice } from "../../src/logic/settings";
-import { notUsedLine, swatchesOf } from "../../src/logic/settingspage";
+import { listedSections, notUsedLine, swatchesOf } from "../../src/logic/settingspage";
 import { loadThemes, themeChoiceOf } from "../../src/logic/theme";
 
 describe("withThemeChoice", () => {
@@ -62,4 +62,9 @@ describe("the swatches against the boards", () => {
       expect([swatch.sheet, swatch.ink, swatch.step], swatch.name).toEqual([same?.sheet ?? "", same?.ink ?? "", same?.accent ?? ""]);
     }
   });
+});
+
+test("Editor is listed last, and only where a folder can be opened (a Mac)", () => {
+  expect(listedSections(true, true, true, true, true, true).at(-1)).toBe("editor");
+  expect(listedSections(true, true, true, true, true)).not.toContain("editor");
 });

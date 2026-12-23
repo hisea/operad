@@ -36,8 +36,9 @@ import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, ProjectPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
-import { mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
+import { editorCalls, mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
+import { editorCallsWith } from "./editor";
 import { SetupPage } from "./setup";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
 import { BotShell } from "./botshell";
@@ -56,6 +57,7 @@ import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
 
+editorCallsWith(editorCalls);
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
 const client = signal<OperadClient | undefined>(undefined);
@@ -960,6 +962,7 @@ function Page(props: { readonly client: OperadClient }) {
             place={() => placeOf(server())}
             onLogIn={(command) => void logIn(command)}
             reset={pageReset}
+            {...(now.section === undefined ? {} : { section: now.section })}
           />
         );
         const page = terminals();

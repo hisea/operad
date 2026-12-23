@@ -123,6 +123,43 @@ describe("what the two apps ask differently", () => {
   });
 
   const detail = { id: "t1", createdAt: 0 } as TaskDetail;
+
+  test("a task's folder made after its last event is read with the next message, while it works and none is named", async () => {
+    const task = { id: "t1", state: "working" } as NonNullable<Chat["task"]>;
+    let folder: string | undefined;
+    const message = `data: ${JSON.stringify({ type: "message", message: { id: "m1", from: "person", text: "go", time: 1 } })}\n\n`;
+    const last = `data: ${JSON.stringify({ type: "question-end", question: "q1" })}\n\n`;
+    let push = (_: string): void => undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = (event) => controller.enqueue(new TextEncoder().encode(event));
+      },
+    });
+    const ended = Promise.withResolvers<string>();
+    const made = open({
+      readChat: () => Promise.resolve({ ...CHAT, kind: "task", task }),
+      chatEvents: () => Promise.resolve(new Response(body)),
+      readTask: () => Promise.resolve({ ...detail, ...(folder === undefined ? {} : { folder }) }),
+      listTasks: () => Promise.resolve({ tasks: [] }),
+    }, { onQuestionEnd: (question) => ended.resolve(question) });
+    await made.fake.next("readTask");
+    await made.fake.next("chatEvents");
+    folder = "/p/t1";
+    push(message);
+    await made.fake.next("readTask");
+    await Promise.resolve();
+    const now = made.session.detail();
+    // The folder alone is a difference the page shows.
+    expect(now.state === "loaded" ? now.value.folder : "not loaded").toBe("/p/t1");
+    // With the folder named, a message reads nothing.
+    push(message);
+    push(last);
+    // The stream is read in order: once the last event is heard, the message before it was.
+    await ended.promise;
+    expect(made.fake.of("readTask")).toHaveLength(2);
+    made.session.dispose();
+  });
+
   for (const [name, reports, shown] of [["a detail that differs in its result alone changes nothing where no reports are shown", false, undefined], ["and is shown where they are", true, "made"]] as const) {
     test(name, async () => {
       let result: string | undefined;

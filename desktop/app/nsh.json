@@ -14,6 +14,9 @@
     },
     "nsh-appicon": {
       "path": "../native/nsh-appicon"
+    },
+    "nsh-apps": {
+      "path": "../native/nsh-apps"
     }
   },
   "capabilities": {
@@ -53,7 +56,8 @@
     "process": {
       "execute": [
         "operad",
-        "/usr/bin/env"
+        "/usr/bin/env",
+        "/usr/bin/open"
       ],
       "env": [
         "OPERAD_HOME"

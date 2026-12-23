@@ -2,7 +2,7 @@
 
 import { TaskIndex } from "../../src/tasks/task-index.ts";
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync,truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_TASK_FILE_BYTES, resolveProjectSettings, validateProjectSettings } from "../../src/index.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
@@ -274,6 +274,64 @@ describe("the files of a chain", () => {
         { number: 2, kind: "build", state: "returned", returnedBy: "failure", ...ended },
         { number: 3, kind: "review", state: "passed", reviewTaskId: `${id}-3`, findings: [finding], ...ended },
       ]);
+    } finally {
+      await f.stop();
+    }
+  });
+});
+
+describe("the folder of a task", () => {
+  test("is its worktree, for an app on this machine, while the folder is there", async () => {
+    const { f, id, tree, open } = await chainTask();
+    try {
+      expect((await f.api.readTask(id)).folder).toBe(tree);
+      // Through a proxy, so from another machine: none.
+      const away = await fetch(`${f.server.origin}/v1/tasks/${id}`, {
+        headers: { authorization: `Bearer ${f.token}`, "x-forwarded-for": "100.64.0.2" },
+      });
+      expect(away.status).toBe(200);
+      expect(Object.keys((await away.json()) as object)).not.toContain("folder");
+      // No worktree was made for a task that has not started.
+      expect((await f.api.readTask(open())).folder).toBeUndefined();
+      rmSync(tree, { recursive: true, force: true });
+      expect((await f.api.readTask(id)).folder).toBeUndefined();
+    } finally {
+      await f.stop();
+    }
+  });
+
+  test("is the tree a task reads, and none for work on a worker node", async () => {
+    const { f, id, tree } = await chainTask();
+    try {
+      const tasks = f.alpha.tasks;
+      const real = tasks.get(id);
+      if (real === undefined) throw new Error("no task");
+      const reading = { ...real, id: `${id}-r`, treeOf: id };
+      const reviewing = { ...real, id: `${id}-v`, review: { of: id, commit: "c1" } };
+      const onNode = { ...real, id: `${id}-n`, treeOf: id, rules: { ...real.rules, queue: "away" } };
+      const known = [real, reading, reviewing, onNode];
+      const get = (task: string) => known.find((one) => one.id === task);
+      const settings = () => {
+        const now = f.alpha.settings();
+        return { ...now, queues: { ...now.queues, away: { agents: [], places: 1, workerNode: "linux" } } };
+      };
+      const served = { ...f.alpha, settings, tasks: { ...tasks, get, list: () => [], view: () => new TaskIndex(), modelOf: () => undefined, agentOf: () => undefined, barSteps: () => [] } };
+      const folderOf = async (task: string): Promise<unknown> => {
+        const input: HandlerInput = {
+          params: { task },
+          query: new URLSearchParams(),
+          body: undefined,
+          request: new Request("http://localhost/"),
+          local: true,
+          viaTailnet: false,
+          starter: { client: "desktop", authorised: () => true },
+        };
+        const read = await HANDLERS["readTask"]?.(input, { ...f.resources, projects: [{ id: "alpha", projects: served }] });
+        return (read as { folder?: unknown }).folder;
+      };
+      expect(await folderOf(reading.id)).toBe(tree);
+      expect(await folderOf(reviewing.id)).toBe(tree);
+      expect(await folderOf(onNode.id)).toBeUndefined();
     } finally {
       await f.stop();
     }

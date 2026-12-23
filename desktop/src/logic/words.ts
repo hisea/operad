@@ -221,6 +221,11 @@ const en = {
   transparencyLine: "How much of what is behind the window shows through the sidebar.",
   /** ADR 0002 D2: Settings > App icon (owner, 2026-12-21); its choices are the theme names. */
   appIcon: "App icon",
+  /** ADR 0002 D2: opening a task's folder in an editor (owner, 2026-12-23). */
+  openInEditor: "Open in editor",
+  editor: "Editor",
+  editorLine: "A task's folder opens in this app.",
+  otherApp: "Other app…",
   themeFiles: "Theme files",
   importTheme: "Import a theme…",
   remove: "Remove",
@@ -602,6 +607,10 @@ const zhHans: Words = {
   transparency: "透明度",
   transparencyLine: "侧栏透出多少窗口后面的内容。",
   appIcon: "应用图标",
+  openInEditor: "在编辑器中打开",
+  editor: "编辑器",
+  editorLine: "任务的文件夹会在这个应用中打开。",
+  otherApp: "其他应用…",
   themeFiles: "主题文件",
   importTheme: "导入主题…",
   remove: "移除",

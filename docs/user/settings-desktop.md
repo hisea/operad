@@ -17,6 +17,7 @@ What changes each setting:
 - **App icon**, only on a Mac: `appIcon`. Light, Dark, Paper or Paper dark; Dark unless another is chosen. The icon in the Dock changes at once. While the app is closed, the Dock shows the dark one it was packaged with. The iPhone app has [its own choice](iphone.md).
 - **Fonts**: `fonts` and, under **Interface scale**, `scale`
 - **Notifications**: `notifications`. See [Notifications](notifications.md).
+- **Editor**, only on a Mac: `editor`
 - Dragging the edge of a list: `listWidth`
 - Hiding the sidebar, or closing its groups: `sidebarClosed` and `sidebarGroups`
 - **Pair** and **This computer**, on the page of the server at the foot of the sidebar: `address`
@@ -51,6 +52,9 @@ The token is not in this file. It is in the system's keychain.
 - `fonts.code.family` (text; no default; 1 to 80 characters): The name of a font family on this computer.
 - `fonts.code.size` (whole number; no default; 12 to 16): In points; 13 when not given.
 - `fonts.code.weight` (number; no default; `300`, `400`, `500`, `600`): Light, Regular, Medium or Semibold; only a weight the family has is used.
+- `editor` (group; no default): The app a task's folder opens in (Settings, Editor). Without it, or when no app of this Mac has this identifier any more, none is chosen.
+- `editor.id` (text; required; letters, digits, `.`, `_` and `-`, not starting with `-`): The app's bundle identifier.
+- `editor.name` (text; no default): The app's name, as it is shown.
 - `notifications` (true or false; default `false`): Whether the app shows a macOS notification when something waits in the inbox, and the count on its Dock icon. A missing or unknown value is false.
 - `transparency` (whole number; default `50`; 0 to 100): How much of what is behind the window shows through the sidebar, from 0 (the ground opaque) to 100 (glass). 50 is the look before the setting. A missing or unknown value is 50.
 - `appIcon` (text; default `dark`; `light`, `dark`, `paper`, `paper-dark`): The look of the app's icon in the Dock and the app switcher while the app runs, on macOS. The app's own icon, shown while it does not run, is dark. A missing or unknown value is dark.

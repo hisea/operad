@@ -31,7 +31,7 @@ bun test
 # The desktop's Native Shell modules (Rust, desktop/native/nsh-*): each
 # crate's Rust tests with cargo, then its small TSX use with nsh test. Each is
 # skipped, with a line saying so, on a machine without the tool.
-for module in nsh-mermaid nsh-keychain nsh-appicon; do
+for module in nsh-mermaid nsh-keychain nsh-appicon nsh-apps; do
   if command -v cargo >/dev/null 2>&1; then
     (cd "native/$module" && cargo test --locked)
   else
