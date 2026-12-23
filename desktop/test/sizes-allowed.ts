@@ -75,6 +75,8 @@ export const PENDING: readonly Allowed[] = [
   // Boards Main, Project, TaskReview and others draw `margin:-12px 0 -8px` on the message input; whether such a
   // cancellation is an approved exception is the owner's question.
   allow("messagefield.tsx", u("mt", -12), "boards Main, Project, TaskReview: margin -12 0 -8 cancels the message input's own padding (asked in the result)"),
+  allow("botshell.tsx", `-${u("mt", 2)}`, `the bot page's column scroll starts 2 above the rows so the selected row's ring is whole (task 261223-ca3u; no board draws the scroll room)`),
+  allow("botshell.tsx", `-${u("m", 2)}`, `the bot page's popover scroll starts 2 outside the rows so the selected row's ring is whole (task 261223-ca3u; no board draws the scroll room)`),
   allow("messagefield.tsx", u("mb", -8), "boards Main, Project, TaskReview: margin -12 0 -8 cancels the message input's own padding (asked in the result)"),
   allow("panel.tsx", "pb-9", `${ASKED}; the clear margin of the menu bar window, room for the card's shadow`),
   allow("panel.tsx", "paddingLeft: 96", `${ASKED}; an agent's note starts under its bar (the 88 name column and the 8 gap)`),

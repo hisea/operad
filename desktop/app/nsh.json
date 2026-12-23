@@ -3,6 +3,7 @@
   "id": "io.operad.desktop",
   "version": "0.7.0",
   "build": 1,
+  "locales": ["zh-Hans"],
   "icon": "../assets/icon/dark/AppIcon-macos-1024.png",
   "dependencies": {
     "nsh-mermaid": {

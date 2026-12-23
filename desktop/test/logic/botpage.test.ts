@@ -100,6 +100,27 @@ test("Main and a topic say the last words, Working, or that they wait, and the w
 test("a time of yesterday at the same hour is not said as today's", () => {
   expect(saidAt(NOW - DAY * 7, NOW, READING)).toBe("15 Dec");
   expect(saidAt(NOW - DAY, NOW, READING)).toBe("Mon");
+  const Chinese = { ...READING, language: "zh-Hans" as const };
+  expect(saidAt(NOW - DAY * 7, NOW, Chinese)).toBe("12月15日");
+  expect(saidAt(NOW - DAY, NOW, Chinese)).toBe("周一");
+});
+
+test("a chat's second line is the text a reader sees, with no Markdown marks and on one line", () => {
+  const cases: readonly (readonly [string, string])[] = [
+    ["[title](obsidian://open?vault=Notes)", "title"],
+    ["[**title**](https://example.test)", "title"],
+    ["**bold** and __bold__ and ~~gone~~", "bold and bold and gone"],
+    ["`code` and `**not bold**`", "code and **not bold**"],
+    ["# Heading", "Heading"],
+    ["- item", "item"],
+    ["1. item", "item"],
+    ["- [x] done", "done"],
+    ["# Heading\n\n- **item** with [a link](obsidian://open)", "Heading item with a link"],
+  ];
+  for (const [lastLine, expected] of cases) {
+    const got = list(page({ main: { working: false, waiting: false, lastLine, lastAt: NOW } })).main.line;
+    expect([lastLine, got]).toEqual([lastLine, { kind: "text", text: expected }]);
+  }
 });
 
 test("All topics is there for a bot with any topic, a closed one too", () => {

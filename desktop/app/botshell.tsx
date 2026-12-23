@@ -195,7 +195,7 @@ export function BotShell(props: BotShellProps) {
                   }
                 >
                   <View testID="bot-popover" role="dialog" accessibilityLabel={props.name()} class="min-h-0 shrink">
-                    <Scroll class="min-h-0 shrink" contentClass="w-full">
+                    <Scroll class="-m-[calc(var(--u)*2)] min-h-0 shrink" contentClass="w-full p-[calc(var(--u)*2)]">
                       {listBody()}
                     </Scroll>
                   </View>
@@ -309,7 +309,7 @@ export function BotShell(props: BotShellProps) {
       {() =>
         isNarrow() || missing() ? null : (
           <ListColumn heading={props.name()} bare testID="bot-column" sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
-            <Scroll testID="bot-column-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*8)] pb-[calc(var(--u)*12)]">
+            <Scroll testID="bot-column-scroll" class="-mt-[calc(var(--u)*2)] flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*8)] pt-[calc(var(--u)*2)] pb-[calc(var(--u)*12)]">
               {listBody()}
             </Scroll>
           </ListColumn>
