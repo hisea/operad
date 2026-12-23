@@ -916,6 +916,7 @@ function Page(props: { readonly client: OperadClient }) {
           <SettingsPage
             client={props.client}
             computer={() => computerOf(server())}
+            connected={isConnected}
             place={() => placeOf(server())}
             onLogIn={(command) => void logIn(command)}
             reset={pageReset}

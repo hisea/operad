@@ -167,6 +167,8 @@ export interface ResourcesOptions {
   readonly terminals?: Terminals | undefined;
   /** The worker nodes with whether each is connected (`node-link.ts`); without it every node is listed as offline. */
   readonly workerNodes?: (() => readonly NodeState[]) | undefined;
+  /** The version this server says it runs; absent when it cannot tell. */
+  readonly version?: string | undefined;
   /** Calls `listener` when a worker node connects, goes away or is seen, so the change stream tells a client to read again. */
   readonly watchQueues?: ((listener: () => void) => () => void) | undefined;
   /** The running tailnet node and its switch. */
@@ -1588,7 +1590,8 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     revokeSessionToken(options.store, session);
     return sessionTokenJson(grant);
   },
-  listWorkerNodes: (_input, options) => ({ nodes: workerNodesOf(options.store, options.workerNodes).map(workerNodeJson) }),
+  readVersion: (_input, options) => (options.version === undefined ? {} : { version: options.version }),
+  listWorkerNodes: (_input, options) =>({ nodes: workerNodesOf(options.store, options.workerNodes).map(workerNodeJson) }),
   removeWorkerNode: (input, options) => {
     const node = param(input, "node");
     const found = workerNodesOf(options.store, options.workerNodes).find((item) => item.node === node);

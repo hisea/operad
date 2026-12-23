@@ -12,6 +12,8 @@ The app never restarts or quits by itself. Without a press, the update is there 
 
 The new app brings its server: when it opens it puts the server in place and restarts the service. Tasks that were running are taken up again, as after any restart.
 
+The versions that run stand at the bottom of **Settings**, on the desktop and on the iPhone: the app's on one line and the server's under it. A press copies both. A server from source shows the first letters of the commit it runs.
+
 `brew upgrade` leaves the app alone, since it updates itself, so brew may name an older version than the one that runs. `brew uninstall` removes it all the same.
 
 ### What the downloaded app asks GitHub
