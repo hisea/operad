@@ -739,6 +739,16 @@
         }
       }
     },
+    "/v1/version": {
+      "get": {
+        "operationId": "readVersion",
+        "summary": "Which version this server runs: a packaged one says the app version it was packaged with (major.minor.build), a source checkout the first twelve letters of its commit. Absent when the server cannot tell.",
+        "responses": {
+          "200": { "description": "The version of the server.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunningVersion" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/worker-nodes": {
       "get": {
         "operationId": "listWorkerNodes",
@@ -2209,7 +2219,7 @@
       },
       "AgentsChange": {
         "type": "object",
-        "description": "An agent's state or whether git is there changed: read the agents' settings again.",
+        "description": "An agent's state or whether git is there changed, or an agent's list of models arrived: read the agents' settings, or a form's or a chat's choices, again.",
         "properties": { "type": { "type": "string", "enum": ["agents"] } },
         "required": ["type"],
         "additionalProperties": false
@@ -2623,6 +2633,13 @@
           "lastSeenAt": { "type": "integer", "description": "When the server last heard from it; absent when it never connected." }
         },
         "required": ["name", "fingerprint", "joinedAt", "online", "ready"],
+        "additionalProperties": false
+      },
+      "RunningVersion": {
+        "type": "object",
+        "properties": {
+          "version": { "type": "string" }
+        },
         "additionalProperties": false
       },
       "WorkerNodeList": {

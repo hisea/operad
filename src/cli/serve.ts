@@ -47,6 +47,7 @@ import {
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
+import { saidVersion } from "../platform/packaged.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
 import type { FileWatchOptions } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
@@ -74,6 +75,8 @@ export interface ServeOptions {
   readonly clock?: (() => number) | Clock | undefined;
   /** Test injection: what the agents say of their models; production asks the agents' own programs in the background. */
   readonly models?: ModelCatalog | undefined;
+  /** Asks each installed agent of the settings for its models once the server has started; the `operad` program does. */
+  readonly askModels?: boolean | undefined;
   // Test injection: the agents' installed and login states; production asks their own programs.
   readonly agentStatus?: AgentStatusService | undefined;
   /** Test injection: the interfaces the listen addresses are checked against; production asks the machine. */
@@ -373,6 +376,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     guard = fileGuard;
     undo.push(() => fileGuard.close());
     const modelCatalog = options.models ?? createModelCatalog({ log, clock: systemClock, home });
+    undo.push(() => modelCatalog.close?.());
     await time("questions about the list", () =>
       openProjectQuestions({
         store,
@@ -512,6 +516,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
             }),
           terminals,
           tailnet: tailnetControl,
+          version: saidVersion(SOURCE_ROOT, commit),
           workerNodes: () => nodeLink.nodes(),
           watchQueues: (listener) => nodeLink.watch(listener),
           topics: topicSync,
@@ -625,6 +630,13 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           }
         })()),
     };
+    if (options.askModels === true) {
+      // Behind the start: nothing waits for it, and a form opened later finds the lists there or is told.
+      const timer = setTimeout(() => {
+        for (const agent of defaultAgentNames(agents.settings)) modelCatalog.read(agent);
+      }, 0);
+      undo.push(() => clearTimeout(timer));
+    }
     reportTotal();
     return running;
   } catch (error) {

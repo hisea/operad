@@ -105,10 +105,14 @@ test("a claude installed after a server with a short PATH started is found by th
       status = (await api.readAgentSettings()).agents[0];
     }
 
-    // The list has no event of its own: it is read until the program has answered.
-    let models: readonly string[] = [];
+    // A client that reads before the program has answered is told by the stream when the list is there.
+    const modelsNow = async (): Promise<readonly string[]> => (await api.readBotOptions()).agents.find((agent) => agent.name === "claude")?.models ?? [];
+    let models = await modelsNow();
+    expect(models).toEqual([]);
     while (!models.includes("scripted-model")) {
-      models = (await api.readBotOptions()).agents.find((agent) => agent.name === "claude")?.models ?? [];
+      const next = await changes.next();
+      if (next.done === true) throw new Error("the change stream ended");
+      if (next.value.data.type === "agents") models = await modelsNow();
     }
 
     const bot = await api.makeBot({ name: "helper", agent: "claude" });

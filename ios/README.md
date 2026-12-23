@@ -22,6 +22,8 @@ bash scripts/verify-ios-nsh.sh   # from the repository root
 
 The script says what it runs and needs. Without cargo, nsh or Xcode it says what
 it skipped; with `--require-tools`, a missing cargo or nsh fails it.
+It runs every `app/*.test.tsx` headless. A test for the simulator says
+`nsh test <its own name> --target ios` at its head and is left out.
 `OPERAD_IOS_DEVICE` names the simulator to test on.
 
 The app's own icon is the dark one (`icon` in `app/nsh.json`); the other three

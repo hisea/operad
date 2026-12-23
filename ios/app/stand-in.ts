@@ -74,8 +74,12 @@ export interface StandIn {
   posts: { path: string; body: string }[];
   /** Every call of a person's action with its method and query, in order (the body of a file is not read). */
   calls: { method: string; path: string; search: string }[];
+  /** How often the options of a bot's form were read. */
+  optionsReads: number;
   /** How a call is answered, by path; a path without an answer is refused as unknown. */
   answers: Record<string, (body: string) => Answer>;
+  /** What `GET /v1/version` says; without it the server is one that has no such route. */
+  version?: string;
   /** What each next open of the change stream sends, in order, and what follows it after a time; the stream then stays open. */
   streams: { body: string; parts?: { body: string; delay: number }[]; end?: boolean }[];
   /** The `Last-Event-ID` of each open of the stream. */
@@ -134,6 +138,7 @@ export function makeStandIn(): StandIn {
     chatQueries: [],
     posts: [],
     calls: [],
+    optionsReads: 0,
     answers: {},
     streams: [],
     opened: [],
@@ -189,7 +194,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       return w.pageHook?.() ?? { body: botPageOf(w, id) };
     }),
     [`GET ${server}/v1/bots/*/topics`]: guard((request) => w.topicsHook?.() ?? { body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
-    [`GET ${server}/v1/bots/options`]: guard(() => ({ body: { agents: [{ name: "claude", models: [], typed: false, efforts: [], access: ["edits"], skills: true }], skills: [], folder: "" } })),
+    [`GET ${server}/v1/bots/options`]: guard(() => ((w.optionsReads += 1), { body: { agents: [{ name: "claude", models: [], typed: false, efforts: [], access: ["edits"], skills: true }], skills: [], folder: "" } })),
     [`GET ${server}/v1/bots/*`]: guard((request) => {
       const bot = w.bots.find((one) => one.id === request.url.split("/").at(-1));
       return bot === undefined ? { status: 404, body: { message: "no such bot" } } : { body: bot };
@@ -201,6 +206,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       w.inboxReads += 1;
       return w.inbox();
     }),
+    [`GET ${server}/v1/version`]: guard(() => (w.version === undefined ? { status: 404, body: { message: "no such call" } } : { body: { version: w.version } })),
     [`GET ${server}/v1/events`]: guard((request) => {
       w.opened.push(request.headers["last-event-id"] ?? "");
       const next = w.streams.shift();

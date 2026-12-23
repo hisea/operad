@@ -4,11 +4,13 @@ import {
   LOCAL_CLIENT,
   serverHome,
   START_GAP_MS,
+  START_LIMIT_MS,
   START_TRIES,
   type CommandResult,
   type Keychain,
   type ServicePorts,
 } from "../../src/logic/service";
+import { OPERAD_TIMEOUT_MS } from "../../src/logic/launchpath";
 
 const URL_ = "http://127.0.0.1:8766";
 const SERVE = JSON.stringify({ url: URL_, pid: 1 });
@@ -57,6 +59,8 @@ function world(options: { up?: boolean; answer?: boolean; kept?: string; made?: 
       return Promise.resolve(takes.has(token) ? Response.json({ projects: [] }) : Response.json({ message: "bad token" }, { status: 401 }));
     },
     wait: (ms) => {
+      // The limit of a start never ends unless a test ends it.
+      if (ms === START_LIMIT_MS) return new Promise(() => undefined);
       expect(ms).toBe(START_GAP_MS);
       waits += 1;
       if (options.startsAfter !== undefined && waits >= options.startsAfter) up = true;
@@ -177,24 +181,60 @@ describe("while the server is started", () => {
         events.push("ask");
         return w.ports.ask();
       },
-      starting: () => events.push("starting"),
     };
     return { ports, events };
   }
 
-  test("says so once the person says yes, before anything is registered", async () => {
+  test("registers nothing before the person says yes", async () => {
     const o = order({}, false);
     await ensureService(o.ports, { ask: true });
-    expect(o.events).toEqual(["ask", "starting", "operad serve install", "operad serve token"]);
+    expect(o.events).toEqual(["ask", "operad serve install", "operad serve token"]);
+  });
+
+  // What never answers after a yes, and what is said once the limit is over.
+  for (const hung of [
+    { what: "the install", message: "the server could not start" },
+    { what: "the started server", message: "the server started but does not answer" },
+    { what: "the token", message: "the app's token could not be made: no token" },
+  ] as const) {
+    test(`${hung.what} that never answers ends at the limit, on the app's clock`, async () => {
+      const w = world({});
+      const never = new Promise<never>(() => undefined);
+      let limit: () => void = () => undefined;
+      let reached: () => void = () => undefined;
+      const stuck = new Promise<void>((done) => (reached = done));
+      const hang = () => {
+        reached();
+        return never;
+      };
+      const ports: ServicePorts = {
+        ...w.ports,
+        operad: (args) => {
+          if (hung.what === "the install" && args[1] === "install") return hang();
+          if (hung.what === "the token" && args[1] === "token") return hang();
+          return w.ports.operad(args);
+        },
+        fetch: (url, init) => (hung.what === "the started server" ? hang() : w.ports.fetch(url, init)),
+        wait: (ms) => (ms === START_LIMIT_MS ? new Promise<void>((done) => (limit = done)) : w.ports.wait(ms)),
+      };
+      const result = ensureService(ports, { ask: true });
+      await stuck;
+      limit();
+      expect(await result).toEqual({ state: "failed", message: hung.message });
+    });
+  }
+
+  test("the limit of a yes is longer than the install and the tries after it may take", () => {
+    expect(START_LIMIT_MS).toBeGreaterThan(OPERAD_TIMEOUT_MS + START_GAP_MS * START_TRIES);
   });
 
   test("runs the carried copy's operad once beside the question, with nothing to do", async () => {
     const o = order({}, true);
     await ensureService(o.ports, { ask: true });
-    expect(o.events).toEqual(["operad", "ask", "starting", "operad serve install", "operad serve token"]);
+    expect(o.events).toEqual(["operad", "ask", "operad serve install", "operad serve token"]);
   });
 
-  test("says nothing of a start after a no, or when it may not ask", async () => {
+  test("registers nothing after a no, or when it may not ask", async () => {
     const no = order({ answer: false }, true);
     await ensureService(no.ports, { ask: true });
     expect(no.events).toEqual(["operad", "ask"]);

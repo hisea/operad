@@ -13,14 +13,10 @@ interface World {
   readonly files: Map<string, string>;
   readonly items: Map<string, string>;
   readonly ran: string[][];
-  asked: number;
-  /** The settings text when the person was asked. */
-  settingsWhenAsked?: string;
-  answer: "yes" | "no";
 }
 
 function world(): World {
-  return { files: new Map(), items: new Map(), ran: [], asked: 0, answer: "yes" };
+  return { files: new Map(), items: new Map(), ran: [] };
 }
 
 async function openPorts(w: World) {
@@ -75,14 +71,6 @@ async function openPorts(w: World) {
           w.items.delete(account);
         },
       },
-      "nsh/base": {
-        "AlertDialog.show": async () => {
-          w.asked += 1;
-          w.settingsWhenAsked = w.files.get(SETTINGS);
-          await Promise.resolve();
-          return { action: w.answer };
-        },
-      },
     },
   });
   return app;
@@ -92,9 +80,12 @@ test("runs ports against a temporary home, writing desktop.json and asking once 
   const w = world();
   const app = await openPorts(w);
   await app.press("id:ask");
+  await app.waitFor("id:keep-running");
+  // Asked, and already recorded.
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
+  expect(w.ran).toEqual([]);
+  await app.press("id:keep-yes");
   await app.waitUntil(() => app.texts().some((line) => line.includes("ask done") && line.includes('"after":false')));
-  expect(w.asked).toBe(1);
-  expect(JSON.parse(w.settingsWhenAsked ?? "{}")).toEqual({ askedService: true });
   expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
   expect(w.items.get(LOCAL)).toBe("t-local");
   expect(w.ran).toEqual([
@@ -102,6 +93,7 @@ test("runs ports against a temporary home, writing desktop.json and asking once 
     ["operad", "serve", "token", "--client", "operad desktop"],
   ]);
 
+  await app.waitUntil(() => !app.shows("id:keep-running"));
   await app.press("id:sidebar");
   await app.waitUntil(() => app.texts().some((line) => line.includes("sidebar done")));
   expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, sidebarClosed: true });

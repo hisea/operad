@@ -7,8 +7,6 @@ import { AppBundle } from "nsh-appicon";
 import process from "process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
-import { AlertDialog } from "nsh/base";
-import { holdAsking } from "./asking";
 import { Keychain as NativeKeychain } from "nsh-keychain";
 import type { AppIconLook } from "../src/logic/appicon";
 import type { Choice } from "../src/logic/host";
@@ -45,8 +43,8 @@ import {
   withThemeChoice,
   withTransparency,
 } from "../src/logic/settings";
-import { WORDS } from "../src/logic/words";
-import { findResourcesWith, prepareServer, runOperad } from "./operad";
+import { keepRunning } from "./keeprunning";
+import { findResourcesWith,prepareServer, runOperad } from "./operad";
 
 findResourcesWith(() => AppBundle.resources());
 
@@ -103,27 +101,6 @@ export async function prepareBundledServer(): Promise<void> {
   await prepareServer(await home());
 }
 
-/** The one question about this computer's server (the FirstOpen board). */
-async function askToRegister(): Promise<boolean> {
-  const answered = holdAsking();
-  const answer = await AlertDialog.show({
-    title: WORDS.keepRunning,
-    description: WORDS.keepRunningDetail,
-    actions: [
-      { id: "no", label: WORDS.no, role: "cancel" },
-      { id: "yes", label: WORDS.yes, role: "default" },
-    ],
-  }).finally(answered);
-  return answer.action === "yes";
-}
-
-let serverStarting: () => void = () => {};
-
-/** Says who is told when the person has said yes and this computer's server is being started. */
-export function onServerStarting(tell: () => void): void {
-  serverStarting = tell;
-}
-
 /** The keychain service the earlier app kept its tokens under. */
 const KEYCHAIN_SERVICE = "io.operad.desktop";
 
@@ -146,9 +123,8 @@ async function local(ask: boolean, keep: KeepToken): Promise<LocalResult> {
       operad,
       ask: async () => {
         await updateSettings(withAsked);
-        return askToRegister();
+        return keepRunning.ask();
       },
-      starting: () => serverStarting(),
       keychain,
       fetch: (url, init) => fetch(url, init),
       wait,

@@ -3,6 +3,7 @@
 // and in Chinese. The server is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
+import appConfig from "./nsh.json";
 import { type PhoneTab } from "../../desktop/src/logic/phonetabs";
 import { PART } from "../../desktop/src/logic/phonetasks";
 import { event, makeStandIn, OTHER_SERVER, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
@@ -521,6 +522,60 @@ test("Settings while the network is down shows a hollow dot and Reconnecting…,
   await app.setNetworkState({ kind: "wifi" });
   await app.waitFor("id:dot:connected");
   expect(app.texts()).toContain("Connected");
+});
+
+test("the versions stand centred under Unpair, a press copies both, and the server's line follows the connection", async () => {
+  const w = makeStandIn();
+  w.version = "0.7.2792";
+  w.streams.push({ body: "", parts: [{ body: ": ping\n\n", delay: 10_000 }], end: true });
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("id:version-line:1");
+  const mine = `operad ${appConfig.version}`;
+  expect(app.texts()).toContain(mine);
+  expect(app.texts()).toContain("This computer 0.7.2792");
+  const unpair = app.layout("id:well:unpair");
+  const button = app.layout("id:versions");
+  const page = app.layout("id:settings");
+  if (unpair === null || button === null || page === null) throw new Error("the page has no place");
+  expect(button.y).toBeGreaterThan(unpair.y + unpair.height);
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(button.x + button.width / 2 - (page.x + page.width / 2))).toBeLessThanOrEqual(0.5);
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(`${mine}, This computer 0.7.2792`);
+
+  // The stream ends and opens again: the server, restarted meanwhile, is asked again.
+  w.version = "0.7.2800";
+  await app.clock?.runFor(60_000);
+  await app.waitFor("text:This computer 0.7.2800");
+
+  await app.setNetworkState({ kind: "none" });
+  await app.waitFor("id:dot:away");
+  expect(app.shows("id:version-line:1")).toBe(false);
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(mine);
+});
+
+test("after a change of server the line under Unpair has the new server's version", async () => {
+  const w = makeStandIn();
+  w.version = "0.7.2792";
+  const other = makeStandIn();
+  other.version = "0.7.3000";
+  const app = await openApp(w, { keychain: new Map([[SERVER, TOKEN]]), other });
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("text:This computer 0.7.2792");
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  await app.type("id:address", OTHER_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("text:This computer 0.7.3000");
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(`operad ${appConfig.version}, This computer 0.7.3000`);
 });
 
 test("Settings of a phone whose server did not answer at the start shows the hollow dot and the address, and Unpair leaves", async () => {

@@ -117,7 +117,6 @@ async function launch(w: World, options: { readonly announced?: string[] } = {})
       process: { env: {}, run: () => ({ code: 0, stdout: "t-local\n", stderr: "" }) },
       "nsh-keychain": { "Keychain.get": () => "t-local", "Keychain.set": () => undefined, "Keychain.delete": () => undefined },
       nsh: { announce: (message: string) => void options.announced?.push(message) },
-      "nsh/base": { "AlertDialog.show": () => ({ action: "yes" }) },
       "nsh/desktop": { "Tray.set": () => undefined, "Menu.popup": () => Promise.resolve() },
     },
   });
@@ -423,9 +422,6 @@ test("it does not open over the question about this computer's server", async ()
   const w = world();
   // No server yet: "This computer" asks whether to register one, and the question stands.
   w.files.delete(SERVE);
-  let asked = 0;
-  // The person's answer, which does not come until the test gives it.
-  let answer = (): void => undefined;
   const app = await open("./App.tsx", {
     platform: "macos",
     clock: {},
@@ -451,25 +447,17 @@ test("it does not open over the question about this computer's server", async ()
         },
       },
       process: { run: () => ({ code: 0, stdout: "", stderr: "" }) },
-      "nsh/base": {
-        "AlertDialog.show": () => {
-          asked += 1;
-          return new Promise((done) => {
-            answer = () => done({ action: "no" });
-          });
-        },
-      },
       "nsh/desktop": { "Tray.set": () => undefined, "Menu.popup": () => Promise.resolve() },
     },
   });
   await app.waitFor("id:this-computer");
-  // A step waits for the app's calls, and this one has none until the person answers: it is not awaited before that.
-  const pressing = app.press("id:this-computer");
-  await app.waitUntil(() => asked === 1);
+  await app.press("id:this-computer");
+  await app.waitFor("id:keep-running");
   await app.keyboard.press("cmd+shift+p");
+  await app.wait(500);
   expect(app.shows("id:commands-dialog")).toBe(false);
-  answer();
-  await pressing;
+  await app.press("id:keep-no");
+  await app.waitUntil(() => !app.shows("id:keep-running"));
   await app.keyboard.press("cmd+shift+p");
   await app.waitFor("id:commands-dialog");
 });
