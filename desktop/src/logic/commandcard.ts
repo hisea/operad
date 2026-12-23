@@ -84,6 +84,16 @@ export function cardsOf(client: OperadClient): Promise<readonly CardName[]> {
   return asked;
 }
 
+/**
+ * The open card as the last row of a chat's list. It is a row and not the list's footer: a list keeps a footer's place,
+ * with the gap before it, also while there is nothing in it.
+ */
+export const CARD_ROW = { kind: "card", key: "card" } as const;
+
+export function withCardRow<T>(rows: readonly T[], there: boolean): readonly (T | typeof CARD_ROW)[] {
+  return there ? [...rows, CARD_ROW] : rows;
+}
+
 // ---------------------------------------------------------------- /queues
 
 export interface AgentLine {

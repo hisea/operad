@@ -18,7 +18,7 @@ import type { ChipEnv } from "../../desktop/app/taskchip";
 import { openChats, readEnded } from "../../desktop/app/taskbook";
 import { liveClock } from "../../desktop/app/liveclock";
 import { jumpPresence } from "../../desktop/app/motion";
-import { cardScope, CommandCards } from "../../desktop/src/logic/commandcard";
+import { cardScope, CommandCards, withCardRow } from "../../desktop/src/logic/commandcard";
 import { CommandCard } from "./commandcard";
 import { jumping } from "../../desktop/app/jumping";
 import { AT_END, newestOfChat } from "../../desktop/src/logic/jump";
@@ -343,6 +343,7 @@ function TaskBody(props: {
   );
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
   const ordered = computed((): readonly TaskRow[] => placeRecords([...rows()].reverse(), reports(), result()));
+  const listed = computed(() => withCardRow(ordered(), cardThere()));
   const blank = computed(() => topicChat && rows().length === 0);
   // What the card of a pending task shows, as a value that changes only when the card does.
   const card = computed(
@@ -679,10 +680,9 @@ function TaskBody(props: {
               onLayout={({ bounds }) => jump.placed({ viewport: bounds.size.height })}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
-              each={ordered()}
+              each={listed()}
               keyExtractor={(item) => item.key}
               {...(own() ? {} : { header: header() })}
-              footer={cardThere() ? <CommandCard cards={cards} scope={scope} presence={cardPresence} onOpen={openTask} /> : undefined}
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
@@ -693,7 +693,15 @@ function TaskBody(props: {
                       cell();
                       return untracked(() => {
                         const first = item();
-                        return first.kind === "output" ? outputRow(item, first, index) : staticRow(item, index);
+                        if (first.kind === "card") return <CommandCard cards={cards} scope={scope} presence={cardPresence} onOpen={openTask} />;
+                        // A cell on its way to another row keeps what it showed until it is made again.
+                        let last: TaskRow = first;
+                        const row = (): TaskRow => {
+                          const now = item();
+                          if (now.kind !== "card") last = now;
+                          return last;
+                        };
+                        return first.kind === "output" ? outputRow(row, first, index) : staticRow(row, index);
                       });
                     }}
                   </View>

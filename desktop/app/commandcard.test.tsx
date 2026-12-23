@@ -54,6 +54,24 @@ for (const kind of ["bot", "project"] as const) {
   });
 }
 
+test("with no card the chat ends where it did before: nothing is kept for one, before it opens or after it closes", async () => {
+  const app = await page({ kind: "project" });
+  await app.waitFor("text:message number 0");
+  const under = (): number => {
+    const list = app.layout("id:messages");
+    const last = app.layout("id:message:m0");
+    return list === null || last === null ? -1 : Math.round(list.y + list.height - (last.y + last.height));
+  };
+  const before = under();
+  await command(app, "/today");
+  await app.press("id:card-close");
+  await app.waitFor("id:command-card", { state: "gone" });
+  expect(under()).toBe(before);
+  // The gap between two rows of the list is 24: a slot kept for a card would add it.
+  // The list's gap of 24, the working line of 20 and the list's padding of 16: no place is kept for a card.
+  expect(before).toBe(60);
+});
+
 test("a server without one of the reads does not list its command", async () => {
   const app = await page({ kind: "project", without: ["queues", "doctor"] });
   await field(app, "/");

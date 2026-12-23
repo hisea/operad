@@ -107,6 +107,28 @@ test("\"/\" in a task's chat lists the three commands, each with its line; choos
   expect(sent(w)).toEqual([]);
 });
 
+test("with no card the chat ends where it did before: nothing is kept for one, before it opens or after it closes", async () => {
+  const w = world();
+  // A long chat, at its end: a short one stands at the top of the phone's list, where nothing under it shows.
+  const many = Array.from({ length: 40 }, (_, at) => message(`m${at}`, `message number ${at}`, { from: "person", time: NOW - (40 - at) * MINUTE }));
+  const inHand = w.chats["chat-t"];
+  if (inHand !== undefined) w.chats["chat-t"] = { ...inHand, messages: many };
+  const app = await openChat(w);
+  const under = async (): Promise<number> => {
+    await app.waitFor("id:message:m39");
+    const list = app.layout("id:messages");
+    const last = app.layout("id:message:m39");
+    return list === null || last === null ? -1 : Math.round(list.y + list.height - (last.y + last.height));
+  };
+  const before = await under();
+  // The list's gap of 16, the working line of 22 and the list's padding of 12: no place is kept for a card.
+  expect(before).toBe(50);
+  await command(app, "/today");
+  await app.press("id:card-close");
+  await app.waitFor("id:command-card", { state: "gone" });
+  expect(await under()).toBe(before);
+});
+
 test("a server without a read does not list its command", async () => {
   const w = world({ without: ["/v1/queues"] });
   const app = await openChat(w);

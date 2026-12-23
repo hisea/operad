@@ -44,7 +44,7 @@ import type { Review } from "../src/api/operad-api";
 import { rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { ChatSession, type DetailLoad, type Sent } from "../src/logic/chatsession";
 import { chatRefusalLine, commandsFor, moved, type Command, type MenuList } from "../src/logic/botmenu";
-import { cardScope, CommandCards } from "../src/logic/commandcard";
+import { cardScope, CommandCards, withCardRow } from "../src/logic/commandcard";
 import { listRoom } from "../src/logic/messagefield";
 import { changes, readClock } from "./changes";
 import { CommandList } from "./botmenu";
@@ -1286,6 +1286,7 @@ export function ChatPage(props: ChatPageProps) {
   const nothingSaid = computed((): boolean => rows().length === 0);
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
   const ordered = computed((): readonly ChatRow[] => [...rows()].reverse());
+  const listed = computed(() => withCardRow(ordered(), cardThere()));
 
   /** A finished message, or an ended question: made once and made again only when its own row changes. */
   const staticRow = (item: () => ChatRow, listIndex: () => number) => (
@@ -1837,10 +1838,9 @@ export function ChatPage(props: ChatPageProps) {
               }}
               onContentSizeChange={({ size }) => jump.placed({ content: size.height })}
               onLayout={({ bounds }) => jump.placed({ viewport: bounds.size.height })}
-              each={ordered()}
+              each={listed()}
               keyExtractor={(item) => item.key}
               header={props.inChain !== undefined ? props.inChain.header() : props.bare === true ? undefined : header()}
-              footer={cardThere() ? card() : undefined}
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
@@ -1851,7 +1851,15 @@ export function ChatPage(props: ChatPageProps) {
                       cell();
                       return untracked(() => {
                         const first = item();
-                        return first.kind === "output" ? outputRow(item, first, index) : staticRow(item, index);
+                        if (first.kind === "card") return card();
+                        // A cell on its way to another row keeps what it showed until it is made again.
+                        let last: ChatRow = first;
+                        const row = (): ChatRow => {
+                          const now = item();
+                          if (now.kind !== "card") last = now;
+                          return last;
+                        };
+                        return first.kind === "output" ? outputRow(row, first, index) : staticRow(row, index);
                       });
                     }}
                   </View>

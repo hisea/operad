@@ -16,6 +16,7 @@ import {
   queuesView,
   todayView,
   WAITING_SHOWN,
+  withCardRow,
   type CardName,
 } from "../../src/logic/commandcard";
 import type { Cell, Cells } from "../../src/logic/chatsession";
@@ -85,6 +86,14 @@ describe("which project a chat's card is about", () => {
   for (const row of rows) {
     test(row.name, () => expect(cardScope(row.chat).project).toBe(row.project));
   }
+});
+
+describe("the card in the chat's list", () => {
+  test("it is the last row; with no card the list has the chat's rows and nothing else", () => {
+    const rows = [{ key: "m1" }];
+    expect(withCardRow(rows, false)).toBe(rows);
+    expect(withCardRow(rows, true).map((row) => row.key)).toEqual(["m1", "card"]);
+  });
 });
 
 describe("/queues", () => {
