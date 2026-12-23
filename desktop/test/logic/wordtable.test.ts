@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { wordRows, wordTableMarkdown } from "../../src/logic/wordtable";
+import { wordRows, wordTableMarkdown } from "../wordtable";
 import { WORD_TABLES, type Words } from "../../src/logic/words";
 
 const ROOT = new URL("../../", import.meta.url).pathname;

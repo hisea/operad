@@ -6,8 +6,8 @@
  *       [--commit <rev>] [--work <dir>] [--launch-path <PATH>]
  *
  * Nothing is published when no file the app is built from changed since the last
- * published commit (files under `desktop/` but `UNBUILT_FOLDERS`: tests,
- * designs and the like). When the app's native part changed since the last full
+ * published commit (`isStagedFile`: files under `desktop/` but tests, what
+ * only tests use, designs and the like). When the app's native part changed since the last full
  * app (`desktop/native/`, `desktop/assets/`, the app's `nsh.json` or
  * `nsh.lock`, or the nsh that packages it), the whole app is packaged (`desktop-package.ts`) and its
  * archive is the update; otherwise only the app's code is published, as a
@@ -21,7 +21,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { appVersion, commitOf, mustRun, optionOf, packageDesktop, stageApp, UNBUILT_FOLDERS, type NshConfig } from "./desktop-package.ts";
+import { appVersion, commitOf, isStagedFile, mustRun, optionOf, packageDesktop, stageApp, type NshConfig } from "./desktop-package.ts";
 
 /** What the feed holds, kept beside the manifest. */
 export interface FeedState {
@@ -46,17 +46,12 @@ export function isNativeFile(file: string): boolean {
   );
 }
 
-/** Files the app is built from: `desktop/` but its tests, designs and notes. */
-export function isBuiltFile(file: string): boolean {
-  return file.startsWith("desktop/") && !UNBUILT_FOLDERS.some((folder) => file.startsWith(`${folder}/`));
-}
-
 export type PublishKind = "none" | "full" | "package";
 
 /** What a commit publishes, from the files changed since the last published commit. */
 export function publishKind(state: FeedState | undefined, changed: readonly string[], nshVersion: string): PublishKind {
   if (state === undefined) return "full";
-  if (!changed.some(isBuiltFile)) return "none";
+  if (!changed.some(isStagedFile)) return "none";
   if (state.full.nsh !== nshVersion) return "full";
   return changed.some(isNativeFile) ? "full" : "package";
 }

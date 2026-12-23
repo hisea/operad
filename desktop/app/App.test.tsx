@@ -15,7 +15,7 @@ import appConfig from "./nsh.json";
 import { bot, chat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
 import type { ChainLink, Chat, Finding, LinkProgress, LinkProgressState, Message, Question, TaskBarStep, TaskDetail, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { builds } from "./pages";
-import { framed, indicatorOf } from "./indicator";
+import { framed, indicatorOf } from "../test/indicator";
 import { toTop } from "../test/to-top";
 
 const HOME = "/Users/p";

@@ -36,7 +36,7 @@
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, posix, resolve } from "node:path";
 import { homedir } from "node:os";
 import { addServer, buildEnvironment, releaseProblems, signServer, sizeReport, stageServer } from "./desktop-release.ts";
 import { RELEASE_FEED_URL } from "./release-cask.ts";
@@ -53,6 +53,20 @@ export const UNBUILT_FOLDERS: readonly string[] = [
   "desktop/scripts",
   "desktop/test",
 ];
+/**
+ * The files of the app's folders that only tests use: the tests, and in
+ * `desktop/app/` the pages they drive (`*-check.tsx`) and their helpers. They
+ * are no part of the app, and may import from a folder that is not staged.
+ */
+const TEST_ONLY_FILE = /\.test\.tsx?$|^desktop\/app\/(?:[^/]*-check\.tsx|check-harness\.ts|test-app\.ts)$/;
+
+/**
+ * Whether the app is built from a file of the repository: what is staged, looked
+ * at for missing imports, and published when it changes.
+ */
+export function isStagedFile(file: string): boolean {
+  return file.startsWith("desktop/") && !UNBUILT_FOLDERS.some((folder) => file.startsWith(`${folder}/`)) && !TEST_ONLY_FILE.test(file);
+}
 /** The system's folders, after those of `operad` and `bun`, on the PATH the app runs `operad` with. */
 export const SYSTEM_PATH: readonly string[] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
@@ -196,9 +210,8 @@ export function stageCommit(repo: string, sha: string, build: string): void {
     const tree = join(fresh, "tree");
     mkdirSync(tree);
     mustRun(["tar", "-xf", archive, "-C", tree]);
-    // A test is no part of the app, and may import from a folder that is not staged.
-    for (const file of sourceFiles(tree)) {
-      if (TEST_FILE.test(file)) rmSync(file);
+    for (const file of desktopFiles(tree)) {
+      if (!isStagedFile(file)) rmSync(join(tree, file));
     }
     mkdirSync(build, { recursive: true });
     mustRun(["rsync", "-a", "--delete", "--exclude", ".nsh/", "--exclude", "target/", `${tree}/`, `${build}/`]);
@@ -208,40 +221,47 @@ export function stageCommit(repo: string, sha: string, build: string): void {
 }
 
 const SOURCE_FILE = /\.(ts|tsx)$/;
-const TEST_FILE = /\.test\.tsx?$/;
 const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*"(\.{1,2}\/[^"]+)"/g;
 const RESOLVED_ENDINGS: readonly string[] = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 
-function sourceFiles(folder: string): string[] {
+/** The files under `root`'s `desktop/`, named from `root` with `/`; nsh's own folders and packages are left out. */
+export function desktopFiles(root: string, folder = "desktop"): string[] {
   const files: string[] = [];
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+  for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
     if (entry.name === ".nsh" || entry.name === "target" || entry.name === "node_modules") continue;
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) files.push(...sourceFiles(path));
-    else if (SOURCE_FILE.test(entry.name)) files.push(path);
+    const path = `${folder}/${entry.name}`;
+    if (entry.isDirectory()) files.push(...desktopFiles(root, path));
+    else files.push(path);
   }
   return files;
 }
 
 /**
- * What a staged app misses: the icon its `nsh.json` names, and every file a
- * relative import of the staged sources names. Empty when nothing is missing.
+ * What an app made of `files` (named as `desktopFiles` names them) misses: the
+ * icon its `nsh.json` names, and every file a relative import of its sources
+ * names. Empty when nothing is missing.
  */
-export function stagedProblems(staged: string): string[] {
+export function missingFiles(files: readonly string[], read: (file: string) => string): string[] {
+  const present = new Set(files);
   const problems: string[] = [];
-  const config = objectOf(JSON.parse(readFileSync(join(staged, "nsh.json"), "utf8")));
-  const icon = config["icon"];
-  if (typeof icon === "string" && !existsSync(resolve(staged, icon))) problems.push(`nsh.json names the icon ${icon}, which is not staged`);
-  const desktop = dirname(staged);
-  for (const file of sourceFiles(desktop)) {
-    for (const match of readFileSync(file, "utf8").matchAll(RELATIVE_IMPORT)) {
-      const target = resolve(dirname(file), match[1] ?? "");
-      if (!RESOLVED_ENDINGS.some((ending) => existsSync(`${target}${ending}`))) {
-        problems.push(`${file.slice(desktop.length + 1)} imports ${match[1] ?? ""}, which is not staged`);
+  const icon = objectOf(JSON.parse(read(`${APP_FOLDER}/nsh.json`)))["icon"];
+  if (typeof icon === "string" && !present.has(posix.join(APP_FOLDER, icon))) problems.push(`nsh.json names the icon ${icon}, which is not staged`);
+  for (const file of files) {
+    if (!SOURCE_FILE.test(file)) continue;
+    for (const match of read(file).matchAll(RELATIVE_IMPORT)) {
+      const target = posix.join(posix.dirname(file), match[1] ?? "");
+      if (!RESOLVED_ENDINGS.some((ending) => present.has(`${target}${ending}`))) {
+        problems.push(`${file.slice("desktop/".length)} imports ${match[1] ?? ""}, which is not staged`);
       }
     }
   }
   return problems;
+}
+
+/** What a staged app (the `desktop/app` of a staged tree) misses, as `missingFiles` finds it. */
+export function stagedProblems(staged: string): string[] {
+  const root = resolve(staged, "..", "..");
+  return missingFiles(desktopFiles(root), (file) => readFileSync(join(root, file), "utf8"));
 }
 
 /** What is wrong with a packaged app's signature; empty when it is sound. */
