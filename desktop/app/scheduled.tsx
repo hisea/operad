@@ -31,6 +31,7 @@ import { modelTextFrom } from "../src/logic/modelnames";
 import { stateIcon } from "../src/logic/stateicon";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
+import type { Crumb } from "./botshell";
 import { load, MoreMenu, BackButton, type Loaded, type Route } from "./pages";
 import { TaskId } from "./taskid";
 import { Button as UiButton, Group, Icon, LoadFailed, Notice, Sheet, StateMark, Title, Toolbar, Weak } from "./ui";
@@ -307,7 +308,16 @@ const NEAR_END = 320;
 const PAGE = "50";
 
 /** One scheduled task: the rule and next time, Pause or Resume, and every run by month, a page at a time as the scroll comes near the end. */
-export function ScheduledTaskPage(props: { readonly client: OperadClient; readonly id: string; readonly scope: Scope; readonly go: (route: Route) => void }) {
+export function ScheduledTaskPage(props: {
+  readonly client: OperadClient;
+  readonly id: string;
+  readonly scope: Scope;
+  readonly go: (route: Route) => void;
+  /** Inside a bot's sheet (`botshell.tsx`): its name in the toolbar, in place of the way back to Tasks. */
+  readonly crumb?: Crumb | undefined;
+  /** The bot's own page: where a task that ended goes back to, and where a run's chat comes from. */
+  readonly home?: Extract<Route, { readonly page: "bot" }> | undefined;
+}) {
   const tasks: Route = { page: "tasks", ...(props.scope.project === undefined ? {} : { project: props.scope.project }), ...(props.scope.bot === undefined ? {} : { bot: props.scope.bot }) };
   const info = load(
     async (): Promise<Scheduled | undefined> => (await props.client.listScheduled()).scheduled.find((item) => item.id === props.id),
@@ -357,7 +367,7 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
     if (now.state === "loaded") untracked(() => void readFirst(true));
   });
 
-  const ended = (): void => props.go(tasks);
+  const ended = (): void => props.go(props.home ?? tasks);
   const end = useEnd(props.client, props.id, ended);
   const run = useRunNow(props.client, props.id, (task) => info.set(task));
   const toggle = async (task: Scheduled): Promise<void> => {
@@ -375,8 +385,8 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
   const now = (): number => Date.now();
   const months = computed((): readonly Month[] => runsByMonth(runs()));
 
-  return (
-    <Sheet>
+  const body = (): JSX.Element => (
+    <>
       {() => {
         const state = info.loaded();
         const task = state.state === "loaded" ? state.value : undefined;
@@ -395,7 +405,7 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
               )
             }
           >
-            <BackButton edge label={WORDS.tasks} onPress={() => props.go(tasks)} />
+            {props.crumb === undefined ? <BackButton edge label={WORDS.tasks} onPress={() => props.go(tasks)} /> : props.crumb({ title: () => task?.title ?? "" })}
           </Toolbar>
         );
       }}
@@ -460,13 +470,15 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
             months().map((month) => (
               <Group testID={`month:${month.key}`} title={month.title} count={month.runs.length} flush>
                 {month.runs.map((run) => (
-                  <RunLine run={run} wide slot={`scheduled-page:${run.id}`} open={(item) => props.go({ page: "chat", chat: item.id, from: { page: "tasks", ...props.scope } })} />
+                  <RunLine run={run} wide slot={`scheduled-page:${run.id}`} open={(item) => props.go({ page: "chat", chat: item.id, from: props.home ?? { page: "tasks", ...props.scope } })} />
                 ))}
               </Group>
             ))
           }
         </View>
       </Scroll>
-    </Sheet>
+    </>
   );
+  // Inside a bot's sheet the frame is the bot's.
+  return props.crumb === undefined ? <Sheet>{body()}</Sheet> : <View class="flex-1 min-h-0">{body()}</View>;
 }
