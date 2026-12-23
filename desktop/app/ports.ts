@@ -3,6 +3,7 @@
 // home's serve.json, the `operad` command (./operad.ts), the keychain module,
 // the person (a dialog) and time. The logic in ../src/logic takes these as
 // ports; the tests stand in for the modules themselves.
+import { AppBundle } from "nsh-appicon";
 import process from "process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
@@ -42,7 +43,9 @@ import {
   withTransparency,
 } from "../src/logic/settings";
 import { WORDS } from "../src/logic/words";
-import { runOperad } from "./operad";
+import { findResourcesWith, prepareServer, runOperad } from "./operad";
+
+findResourcesWith(() => AppBundle.resources());
 
 /** A file's text, or undefined when it cannot be read. */
 export async function readText(path: string): Promise<string | undefined> {
@@ -92,6 +95,11 @@ async function operad(args: readonly string[]): Promise<CommandResult | undefine
   return runOperad(args, await home());
 }
 
+/** At every start: the server a release build carries is copied out, and an older service from the app restarted on it. */
+export async function prepareBundledServer(): Promise<void> {
+  await prepareServer(await home());
+}
+
 /** The one question about this computer's server (the FirstOpen board). */
 async function askToRegister(): Promise<boolean> {
   const answer = await AlertDialog.show({
@@ -132,6 +140,10 @@ async function local(ask: boolean, keep: KeepToken): Promise<LocalResult> {
       keychain,
       fetch: (url, init) => fetch(url, init),
       wait,
+      bundled: async () => {
+        const server = await prepareServer(await home());
+        return server.state === "ready" ? server.program : undefined;
+      },
     },
     { ask, keep },
   );

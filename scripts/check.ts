@@ -103,6 +103,8 @@ export const CHECK_TABLE: CheckTable = {
   shared: [
     "src/connection/api.json",
     "desktop/src/api/**",
+    // The view tests of both apps import it.
+    "desktop/test/fixtures.ts",
   ],
 };
 
@@ -116,6 +118,9 @@ export const DESKTOP_PACKAGE_INPUTS: readonly string[] = [
   "scripts/check.ts",
   "scripts/desktop-package.ts",
   "scripts/desktop-publish.ts",
+  "scripts/desktop-release.ts",
+  "scripts/notices/**",
+  "src/platform/packaged.ts",
   "test/heavy/desktop-package.test.ts",
   "desktop/scripts/macos-icon.ts",
   "desktop/native/**",

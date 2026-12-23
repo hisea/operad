@@ -5,6 +5,8 @@
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { event, makeStandIn, type StandIn } from "./stand-in";
+import { bot, chat, message } from "../../desktop/test/fixtures";
+import type { Message, Topic } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
 const MINUTE = 60_000;
@@ -21,7 +23,7 @@ function openApp(w: StandIn, languages?: string[]): Promise<App> {
   });
 }
 
-const topic = (chat: string, title: string | undefined, minutes: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+const topic = (chat: string, title: string | undefined, minutes: number, extra: Partial<Topic> = {}): Topic => ({
   chat,
   bot: "b1",
   ...(title === undefined ? {} : { title }),
@@ -31,16 +33,16 @@ const topic = (chat: string, title: string | undefined, minutes: number, extra: 
   ...extra,
 });
 
-const says = (id: string, from: "person" | "agent", text: string, minutes: number) => ({ id, from, text, attachments: [], time: NOW - minutes * MINUTE });
+const says = (id: string, from: "person" | "agent", text: string, minutes: number) => message(id, text, { from, time: NOW - minutes * MINUTE });
 
-const chatOf = (w: StandIn, id: string, messages: readonly unknown[]): void => {
-  w.chats[id] = { id, kind: "bot", owner: "b1", agent: "claude", messages, questions: [], answered: [], lastEventId: "1" };
+const chatOf = (w: StandIn, id: string, messages: readonly Message[]): void => {
+  w.chats[id] = chat({ id, messages, lastEventId: "1" });
 };
 
 /** A bot with its own chat, two open topics (one from Telegram), one closed; the server keeps what is done to them. */
 function world(): StandIn {
   const w = makeStandIn();
-  w.bots = [{ id: "b1", name: "Research", agent: "claude", chat: MAIN }];
+  w.bots = [bot({ name: "Research", chat: MAIN })];
   w.topics["b1"] = [
     topic(TEA, "Tea", 30, { fromTelegram: true, lastLine: "Noted: white tea, 85 degrees." }),
     topic(NOTES, "Release notes", 90, { lastLine: "Here is a first draft." }),
@@ -50,9 +52,9 @@ function world(): StandIn {
   chatOf(w, NOTES, [says("m3", "person", "Write the release notes", 90)]);
   chatOf(w, TEA, [says("m4", "person", "Remember the white tea", 30)]);
   chatOf(w, MADE, []);
-  const change = (chat: string, next: (now: Record<string, unknown>) => Record<string, unknown>) => () => {
-    w.topics["b1"] = (w.topics["b1"] ?? []).map((one) => (one["chat"] === chat ? next(one) : one));
-    return { body: w.topics["b1"].find((one) => one["chat"] === chat) };
+  const change = (chat: string, next: (now: Topic) => Topic) => () => {
+    w.topics["b1"] = (w.topics["b1"] ?? []).map((one) => (one.chat === chat ? next(one) : one));
+    return { body: w.topics["b1"].find((one) => one.chat === chat) };
   };
   for (const chat of [NOTES, TEA, OLD]) {
     w.answers[`/v1/chats/${chat}/close`] = change(chat, (now) => ({ ...now, closed: true }));
@@ -329,7 +331,7 @@ test("a question of a topic in the Inbox opens the topic under its name, with it
 
 test("Main's line is the first line of the last thing the person or the bot said, not a note of the server's", async () => {
   const w = world();
-  chatOf(w, MAIN, [says("m1", "person", "Plan the week\r\nand the next", 9), { id: "m2", from: "note", text: "A note of the server", attachments: [], time: NOW - MINUTE }]);
+  chatOf(w, MAIN, [says("m1", "person", "Plan the week\r\nand the next", 9), message("m2", "A note of the server", { from: "note", time: NOW - MINUTE })]);
   const app = await openList(w);
   await app.waitFor("id:topic-row:main >> text:Plan the week");
   expect(app.shows("id:topic-row:main >> text:A note of the server")).toBe(false);

@@ -3,6 +3,7 @@
  * update archive, from a commit of the repository (HEAD by default):
  *
  *   bun scripts/desktop-package.ts --sign <identity> [--commit <rev>] [--out <dir>] [--repo <dir>]
+ *       [--release [--bun <file>] [--tailscale <dylib>]]
  *   bun scripts/desktop-package.ts set-key <updater .pub file> [--repo <dir>]
  *
  * `--sign` is a code signing identity, "Developer ID Application: …", or `-`
@@ -19,6 +20,12 @@
  * the runtime flag on, no `get-task-allow`), and its update archive written
  * again from the signed app and checked once unpacked.
  *
+ * `--release` makes the app a person downloads (ADR 0002 D10, Apple Silicon
+ * only): it stores no PATH, carries the server with a pinned Bun in its
+ * Resources (`desktop-release.ts`), and nothing of this machine. `--bun` gives
+ * that Bun from a file instead of its download, `--tailscale` the built
+ * library instead of the repository's.
+ *
  * `set-key` writes the updater's public key into `desktop/app/nsh.json`: the
  * key that signs the update manifest and certifies the code packages.
  *
@@ -28,6 +35,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { addServer, buildEnvironment, releaseProblems, signServer, sizeReport, stageServer } from "./desktop-release.ts";
 
 export const REPO_ROOT = resolve(import.meta.dir, "..");
 /** The app's folder in the repository. */
@@ -99,8 +108,8 @@ export function launchPath(found: { readonly operad?: string | undefined; readon
  * The source of `app/launchpath.ts` in the packaged copy: the PATH the app
  * runs `operad` with (`desktop/src/logic/launchpath.ts`).
  */
-export function launchPathModule(path: string): string {
-  return `// Written by scripts/desktop-package.ts when the app was packaged.\nexport const LAUNCH_PATH: string | undefined = ${JSON.stringify(path)};\n`;
+export function launchPathModule(path: string | undefined): string {
+  return `// Written by scripts/desktop-package.ts when the app was packaged.\nexport const LAUNCH_PATH: string | undefined = ${path === undefined ? "undefined" : JSON.stringify(path)};\n`;
 }
 
 /** The programs a packaged app runs, as this machine's PATH finds them. */
@@ -260,6 +269,8 @@ export interface PackageOptions {
   readonly sign: string;
   /** The PATH the app runs `operad` with; found on this machine when not given. */
   readonly launchPath?: string | undefined;
+  /** Makes a release build: the server in the app, and no PATH. */
+  readonly release?: { readonly bun?: string | undefined; readonly tailscale?: string | undefined } | undefined;
   readonly log?: ((line: string) => void) | undefined;
 }
 
@@ -287,7 +298,8 @@ export function stageApp(options: Omit<PackageOptions, "sign">): Omit<Packaged, 
   const staged = join(buildFolder, APP_FOLDER);
   const config = stagedConfig(original, { version, build });
   writeFileSync(join(staged, "nsh.json"), `${JSON.stringify(config, null, 2)}\n`);
-  writeFileSync(join(staged, "launchpath.ts"), launchPathModule(options.launchPath ?? launchPath(foundPrograms())));
+  const path = options.release === undefined ? (options.launchPath ?? launchPath(foundPrograms())) : undefined;
+  writeFileSync(join(staged, "launchpath.ts"), launchPathModule(path));
   const missing = stagedProblems(staged);
   if (missing.length > 0) throw new Error(`the staged app misses files:\n- ${missing.join("\n- ")}`);
   return { sha, build, version, staged, config };
@@ -305,18 +317,35 @@ export function packageDesktop(options: PackageOptions): Packaged {
     }
   }
   log(`operad ${stage.version} (build ${stage.build}, ${stage.sha.slice(0, 12)}), signed as: ${options.sign}`);
-  mustRun(["nsh", "package", "--target", "macos", "--sign", options.sign, "-o", options.out, stage.staged]);
+  const release = options.release;
+  if (release !== undefined && (process.platform !== "darwin" || process.arch !== "arm64")) {
+    throw new Error("a release build is made on a Mac with Apple Silicon");
+  }
+  const server = join(options.out, "server");
+  if (release !== undefined) {
+    stageServer({ repo: options.repo, sha: stage.sha, version: stage.version, server, cache: join(options.out, "cache"), ...release });
+  }
+  const env = release === undefined ? {} : buildEnvironment(homedir(), options.out);
+  mustRun(["nsh", "package", "--target", "macos", "--sign", options.sign, "-o", options.out, stage.staged], { env });
   const archiveName = readdirSync(options.out).find((entry) => entry.startsWith(`${name}-${stage.version}-macos-`) && entry.endsWith(".tar.gz"));
   if (!existsSync(app) || archiveName === undefined) throw new Error(`nsh package made no ${name}.app with an update archive in ${options.out}`);
+  if (release !== undefined) {
+    // The linker's debug map names the object files by their folders.
+    mustRun(["strip", "-S", join(app, "Contents", "MacOS", name)]);
+    addServer(app, server);
+    signServer(app, options.sign);
+  }
   signWithRuntime(app, options.sign);
   const problems = signatureProblems(app);
-  if (problems.length > 0) throw new Error(`the signature of ${app} is not sound:\n- ${problems.join("\n- ")}`);
+  if (release !== undefined) problems.push(...releaseProblems(app, options.sign, [homedir(), options.repo, options.out]));
+  if (problems.length > 0) throw new Error(`${app} is not sound:\n- ${problems.join("\n- ")}`);
   const archive = join(options.out, archiveName);
   writeArchive(app, archive);
   const inArchive = archiveProblems(archive, `${name}.app`);
   if (inArchive.length > 0) throw new Error(`the update archive is not sound:\n- ${inArchive.join("\n- ")}`);
   log(`Made ${app}`);
   log(`Made ${archive}`);
+  if (release !== undefined) for (const line of sizeReport(app, archive)) log(line);
   return { ...stage, app, archive };
 }
 
@@ -350,10 +379,12 @@ function main(args: readonly string[]): number {
   }
   const sign = optionOf(args, "--sign");
   if (sign === undefined) {
-    console.error('usage: bun scripts/desktop-package.ts --sign <"Developer ID Application: …" | -> [--commit <rev>] [--out <dir>] [--repo <dir>]');
+    console.error('usage: bun scripts/desktop-package.ts --sign <"Developer ID Application: …" | -> [--commit <rev>] [--out <dir>] [--repo <dir>] [--release [--bun <file>] [--tailscale <dylib>]]');
     return 2;
   }
+  const release = args.includes("--release") ? { bun: optionOf(args, "--bun"), tailscale: optionOf(args, "--tailscale") } : undefined;
   packageDesktop({
+    release,
     repo,
     commit: optionOf(args, "--commit") ?? "HEAD",
     out: resolve(optionOf(args, "--out") ?? join(repo, "dist", "desktop")),

@@ -5,7 +5,8 @@
 // server are stand-ins; the secret and the token are made-up words.
 import { expect, test, type App, type StubRequest, type StubResponse } from "nsh/test";
 import { openPhone } from "./test-app";
-import { event, makeStandIn, routes, task, TOKEN, type StandIn } from "./stand-in";
+import { event, makeStandIn, routes, TOKEN, type StandIn } from "./stand-in";
+import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 
 const PROXY = "http://127.0.0.1:49999";
 const SECRET = "test-secret";
@@ -301,18 +302,14 @@ test("a chat's read and its event stream go through the node, with its secret an
   const w = makeStandIn();
   const summary = task("t1", { title: "Over the tailnet", state: "working", step: "work", model: "anthropic/sonnet" });
   w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
-  w.chats["chat-t1"] = {
+  w.chats["chat-t1"] = chat({
     id: "chat-t1",
     kind: "task",
     owner: "t1",
-    agent: "claude",
     task: summary,
-    messages: [{ id: "m1", from: "person", text: "Do the work", attachments: [], time: 1 }],
-    questions: [],
-    answered: [],
-    lastEventId: "5",
-  };
-  w.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+    messages: [message("m1", "Do the work", { from: "person" })],
+  });
+  w.details["t1"] = taskDetail(summary);
   const node = makeNode();
   const { storage, keychain } = onTailnet();
   const app = await openApp(w, node, { storage, keychain, running: true });
@@ -321,11 +318,11 @@ test("a chat's read and its event stream go through the node, with its secret an
   await app.waitFor("id:task-page");
   await app.waitFor("text:Do the work");
   await app.waitUntil(() => w.chatOpened.length > 0);
-  const chat = node.via.filter((seen) => seen.path === "/v1/chats/chat-t1");
+  const reads = node.via.filter((seen) => seen.path === "/v1/chats/chat-t1");
   const stream = node.via.filter((seen) => seen.path === "/v1/chats/chat-t1/events");
-  expect(chat.length).toBeGreaterThan(0);
+  expect(reads.length).toBeGreaterThan(0);
   expect(stream.length).toBeGreaterThan(0);
-  for (const seen of [...chat, ...stream]) expect(seen).toMatchObject({ target: TAILNET_SERVER, secret: SECRET });
+  for (const seen of [...reads, ...stream]) expect(seen).toMatchObject({ target: TAILNET_SERVER, secret: SECRET });
   expect(w.seen.every((header) => header === `Bearer ${TOKEN}`)).toBe(true);
 });
 

@@ -1,10 +1,12 @@
-//! The app's icon for Native Shell apps. nsh sets it once, from `nsh.json`, and
-//! has no call that changes it: on macOS the running app is given a picture, on
-//! iOS the system is asked for one of the app's alternate icons. TSX imports the
-//! module as `nsh-appicon`; its TypeScript declarations are generated from these
-//! signatures into `.nsh/types/nsh-appicon.d.ts`.
+//! The app's icon and the running app itself, for Native Shell apps. nsh sets
+//! the icon once, from `nsh.json`, and has no call that changes it: on macOS the
+//! running app is given a picture, on iOS the system is asked for one of the
+//! app's alternate icons. nsh does not tell where the bundle's Resources are
+//! either. TSX imports the module as `nsh-appicon`; its TypeScript declarations
+//! are generated from these signatures into `.nsh/types/nsh-appicon.d.ts`.
 
 pub mod alternate;
+pub mod bundle;
 pub mod icon;
 
 use nsh_core::prelude::*;
@@ -14,6 +16,24 @@ use tokio::sync::oneshot;
 #[native_module("nsh-appicon")]
 fn native(registry: &mut Registry) {
     registry.module::<AppIcon>();
+    registry.module::<AppBundle>();
+}
+
+/// The bundle the app runs from.
+#[module]
+pub struct AppBundle;
+
+#[module]
+impl AppBundle {
+    /// The `Contents/Resources` folder of the app's bundle, or an empty text
+    /// when the app does not run from one (`nsh run`).
+    pub async fn resources() -> String {
+        std::env::current_exe()
+            .ok()
+            .and_then(|program| bundle::resources_of(&program))
+            .and_then(|folder| folder.to_str().map(String::from))
+            .unwrap_or_default()
+    }
 }
 
 /// The app's icon: the Dock's and the app switcher's on macOS, the home screen's on iOS.

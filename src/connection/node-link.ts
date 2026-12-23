@@ -25,6 +25,7 @@
 import { NODE_AGENTS } from "../agents/adapter.ts";
 import { randomId, serverProofText, nodeProofText, signText, verifyText, isPublicKey, NODE_HEARTBEAT_MS, NODE_MISSED_HEARTBEATS, NODE_PATHS, NODE_SESSION_HEADER, type Challenge } from "./node-crypto.ts";
 import { dropExpiredJoinCodes, JOIN_CODE_TTL_MS, JoinRefusal, listNodeKeys, markNodeSeen, nodeKey, NODE_KEY_OBJECT_TYPE, NODE_REMOVED_CAUSE, useJoinCode, type ServerKey } from "./node-keys.ts";
+import { packagedServer } from "../platform/packaged.ts";
 import type { Clock } from "../platform/process-group.ts";
 import type { WorkerNodeHost } from "../projects/node-session.ts";
 import { createNodeWork, WORK_PATHS } from "./node-work.ts";
@@ -130,9 +131,20 @@ export function agentsSaid(value: unknown): string {
   return said.length === 0 ? ", with no agent" : `, with ${said.join(" and ")}`;
 }
 
-function gitArchive(version: ServerVersion): ReadableStream<Uint8Array> {
+/** What a packaged server holds that a node does not take: it has its own Bun, and needs no packages. */
+const NOT_FOR_NODES = ["./bun", "./node_modules", "./src/connection/tailnet/native"] as const;
+
+/**
+ * The server's code as a tar: its commit from a source checkout, and from a
+ * server the desktop app carries, which has no git, its own folder.
+ */
+export function codeArchive(version: ServerVersion): ReadableStream<Uint8Array> {
+  const cmd =
+    packagedServer(version.root) === undefined
+      ? ["git", "-C", version.root, "archive", "--format=tar", version.commit]
+      : ["tar", "-cf", "-", ...NOT_FOR_NODES.map((name) => `--exclude=${name}`), "-C", version.root, "."];
   const child = Bun.spawn({
-    cmd: ["git", "-C", version.root, "archive", "--format=tar", version.commit],
+    cmd,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "ignore",
@@ -143,7 +155,7 @@ function gitArchive(version: ServerVersion): ReadableStream<Uint8Array> {
 export function startNodeLink(options: NodeLinkOptions): NodeLink {
   const { store, key, clock, now, log } = options;
   const heartbeatMs = options.heartbeatMs ?? NODE_HEARTBEAT_MS;
-  const archive = options.archive ?? gitArchive;
+  const archive = options.archive ?? codeArchive;
   const challenges = new Map<string, { readonly node: string; readonly challenge: Challenge }>();
   const sessions = new Map<string, Session>();
   const byNode = new Map<string, Session>();
