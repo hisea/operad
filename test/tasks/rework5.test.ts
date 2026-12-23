@@ -22,13 +22,10 @@ function queueSettings(queues: Record<string, { agents: string[]; places: number
   return { defaultQueue: Object.keys(queues)[0] ?? "default", queues };
 }
 
-function agentSettings(sessions: Record<string, number>): AgentsSettings {
+function agentSettings(names: readonly string[]): AgentsSettings {
   return {
     agents: Object.fromEntries(
-      Object.entries(sessions).map(([name, count]) => [
-        name,
-        { sessions: count, wallTimeSecs: 10000, stallSecs: 1000 },
-      ]),
+      names.map((name) => [name, { wallTimeSecs: 10000, stallSecs: 1000 }]),
     ),
   };
 }
@@ -47,7 +44,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     clock: () => 1_000,
     newId: () => `t${next++}`,
     projectSettings: queueSettings({ default: { agents: ["fake"], places: 100 } }),
-    agents: agentSettings({ fake: 100 }),
+    agents: agentSettings(["fake"]),
     ...options,
   });
   return { tasks, store };
@@ -64,7 +61,7 @@ function collect(session: { events: AsyncIterable<AgentEvent> }): Promise<void> 
 describe("rework 5 findings", () => {
   test("a stop before any session took the claim does not stop the next session", async () => {
     for (const change of ["reply", "rules"] as const) {
-      const settings = agentSettings({ claude: 1 });
+      const settings = agentSettings(["claude"]);
       const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
       const { tasks, store } = await setup({ projectSettings: queue });
       try {

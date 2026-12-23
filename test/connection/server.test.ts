@@ -85,6 +85,7 @@ describe("the protocol", () => {
     expect(listed.result.tools.map((tool) => tool.name)).toEqual([
       "list_projects",
       "list_tasks",
+      "queue_status",
       "read_task",
       "open_task",
       "open_review",
@@ -136,7 +137,7 @@ describe("tools", () => {
     });
     expect(f.alpha.tasks.get(String(first.task))?.opener).toEqual({ type: "session", id: "lead" });
     expect((await ok(f, "list_tasks", { state: "queued" })).tasks).toEqual([
-      { task: second.task, project: "alpha", title: "two", state: "queued", reason: 'queue "default" is full' },
+      { task: second.task, project: "alpha", title: "two", queue: "default", state: "queued", reason: 'queue "default" is full' },
     ]);
     await f.stop();
   });
@@ -155,6 +156,7 @@ describe("tools", () => {
         task,
         project: "alpha",
         title: "one",
+        queue: "default",
         state: "pending",
         reason: "waiting for you to accept the task",
         waits_for: "person",
@@ -240,6 +242,7 @@ describe("tools", () => {
           task: asking,
           project: "alpha",
           title: "asking",
+          queue: "default",
           state: "working",
           step: "work",
           question: "Which branch?",
@@ -250,6 +253,7 @@ describe("tools", () => {
           task: waiting,
           project: "alpha",
           title: "waiting",
+          queue: "default",
           state: "pending",
           reason: "waiting for you to accept the task",
           waits_for: "person",

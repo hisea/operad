@@ -32,6 +32,7 @@ export const MANUAL_TOOL_NAMES: readonly string[] = ["search_manual", "read_manu
 export const BOT_TOOL_NAMES: readonly string[] = [
   "list_projects",
   "list_tasks",
+  "queue_status",
   "read_task",
   "open_task",
   "reply_to_task",

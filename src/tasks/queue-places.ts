@@ -245,6 +245,34 @@ export class QueuePlaces {
     return listTasks(this.store, { queue }).filter((task) => this.takesPlace(task)).length;
   }
 
+  /** The tasks of one owner that hold a place of their own queue now. */
+  activeTaskPlaces(owner: TaskOwner): readonly { readonly queue: string; readonly taskId: string }[] {
+    return listTasks(this.store, { owner }).filter((task) => this.takesPlace(task)).map((task) => ({
+      queue: task.rules.queue,
+      taskId: task.id,
+    }));
+  }
+
+  /** How many sessions of each agent the tasks run now, on every machine, for the owners named. */
+  runningAgentCounts(owners?: readonly TaskOwner[]): Readonly<Record<string, number>> {
+    const allowed = owners === undefined
+      ? undefined
+      : new Set(owners.map((owner) => `${owner.type}:${owner.id}`));
+    const taskOwners = allowed === undefined
+      ? undefined
+      : new Map(listTasks(this.store).map((task) => [task.id, task.owner]));
+    const counts: Record<string, number> = {};
+    for (const [id, claim] of this.claims) {
+      if (!claim.held) continue;
+      if (allowed !== undefined && taskOwners !== undefined) {
+        const owner = taskOwners.get(id);
+        if (owner === undefined || !allowed.has(`${owner.type}:${owner.id}`)) continue;
+      }
+      counts[claim.agent] = (counts[claim.agent] ?? 0) + 1;
+    }
+    return counts;
+  }
+
   setAgentsSettings(settings: AgentsSettings): void {
     this.homeAgents = settings;
   }

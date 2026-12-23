@@ -144,11 +144,15 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
     }
   };
   if (!patternMatchesHeavyTest(options.cwd, pattern, options.env)) return await run();
-  return await withHeavyLock(run, {
+  const log = options.log ?? ((line: string) => console.log(line));
+  return await withHeavyLock(async () => {
+    log(`rerun-test: running ${pattern}`);
+    return await run();
+  }, {
     ...(options.lockPath === undefined ? {} : { lockPath: options.lockPath }),
     ...(options.lockClock === undefined ? {} : { clock: options.lockClock }),
     ...(options.lockWait === undefined ? {} : { wait: options.lockWait }),
-    ...(options.log === undefined ? {} : { log: options.log }),
+    log,
   });
 }
 

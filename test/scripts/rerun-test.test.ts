@@ -5,6 +5,7 @@ import { LEFTOVER_PROCESS_EXIT } from "../../scripts/check-env.ts";
 import { HEAVY_LOCK_WAIT_LINE } from "../../scripts/check.ts";
 import { countJunit, rerunProblem, rerunTest } from "../../scripts/rerun-test.ts";
 import { withLockFile } from "../../src/platform/index.ts";
+import { CHECK_MACHINE_WAIT_PREFIX } from "../../src/platform/support.ts";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -192,6 +193,80 @@ describe("scripts/rerun-test.ts", () => {
       release.resolve();
       releaseWait.resolve();
       await holder.catch(() => undefined);
+    }
+  });
+
+  test("a rerun that took the heavy lock prints a line that ends the timeout hold before its test starts", async () => {
+    const root = await tempRoot();
+    const lockPath = join(root, "check.lock");
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = withLockFile(lockPath, async () => {
+      entered.resolve();
+      await release.promise;
+    }, { timeoutMs: Number.POSITIVE_INFINITY });
+    const started = join(root, "started");
+    const go = join(root, "go");
+    const releaseWait = Promise.withResolvers<void>();
+    let running: Promise<number> | undefined;
+    try {
+      await entered.promise;
+      const file = join(root, "test", "heavy", "desktop-package.test.ts");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(
+        file,
+        [
+          'import { expect, test } from "bun:test";',
+          'import { existsSync, watch, writeFileSync } from "node:fs";',
+          `const started = ${JSON.stringify(started)};`,
+          `const go = ${JSON.stringify(go)};`,
+          `const folder = ${JSON.stringify(root)};`,
+          'test("packages the real desktop app", async () => {',
+          '  writeFileSync(started, "started\\n");',
+          '  await new Promise<void>((resolve) => {',
+          '    let watcher: { close(): void } | undefined;',
+          '    const done = (): void => {',
+          '      if (!existsSync(go)) return;',
+          '      watcher?.close();',
+          '      resolve();',
+          '    };',
+          '    watcher = watch(folder, done);',
+          '    done();',
+          '  });',
+          '  expect(1).toBe(1);',
+          '});',
+          "",
+        ].join("\n"),
+      );
+      const lines: string[] = [];
+      const waitCalled = Promise.withResolvers<void>();
+      running = rerunTest("^packages the real desktop app$", {
+        cwd: root,
+        env: { ...process.env, OPERAD_PACKAGE_TEST: "1" },
+        lockPath,
+        writeError: () => undefined,
+        log: (line) => lines.push(line),
+        lockWait: async () => {
+          waitCalled.resolve();
+          await releaseWait.promise;
+        },
+      });
+      await waitCalled.promise;
+      expect(lines).toContain(HEAVY_LOCK_WAIT_LINE);
+      release.resolve();
+      await holder;
+      releaseWait.resolve();
+      await waitForFile(started);
+      const last = lines.at(-1);
+      expect(last?.startsWith(CHECK_MACHINE_WAIT_PREFIX)).toBe(false);
+      writeFileSync(go, "go\n");
+      expect(await running).toBe(0);
+    } finally {
+      writeFileSync(go, "go\n");
+      release.resolve();
+      releaseWait.resolve();
+      await holder.catch(() => undefined);
+      await running?.catch(() => undefined);
     }
   });
 

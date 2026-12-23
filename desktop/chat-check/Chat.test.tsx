@@ -945,6 +945,7 @@ test("a task whose detail could not be read is read again when its page is left 
   await app.waitFor("id:message:m1");
   await app.waitUntil(() => attempts === 2);
   await app.waitFor("id:meta-checks >> text:passed");
+  expect(attempts).toBe(2);
   expect(app.shows("id:detail-error")).toBe(false);
   expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(true);
   expect(app.shows("id:brief-body:m1")).toBe(false);

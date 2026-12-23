@@ -9,7 +9,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, posix, win32 } from "node:path";
+import { basename, dirname, join, posix, win32 } from "node:path";
 import { killProcessGroup, systemClock, type Clock } from "../platform/process-group.ts";
 
 export const DEFAULT_SERVICE_LABEL = "io.operad.next";
@@ -149,9 +149,12 @@ export function servicePath(
   const windows = platform === "win32";
   const delimiter = windows ? ";" : ":";
   const isAbsolute = windows ? win32.isAbsolute : posix.isAbsolute;
+  const shellHasFolders = shellPath.split(delimiter).some((entry) => isAbsolute(entry));
   const parts = fromTerminal
     ? [callerPath, shellPath, ...existingFolders]
-    : [shellPath, callerPath, ...existingFolders];
+    : shellHasFolders
+      ? [shellPath, callerPath, ...existingFolders]
+      : [...existingFolders, callerPath];
   const seen = new Set<string>();
   const kept: string[] = [];
   for (const part of parts) {
@@ -172,6 +175,15 @@ export const SHELL_PATH_BEGIN = "__OPERAD_PATH_BEGIN__";
 export const SHELL_PATH_END = "__OPERAD_PATH_END__";
 
 const SHELL_PATH_COMMAND = `printf '%s\\n' '${SHELL_PATH_BEGIN}'; printf '%s\\n' "$PATH"; printf '%s\\n' '${SHELL_PATH_END}'`;
+
+/** How the login shell is started: csh and tcsh take login from a leading '-' in argv0, since -l must stand alone. */
+export function loginShellStart(shell: string): { readonly argv0: string; readonly args: readonly string[] } {
+  const name = basename(shell);
+  if (name === "csh" || name === "tcsh") {
+    return { argv0: `-${name}`, args: ["-ic", SHELL_PATH_COMMAND] };
+  }
+  return { argv0: shell, args: ["-ilc", SHELL_PATH_COMMAND] };
+}
 
 /** Only the PATH between the two marks is kept; whatever the shell printed first is ignored. */
 function pathBetweenMarks(output: string): string | undefined {
@@ -246,7 +258,9 @@ export async function loginShellPath(
     };
     let child: ChildProcess;
     try {
-      child = spawn(shell, ["-ilc", SHELL_PATH_COMMAND], {
+      const start = loginShellStart(shell);
+      child = spawn(shell, [...start.args], {
+        argv0: start.argv0,
         cwd: options.cwd ?? homedir(),
         env: shellQuestionEnv(env),
         stdio: ["ignore", "pipe", "ignore"],

@@ -255,6 +255,23 @@ describe("the panel's agent rows", () => {
     expect(panelAgent(CODEX_FRESH, T0).note).toBeUndefined();
   });
 
+  test("a failed refresh drops a row's old server line so its new reason is shown", async () => {
+    let fail = false;
+    const oldLine = { code: "claude-download-failed", text: "the old download failure", detail: "offline" };
+    const row: Usage = { id: "claude", title: "Claude", windows: [], stale: true, error: "the old reason", errorLine: oldLine };
+    const t = setup({
+      usage: () =>
+        fail
+          ? Promise.reject(new Error("the server does not answer"))
+          : Promise.resolve({ usage: [row] }),
+    });
+    await t.bar.refresh();
+    expect(t.panel().agents[0]?.note).toBe("Not current: the old download failure");
+    fail = true;
+    await t.bar.refresh();
+    expect(t.panel().agents[0]?.note).toBe("Not current: the server does not answer");
+  });
+
   test("when the usage cannot be read, the rows read before stay, each saying why", async () => {
     let fail = false;
     const t = setup({

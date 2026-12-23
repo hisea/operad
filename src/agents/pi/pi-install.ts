@@ -161,7 +161,7 @@ export class PiTooOldError extends PiInstallError {
 export interface PiInstall {
   /**
    * The command as given; the full path of a pi on PATH that a wrapper of the
-   * desktop app's comes before; for the home's pi, the Bun operad runs on.
+   * desktop app's comes before; for the home's pi, the installer's node or the Bun operad runs on.
    */
   readonly command: string;
   /** What goes before pi's own arguments: none, Bun's flags and the program, or the installer's node and the program. */

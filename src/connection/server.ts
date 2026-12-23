@@ -244,6 +244,9 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       ...((options.tasks ?? options.resources?.tasks) === undefined
         ? {}
         : { tasks: options.tasks ?? options.resources?.tasks }),
+      ...(options.resources?.workerNodes === undefined
+        ? {}
+        : { workerNodes: options.resources.workerNodes }),
     });
     return response === undefined ? new Response(null, { status: 202 }) : Response.json(response);
   };

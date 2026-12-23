@@ -208,6 +208,8 @@ export interface PlacedChecksOptions {
   readonly kind: "task" | "merge";
   /** Whether each group takes a place in its queue (and a worker node's tree); false runs here without one. */
   readonly takesPlace: boolean;
+  /** Every task whose check runs in this placed check, such as a merge batch. */
+  readonly taskIds?: readonly string[] | undefined;
   /** The tree entries run in on this machine. */
   readonly localTree: string | undefined;
   readonly commands: readonly CheckCommand[];
@@ -308,6 +310,8 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
     const onNode = options.takesPlace && checksWorkerNode(options.settings, group.queue) !== undefined;
     const groupHooks = hooks[index] ?? {};
     let release: (() => void) | undefined;
+    let placeToken: number | undefined;
+    const commandLines = group.commands.map((command) => (typeof command === "string" ? command : command.run));
     let cwd = options.localTree;
     let runner: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
     let local = true;
@@ -328,6 +332,9 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
         ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
         ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
         ...(options.env === undefined ? {} : { env: options.env }),
+        ...(options.check.taskId === undefined ? {} : { taskId: options.check.taskId }),
+        taskIds: options.taskIds ?? (options.check.taskId === undefined ? [] : [options.check.taskId]),
+        commands: commandLines,
       });
       if (ready.kind === "cancelled") return { kind: "cancelled" };
       if (ready.kind === "failed") return { kind: "failed", reason: ready.reason };
@@ -345,11 +352,17 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
         line: queue.line,
         kind: options.kind,
         signal,
+        ...(options.check.taskId === undefined ? {} : { taskId: options.check.taskId }),
+        taskIds: options.taskIds ?? (options.check.taskId === undefined ? [] : [options.check.taskId]),
+        commands: commandLines,
+        onAcquired: (token) => {
+          placeToken = token;
+        },
         ...(groupHooks.onWait === undefined ? {} : { onWait: groupHooks.onWait }),
         ...(groupHooks.onStart === undefined ? {} : { onStart: groupHooks.onStart }),
       });
       if (!held) return { kind: "cancelled" };
-      release = () => releaseCheckPlace(options.projectPath, queue.line);
+      release = () => releaseCheckPlace(options.projectPath, queue.line, placeToken);
     }
     let turnDone: (() => void) | undefined;
     let prepareLogger: EntryLogger | undefined;

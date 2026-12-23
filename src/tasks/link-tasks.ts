@@ -16,7 +16,7 @@ import { latestCheck } from "../projects/work.ts";
 import type { Store } from "../store/index.ts";
 import { linkTaskAgain, linkTaskMayChange, linkTaskText } from "./chain-run.ts";
 import { nextLinkToRun, taskLinks } from "./links.ts";
-import { serverCommitLink,serverCommitMessage } from "./server-commit.ts";
+import { serverCommitLink, serverCommitMessage } from "./server-commit.ts";
 import type { Task, Tasks } from "./types.ts";
 import type { ServedProjects, Site } from "./served-projects.ts";
 import { oneVisibleLine } from "./one-line.ts";
