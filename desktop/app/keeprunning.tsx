@@ -19,9 +19,10 @@ export const keepRunning = new KeepRunningDialog(
 
 const BUTTON = "h-(--size-control) shrink-0 flex-row items-center justify-center rounded-full px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now";
 
-export function KeepRunningQuestion() {
+/** `pulseOf` makes the dot's opacity: a test passes its own to read the value the dot is bound to. */
+export function KeepRunningQuestion(props: { readonly pulseOf?: typeof pulseOpacity }) {
   const busy = (): boolean => keepRunningState() === "busy";
-  const pulse = pulseOpacity(busy);
+  const pulse = (props.pulseOf ?? pulseOpacity)(busy);
   // It comes and goes like the app's other floating surfaces.
   const presence = popupPresence(() => keepRunningState() !== "closed");
   // Return says yes, as it did in the system's alert.

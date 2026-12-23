@@ -9033,6 +9033,18 @@ test("the working dot of a turn is there, and its pulse is low in the middle of 
   }
 });
 
+test("the busy Yes dot is low in the middle of a round while the dialog waits, but stands at full with reduced motion", async () => {
+  for (const reducedMotion of [false, true]) {
+    const app = await open("./keeprunning-check.tsx", { platform: "macos", clock: {}, reducedMotion });
+    await app.press("id:keep-yes");
+    await app.waitFor("id:value");
+    const value = Number(app.texts().find((text) => /^\d\.\d\d$/.test(text)));
+    expect(app.shows("id:keep-dot")).toBe(true);
+    if (reducedMotion) expect(value).toBe(1);
+    else expect(value).toBeLessThan(1);
+  }
+});
+
 // The sidebar's transparency (Settings > Theme): the slider, and the ground it draws.
 function withTransparency(choice: unknown, transparency: number): World {
   const w = running();
