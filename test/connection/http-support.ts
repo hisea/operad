@@ -72,7 +72,7 @@ export const USAGE: readonly SubscriptionUsage[] = [
 ];
 
 export async function httpFixture(
-  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews" | "dreaming" | "agentNames" | "installed" | "readUsage" | "agentStatus">> & {
+  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews" | "dreaming" | "agentNames" | "installed" | "readUsage" | "agentStatus" | "defaultAgent">> & {
     /** The bots' search, made on the fixture's store. */
     readonly search?: (store: Store) => OwnSearch;
     /** The doctor's own options, for a test of GET /v1/doctor. */

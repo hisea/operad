@@ -1408,7 +1408,6 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
         ...(options.tasks === undefined ? {} : { tasks: options.tasks }),
         ...(options.bots === undefined ? {} : { bots: options.bots }),
         ...(options.models === undefined ? {} : { models: options.models }),
-        ...(options.defaultAgent === undefined ? {} : { defaultAgent: options.defaultAgent }),
       });
     } catch (error) {
       if (error instanceof TodayError) throw new HttpRefusal(400, error.message, "zone");

@@ -25,6 +25,7 @@ The reason is beside the task's state.
 
 - `queue "…" is full`: it waits for a place. Raise `places` of that queue in `.operad/project.json`. See [Agents and queues](queues.md).
 - `queue "…" has no agents`: the queue is only for commands. Name another for the task.
+- `queue "default" has no agents`: it also comes with no `agents.json`, when none of the agents is installed and logged in, or the server is still asking them. Install one or log in to it; the task then starts by itself.
 - `waiting for tasks: …`: it comes after those. When one of them was closed, a message to the task means: go on without it.
 - Paused: a scheduled task. Open it on the **Tasks** page, under **Scheduled**, and press **Resume**.
 - `prepare failed: …`: a `prepare` command failed. Try it in a fresh clone of the repository.
