@@ -78,6 +78,8 @@ export interface StandIn {
   optionsReads: number;
   /** How a call is answered, by path; a path without an answer is refused as unknown. */
   answers: Record<string, (body: string) => Answer>;
+  /** What `GET /v1/version` says; without it the server is one that has no such route. */
+  version?: string;
   /** What each next open of the change stream sends, in order, and what follows it after a time; the stream then stays open. */
   streams: { body: string; parts?: { body: string; delay: number }[]; end?: boolean }[];
   /** The `Last-Event-ID` of each open of the stream. */
@@ -204,6 +206,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       w.inboxReads += 1;
       return w.inbox();
     }),
+    [`GET ${server}/v1/version`]: guard(() => (w.version === undefined ? { status: 404, body: { message: "no such call" } } : { body: { version: w.version } })),
     [`GET ${server}/v1/events`]: guard((request) => {
       w.opened.push(request.headers["last-event-id"] ?? "");
       const next = w.streams.shift();

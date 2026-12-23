@@ -14,7 +14,7 @@ import {
 } from "../../src/cli/app-server.ts";
 import { launchAgentText, type ServiceHost } from "../../src/cli/service.ts";
 import * as clone from "../../src/platform/clone.ts";
-import { compareServerVersions, packagedServer } from "../../src/platform/packaged.ts";
+import { compareServerVersions, packagedServer, saidVersion }from "../../src/platform/packaged.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -191,6 +191,21 @@ describe("a server copy", () => {
     expect(packagedServer(root)).toBeUndefined();
     writeFileSync(join(root, "server.json"), JSON.stringify({ version: "../1" }));
     expect(packagedServer(root)).toBeUndefined();
+  });
+
+  test("says its packaged version; a source checkout its short commit, or nothing without one", async () => {
+    const source = await tempRoot();
+    const packaged = await tempRoot();
+    writeFileSync(join(packaged, "server.json"), JSON.stringify({ version: "0.7.2792" }));
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    for (const [root, given, said] of [
+      [packaged, undefined, "0.7.2792"],
+      [packaged, commit, "0.7.2792"],
+      [source, commit, "0123456789ab"],
+      [source, undefined, undefined],
+    ] as const) {
+      expect(saidVersion(root, given)).toBe(said);
+    }
   });
 
   test("a process killed while copying leaves no copy, and the next run makes it and clears the rest", async () => {

@@ -1818,6 +1818,10 @@ export interface WorkerNode {
   readonly lastSeenAt?: number;
 }
 
+export interface RunningVersion {
+  readonly version?: string;
+}
+
 export interface WorkerNodeList {
   readonly nodes: readonly WorkerNode[];
 }
@@ -2195,6 +2199,12 @@ export interface OperadClient {
    */
   readTaskFile(task: string, query?: { readonly commit?: string; readonly path?: string }, signal?: AbortSignal): Promise<TaskFile>;
   /**
+   * Which version this server runs: a packaged one says the app version it was packaged with
+   * (major.minor.build), a source checkout the first twelve letters of its commit. Absent when
+   * the server cannot tell.
+   */
+  readVersion(signal?: AbortSignal): Promise<RunningVersion>;
+  /**
    * One note of the knowledge base: its title (the frontmatter's title, its first heading or
    * its file name), its tags, its Markdown after the frontmatter, the links it writes and the
    * notes that link to it. Refused with 400 for a path that is not a note inside the knowledge
@@ -2493,6 +2503,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskDetail>(send("GET", `/v1/tasks/${segment(task)}`, undefined, {}, signal)),
     readTaskFile: (task, query, signal) =>
       json<TaskFile>(send("GET", `/v1/tasks/${segment(task)}/file` + search(query), undefined, {}, signal)),
+    readVersion: (signal) =>
+      json<RunningVersion>(send("GET", "/v1/version", undefined, {}, signal)),
     readWikiNote: (query, signal) =>
       json<WikiNote>(send("GET", "/v1/wiki/note" + search(query), undefined, {}, signal)),
     removeUpload: (chat, upload, signal) =>
