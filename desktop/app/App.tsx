@@ -1034,7 +1034,9 @@ function Main() {
             connected={isConnected}
             pages={() => server()?.state === "running" && client() !== undefined}
             wiki={wikiThere}
-            onWiki={(there) => wikiThere.set(there)}
+            onWiki={(from, there) => {
+              if (untracked(client) === from) wikiThere.set(there);
+            }}
             projects={projects}
             bots={bots}
             asking={(task) => taskIsAsking(task, { inbox: inboxView() })}

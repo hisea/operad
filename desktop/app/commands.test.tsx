@@ -13,10 +13,12 @@ interface World {
   readonly files: Map<string, string>;
   /** Every request, as `GET /v1/bots`, with its query. */
   readonly calls: string[];
-  /** The notes by name the server says it has; none is no wiki. */
+  /** The notes by name the server says it has. */
   notes: { path: string; name: string; marks: number[] }[];
   /** How long the answer to whether there is a wiki takes. */
   findDelay: number;
+  /** The server has no wiki, and refuses the question. */
+  noWiki: boolean;
   /** What a search of the notes' text answers, by the words searched. */
   search: (q: string) => StubResponse;
   bots: unknown[];
@@ -38,6 +40,7 @@ function world(): World {
     ]),
     calls: [],
     findDelay: 0,
+    noWiki: false,
     notes: [{ path: "a/agent-memory.md", name: "agent-memory", marks: [] }],
     search: () => ({ body: { notes: [PAIRING] } }),
     bots: [bot({ name: "Research", chat: "bot-b1" })],
@@ -67,7 +70,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/scheduled`]: () => ({ body: { scheduled: [] } }),
     [`GET ${origin}/v1/events`]: () => ({ body: "", open: true }),
     [`GET ${origin}/v1/bots/*/topics`]: (request) => ({ body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
-    [`GET ${origin}/v1/wiki/find*`]: () => ({ delay: w.findDelay, body: { notes: w.notes } }),
+    [`GET ${origin}/v1/wiki/find*`]: () => 
+      w.noWiki ? { status: 409, body: { error: "this server has no wiki" } } : { delay: w.findDelay, body: { notes: w.notes } },
     [`GET ${origin}/v1/wiki/search*`]: (request) => w.search(new URL(request.url).searchParams.get("q") ?? ""),
     [`GET ${origin}/v1/wiki`]: () => ({ body: { notes: w.notes.map(({ path, name }) => ({ path, name })) } }),
     [`GET ${origin}/v1/wiki/note*`]: () => ({ body: { path: PAIRING.path, name: PAIRING.name, title: "Agent memory", tags: [], text: "The note.", links: [], linkedFrom: [] } }),
@@ -164,12 +168,25 @@ test("Shift+Command+P opens the list, named operad, with the commands parted and
   await closed(app);
 });
 
-test("without a wiki neither command of the notes is listed", async () => {
+test("an empty wiki is a wiki: both commands of the notes are listed", async () => {
   const w = world();
   w.notes = [];
   const app = await launch(w);
   await opened(app);
-  await app.waitUntil(() => calls(w, "GET /v1/wiki/find") === 1);
+  await app.waitFor("id:command:search-wiki");
+  expect(app.shows("id:command:find-note")).toBe(true);
+});
+
+test("without a wiki neither command of the notes is listed, also after there was one", async () => {
+  const w = world();
+  const app = await launch(w);
+  await opened(app);
+  await app.waitFor("id:command:search-wiki");
+  await app.keyboard.press("escape");
+  await closed(app);
+  w.noWiki = true;
+  await opened(app);
+  await app.waitUntil(() => calls(w, "GET /v1/wiki/find") === 2);
   await app.wait(500);
   expect(app.shows("id:command:search-wiki")).toBe(false);
   expect(app.shows("id:command:find-note")).toBe(false);

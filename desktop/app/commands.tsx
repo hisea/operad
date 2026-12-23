@@ -26,7 +26,8 @@ export function CommandsPanel(props: {
   readonly pages: () => boolean;
   /** Whether the server has a wiki, as last read; the panel reads it again. */
   readonly wiki: () => boolean;
-  readonly onWiki: (there: boolean) => void;
+  /** What the server behind `from` answered: the app drops it once it uses another. */
+  readonly onWiki: (from: OperadClient, there: boolean) => void;
   readonly projects: () => readonly Project[];
   readonly bots: () => readonly Bot[];
   readonly asking: (task: TaskSummary) => boolean;
@@ -61,11 +62,14 @@ export function CommandsPanel(props: {
   const client = props.client;
   const connected = untracked(props.connected);
   if (client !== undefined && connected) {
+    // A server with no wiki refuses this; one with an empty wiki answers with no notes.
     client.findWikiNotes({ q: "" }).then(
-      (answer) => {
-        if (!gone) props.onWiki(answer.notes.length > 0);
+      () => {
+        if (!gone) props.onWiki(client, true);
       },
-      () => undefined,
+      () => {
+        if (!gone) props.onWiki(client, false);
+      },
     );
   }
 

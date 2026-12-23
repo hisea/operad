@@ -6104,3 +6104,5 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-rhsv-M12 | desktop/app/versions.tsx | another server's line was named This computer | `desktop/app/App.test.tsx: after a change of server the line at the bottom of Settings has the new server's name and version` |
 | 261223-rhsv-M13 | ios/app/versions.tsx | the phone kept the first server's version after a change of server | `ios/app/pages.test.tsx: after a change of server the line under Unpair has the new server's version` |
 | 261223-hdgj-M22 | desktop/app/App.tsx | the list opened over the question about this computer's server | `desktop/app/commands.test.tsx: it does not open over the question about this computer's server` |
+| 261223-hdgj-M23 | desktop/app/commands.tsx | an empty wiki was taken for no wiki | `desktop/app/commands.test.tsx: an empty wiki is a wiki: both commands of the notes are listed` |
+| 261223-hdgj-M24 | desktop/app/commands.tsx | a refused question left the wiki listed | `desktop/app/commands.test.tsx: without a wiki neither command of the notes is listed, also after there was one` |
