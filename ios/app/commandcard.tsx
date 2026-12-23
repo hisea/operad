@@ -116,15 +116,20 @@ function Queue(props: { readonly queue: QueueBlock; readonly rule: boolean; read
           ))}
         </View>
         <Text class="text-sm tabular-nums text-weak">{`${queue.used}/${queue.places}`}</Text>
-        {queue.node === undefined ? null : (
-          <View testID={`node:${queue.key}`} class="min-w-0 flex-1 flex-row items-center justify-end gap-[6px]">
-            <Icon name="term" size={14} color={token("weak")} />
-            <Text class="shrink text-xs font-medium text-mid line-clamp-1">{queue.node.name}</Text>
-            <View class={`size-1.5 rounded-full ${queue.node.online ? "bg-ok" : "border border-weak"}`} />
-            <Text class="shrink-0 text-xs text-weak">{queue.node.line}</Text>
-          </View>
-        )}
       </View>
+      {queue.node === undefined ? null : (
+        // A line of its own under the queue: a long name is cut, the state stays whole.
+        <View testID={`node:${queue.key}`} class="-mt-1 mb-2 min-w-0 flex-row items-center gap-[6px]">
+          <Icon name="term" size={14} color={token("weak")} />
+          <Text testID={`node-name:${queue.key}`} class="min-w-0 shrink text-sm font-medium text-mid line-clamp-1">
+            {queue.node.name}
+          </Text>
+          <View class={`size-1.5 shrink-0 rounded-full ${queue.node.online ? "bg-ok" : "border border-weak"}`} />
+          <Text testID={`node-state:${queue.key}`} class="shrink-0 text-sm text-weak">
+            {queue.node.line}
+          </Text>
+        </View>
+      )}
       {queue.rows.map((row) => (
         <TaskLine
           testID={`card-row:${queue.key}:${row.task}`}

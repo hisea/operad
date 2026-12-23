@@ -5,7 +5,7 @@ import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { event, makeStandIn, type StandIn } from "./stand-in";
 import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
-import type { DoctorCheck, QueueTask } from "../../desktop/src/api/operad-api";
+import type { DoctorCheck, Queue, QueuesAnswer, QueueTask, TodayAnswer } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const MINUTE = 60_000;
@@ -77,8 +77,8 @@ function world(options: { without?: readonly string[]; problems?: boolean } = {}
   return Object.assign(w, { held: state });
 }
 
-async function openChat(w: StandIn, languages?: string[]): Promise<App> {
-  const app = await openPhone("./App.tsx", w, { clock: { time: NOW }, languages });
+async function openChat(w: StandIn, languages?: string[], width?: number): Promise<App> {
+  const app = await openPhone("./App.tsx", w, { clock: { time: NOW }, languages, ...(width === undefined ? {} : { width, height: 700 }) });
   await app.waitFor("id:row:task:261222-aaaa");
   await app.press("id:row:task:261222-aaaa");
   await app.waitFor("id:draft");
@@ -167,8 +167,8 @@ test("/queues shows the task's project, two lines a task, with 44 for Close and 
   await app.waitFor("id:card-row:operad/claude:261222-w004");
 });
 
-test("in a bot's chat the card is about all projects", async () => {
-  const w = world();
+/** A bot's own chat, opened from its list. */
+async function openBot(w: StandIn): Promise<App> {
   w.chats["chat-b1"] = chat({ id: "chat-b1", messages: [message("b1", "Anything tomorrow?", { from: "person", time: NOW - MINUTE })] });
   const app = await openPhone("./tab-check.tsx", w, { clock: { time: NOW } });
   await app.waitFor("id:inbox");
@@ -176,6 +176,12 @@ test("in a bot's chat the card is about all projects", async () => {
   await app.press("id:owner:bot:b1");
   await app.press("id:topic-row:main");
   await app.waitFor("id:draft");
+  return app;
+}
+
+test("in a bot's chat the card is about all projects", async () => {
+  const w = world();
+  const app = await openBot(w);
   await command(app, "/today");
   await app.waitFor("id:card-section:merged");
   expect(w.cardReads.some((path) => path.startsWith("/v1/today?") && !path.includes("project="))).toBe(true);
@@ -245,4 +251,291 @@ test("the card speaks Chinese in Chinese", async () => {
   await command(app, "/doctor");
   await app.waitFor("text:没有问题");
   expect(app.texts()).toContain("只有你能看到");
+});
+
+// ---------------------------------------------------------------- leaving the page
+
+test("opening a task from the card closes the card: it is not there on the way back", async () => {
+  const w = world();
+  const app = await openChat(w);
+  await command(app, "/queues");
+  await app.press("id:card-row:operad/claude:261222-k4tn");
+  await app.waitFor("text:Phone: pair again after a token is revoked");
+  await app.press("id:back");
+  await app.waitFor("id:draft");
+  await app.waitFor("id:command-card", { state: "gone" });
+});
+
+test("a project's page closes its card too, when a task is opened from it", async () => {
+  const w = world();
+  w.projects = [{ id: "operad", name: "operad", chat: "chat-p1" }];
+  w.chats["chat-p1"] = chat({ id: "chat-p1", kind: "project", owner: "operad", messages: [message("p1", "What runs?", { from: "person", time: NOW - MINUTE })] });
+  const app = await openPhone("./tab-check.tsx", w, { clock: { time: NOW } });
+  await app.waitFor("id:inbox");
+  await app.press("id:go:projects");
+  await app.press("id:owner:project:operad");
+  await app.waitFor("id:draft");
+  await command(app, "/queues");
+  await app.press("id:card-row:operad/claude:261222-k4tn");
+  await app.press("id:back");
+  await app.waitFor("id:tab:chat");
+  await app.waitFor("id:command-card", { state: "gone" });
+});
+
+test("a bot's chat closes its card too, when a task is opened from it", async () => {
+  const w = world();
+  const app = await openBot(w);
+  await command(app, "/today");
+  await app.press("id:card-row:merged:261222-h7mc");
+  await app.press("id:back");
+  await app.waitFor("id:draft");
+  await app.waitFor("id:command-card", { state: "gone" });
+});
+
+test("the chat that stands where a bot's page would, on a server without one, closes its card too", async () => {
+  const w = world();
+  w.pageHook = () => ({ status: 404, body: { message: "there is nothing at this address" } });
+  w.chats["chat-b1"] = chat({ id: "chat-b1", messages: [message("b1", "Anything tomorrow?", { from: "person", time: NOW - MINUTE })] });
+  const app = await openPhone("./tab-check.tsx", w, { clock: { time: NOW } });
+  await app.waitFor("id:inbox");
+  await app.press("id:go:bots");
+  await app.press("id:owner:bot:b1");
+  await app.waitFor("id:draft");
+  await command(app, "/today");
+  await app.press("id:card-row:merged:261222-h7mc");
+  await app.press("id:back");
+  await app.waitFor("id:draft");
+  await app.waitFor("id:command-card", { state: "gone" });
+});
+
+// ---------------------------------------------------------------- the states of the boards
+
+const task_ = (id: string, title: string, minutes: number, extra: Partial<QueueTask> = {}): QueueTask => ({ ...held(id, title, minutes), ...extra });
+const queue = (name: string, places: number, tasks: readonly QueueTask[] = [], extra: Partial<Queue> = {}): Queue => ({ name, places, used: tasks.filter((one) => one.held === true).length, tasks, ...extra });
+
+function queuesWorld(projects: QueuesAnswer["projects"], extra: Partial<QueuesAnswer> = {}, left = 62): StandIn {
+  const w = world();
+  w.card["/v1/queues"] = () => ({ body: { projects, agents: [{ name: "claude", used: 3 }, { name: "codex", used: 0 }, { name: "pi", used: 2 }], nodes: [], ...extra } });
+  w.card["/v1/settings/agents/usage"] = () => ({ body: { usage: [{ id: "claude", title: "Claude", windows: [{ label: "5h", leftPercent: left }], stale: false }] } });
+  return w;
+}
+
+const LONG = "The server tells what each queue does: places, tasks and what they wait for";
+const waitingForTasks = task_("261222-w9qe", LONG, 65, {
+  queue: "pi",
+  state: "queued",
+  held: false,
+  reason: "waiting for tasks: 261222-h7mc, 261222-r3vy",
+  reasonLine: { code: "waiting-for-tasks", text: "waiting for tasks: 261222-h7mc, 261222-r3vy", tasks: ["261222-h7mc", "261222-r3vy"] },
+});
+
+test("PhoneQueues 1: in a bot's chat, the agents and then each project apart", async () => {
+  const w = queuesWorld([
+    { project: "operad", queues: [queue("claude", 3, [held("261222-k4tn", "Pair again", 12)]), queue("pi", 2, [waitingForTasks]), queue("review", 1)] },
+    { project: "atlas", queues: [queue("claude", 2, [held("261222-t5bn", "Map tiles", 18)])] },
+  ]);
+  const app = await openBot(w);
+  await command(app, "/queues");
+  await app.waitFor("id:card-project:atlas");
+  expect(app.shows("id:card-project:operad")).toBe(true);
+  expect(app.layout("id:card-project:operad")?.y ?? 0).toBeLessThan(app.layout("id:card-project:atlas")?.y ?? 0);
+  for (const text of ["Only you see this", "Claude", "Codex", "pi", "62% left", "waiting for tasks: "]) expect(app.texts()).toContain(text);
+  expect(app.accessibility("id:card-row:operad/pi:261222-w9qe")?.label).toBe(`Queued, waiting, ${LONG}, 261222-w9qe, waiting for tasks: 261222-h7mc, 261222-r3vy, 1h 5m`);
+});
+
+test("PhoneQueues 2: every place taken, the rest waiting for one", async () => {
+  const full = queue("claude", 3, [held("261222-k4tn", "One", 52), held("261222-p8wd", "Two", 31), held("261222-v2hk", "Three", 6), queued("261222-c6fz", "Four", 14)]);
+  const w = queuesWorld([{ project: "operad", queues: [full, queue("review", 1, [held("261222-j8ds", "Five", 7)])] }], {}, 4);
+  const app = await openChat(w);
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/claude");
+  expect(app.accessibility("id:places:operad/claude")?.label).toBe("3 of 3 places taken");
+  expect(app.accessibility("id:places:operad/review")?.label).toBe("1 of 1 places taken");
+  for (const text of ["3/3", "1/1", "4% left", "waiting for a place"]) expect(app.texts()).toContain(text);
+  expect(app.shows("id:card-project:operad")).toBe(true);
+  expect(app.shows("text:operad")).toBe(false);
+});
+
+test("PhoneQueues 3: nothing runs: each queue is one line", async () => {
+  const w = queuesWorld([{ project: "operad", queues: [queue("claude", 3), queue("pi", 2), queue("checks", 2), queue("review", 1)] }]);
+  const app = await openChat(w);
+  await command(app, "/queues");
+  await app.waitFor("id:queue:operad/review");
+  for (const text of ["0/3", "0/2", "0/1"]) expect(app.texts()).toContain(text);
+  for (const name of ["claude", "pi", "checks", "review"]) expect(app.layout(`id:queue:operad/${name}`)?.height ?? 0).toBeLessThanOrEqual(41);
+});
+
+test("PhoneQueues 5: on a screen of 320 a long title takes two lines and what it waits for goes under it", async () => {
+  const w = queuesWorld([{ project: "operad", queues: [queue("pi", 2, [waitingForTasks])] }]);
+  const app = await openChat(w, undefined, 320);
+  await command(app, "/queues");
+  await app.waitFor("id:card-row:operad/pi:261222-w9qe");
+  const title = app.layout(`text:${LONG}`);
+  const status = app.layout("text:waiting for tasks:");
+  const card = app.layout("id:command-card");
+  expect(title?.height).toBe(44);
+  expect(status?.y ?? 0).toBeGreaterThan((title?.y ?? 0) + 43);
+  expect((card?.x ?? 0) + (card?.width ?? 999)).toBeLessThanOrEqual(320);
+  expect((status?.x ?? 999) + (status?.width ?? 999)).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0));
+});
+
+const onNode = (name: string): Queue => queue(name, 3, [task_("261222-m2xa", "Send a long report", 4, { state: "working", step: "check", checks: ["bash scripts/verify.sh server"] })], { workerNode: name });
+const node = (name: string, online: boolean, ago: number) => ({ name, fingerprint: "f", joinedAt: 0, online, ready: online, lastSeenAt: NOW - ago * MINUTE });
+
+test("PhoneQueues 6: a queue on a worker node has the machine and its state on a line under it", async () => {
+  const shared = task_("261222-m2xa", "Send a long report", 4, { queue: "linux", step: "check", checks: ["bash scripts/verify.sh server"] });
+  const w = queuesWorld([{ project: "operad", queues: [queue("linux", 3, [shared], { workerNode: "linux" }), queue("checks", 2, [shared])] }], { nodes: [node("linux", true, 0)] });
+  const app = await openChat(w);
+  await command(app, "/queues");
+  await app.waitFor("id:node:operad/linux");
+  const places = app.layout("id:places:operad/linux");
+  const line = app.layout("id:node:operad/linux");
+  expect(line?.y ?? 0).toBeGreaterThan((places?.y ?? 0) + (places?.height ?? 0));
+  for (const text of ["linux", "Online", "bash scripts/verify.sh server", "Queue linux"]) expect(app.texts()).toContain(text);
+});
+
+test("PhoneQueues 7: a worker node that does not answer says when it was last seen, and its tasks why they wait", async () => {
+  const why = 'worker node "linux" does not answer';
+  const stuck = task_("261222-y4gp", "Read a GPX file", 9, { state: "queued", held: false, reason: why });
+  const w = queuesWorld([{ project: "operad", queues: [queue("linux", 3, [stuck], { workerNode: "linux" })] }], { nodes: [node("linux", false, 12)] });
+  const app = await openChat(w);
+  await command(app, "/queues");
+  await app.waitFor("id:node:operad/linux");
+  expect(app.texts()).toContain("Last seen 12m ago");
+  expect(app.texts()).toContain(why);
+  expect(app.texts()).toContain("0/3");
+});
+
+test("PhoneQueues 8: on a screen of 320 a long machine name is cut and its state stays whole", async () => {
+  const name = "build-linux-arm64-02-in-the-back-room-of-the-office";
+  const w = queuesWorld([{ project: "operad", queues: [{ ...onNode(name), name: "linux" }] }], { nodes: [node(name, false, 120)] });
+  const app = await openChat(w, undefined, 320);
+  await command(app, "/queues");
+  await app.waitFor("id:node:operad/linux");
+  const card = app.layout("id:command-card");
+  const machine = app.layout("id:node-name:operad/linux");
+  const state = app.layout("id:node-state:operad/linux");
+  expect(app.texts()).toContain("Last seen 2h ago");
+  // One line each: the name is cut where the line ends, the state after it keeps its own width.
+  expect([machine?.height, state?.height]).toEqual([20, 20]);
+  expect((machine?.x ?? 0) + (machine?.width ?? 0)).toBeLessThan(state?.x ?? 0);
+  expect((state?.x ?? 999) + (state?.width ?? 999)).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0));
+  expect(state?.width ?? 0).toBeGreaterThan(90);
+});
+
+type TodayProject = TodayAnswer["projects"][number];
+
+const summary = (id: string, title: string) => task(id, { title, state: "pending" });
+const day = (project: string, extra: Partial<TodayProject> = {}): TodayProject => ({ project, working: 0, opened: 0, waiting: [], waitingCount: 0, merged: [], mergedCount: 0, sentBack: [], sentBackCount: 0, ...extra });
+const merged = (id: string, title: string) => ({ id, title, endedAt: NOW - 60 * MINUTE, tookMs: 130 * MINUTE });
+
+function todayWorld(projects: readonly TodayProject[]): StandIn {
+  const w = world();
+  w.card["/v1/today"] = () => ({ body: { projects } });
+  return w;
+}
+
+test("PhoneToday 1: in a project's chat, the counts and the three lists", async () => {
+  const w = todayWorld([
+    day("operad", {
+      working: 3,
+      opened: 5,
+      waiting: [
+        { kind: "task", task: { ...summary("261222-m2xa", "Send a long report"), reason: "waiting for you to accept the task" } },
+        { kind: "question", chat: "chat-q", question: { id: "q1", text: "Which one?", askedAt: NOW }, task: summary("261222-k4tn", "Pair again") },
+      ],
+      waitingCount: 2,
+      merged: [merged("261222-h7mc", "One place for the agents")],
+      mergedCount: 4,
+      sentBack: [{ id: "261222-w9qe", title: "Each queue", state: "working", times: 3, by: { check: 2, review: 1 } }],
+      sentBackCount: 2,
+    }),
+  ]);
+  const app = await openChat(w);
+  await command(app, "/today");
+  await app.waitFor("id:card-section:sentBack");
+  expect(app.accessibility("text:Waiting for you")).toBeDefined();
+  for (const text of ["3", "5", "4", "asks a question", "waiting for you to accept the task", "sent back 3 times", "2h 10m"]) expect(app.texts()).toContain(text);
+  const y = (id: string): number => app.layout(`id:card-section:${id}`)?.y ?? 0;
+  expect(y("waiting")).toBeLessThan(y("merged"));
+  expect(y("merged")).toBeLessThan(y("sentBack"));
+});
+
+test("PhoneToday 2: in a bot's chat, each project under its name with its own counts", async () => {
+  const w = todayWorld([day("operad", { working: 3, opened: 5 }), day("atlas", { working: 1, opened: 2, merged: [merged("261222-y4gp", "Read a GPX file")], mergedCount: 1 })]);
+  const app = await openBot(w);
+  await command(app, "/today");
+  await app.waitFor("id:card-project:atlas");
+  expect(app.layout("id:card-project:operad")?.y ?? 0).toBeLessThan(app.layout("id:card-project:atlas")?.y ?? 0);
+  expect(app.shows("text:operad")).toBe(true);
+  expect(app.shows("text:atlas")).toBe(true);
+  expect(app.shows("id:card-row:merged:261222-y4gp")).toBe(true);
+});
+
+test("PhoneToday 3: nothing happened today", async () => {
+  const w = todayWorld([day("operad")]);
+  const app = await openChat(w);
+  await command(app, "/today");
+  await app.waitFor("text:Nothing here");
+  for (const text of ["Working", "Opened today", "0"]) expect(app.texts()).toContain(text);
+  expect(app.shows("id:card-section:waiting")).toBe(false);
+});
+
+const wellChecks: readonly DoctorCheck[] = [
+  check("server", { version: "0.9.2", since: NOW - 76 * 60 * MINUTE }),
+  check("store"),
+  check("disk", { usedBytes: 12.4 * 1024 ** 3, freeBytes: 212 * 1024 ** 3, storeBytes: 48 * 1024 ** 2 }),
+  check("agent", { agent: "claude" }),
+  check("bot", { bot: "Assistant" }),
+  check("telegram", { connected: true }),
+  check("tailnet", { connected: true, address: "operad.example.ts.net" }),
+  check("project", { project: "operad" }),
+];
+
+function doctorWorld(checks: readonly DoctorCheck[]): StandIn {
+  const w = world();
+  w.card["/v1/doctor"] = () => ({ body: { checks, checkedAt: NOW, ageMs: 0 } });
+  return w;
+}
+
+test("PhoneDoctor 1: nothing is wrong: the head says so, and each thing has a row", async () => {
+  const app = await openChat(doctorWorld(wellChecks));
+  await command(app, "/doctor");
+  await app.waitFor("id:card-check:disk");
+  expect(app.texts()).toContain("No problems");
+  for (const area of ["server", "database", "agents", "bots", "telegram", "tailscale", "projects", "disk"]) expect(app.shows(`id:card-check:${area}`)).toBe(true);
+  for (const text of ["48 MB", "No errors", "1 ready", "1 running", "Connected", "1 folder found", "212 GB free", "12.4 GB used by operad"]) expect(app.texts()).toContain(text);
+});
+
+test("PhoneDoctor 2: two problems come first, each with what to do", async () => {
+  const bad: readonly DoctorCheck[] = [
+    check("telegram", { state: "failed", problem: "token-refused", bot: "Assistant" }),
+    check("project", { state: "failed", problem: "no-folder", project: "harbor", path: "~/code/harbor" }),
+  ];
+  const app = await openChat(doctorWorld([...wellChecks.filter((one) => one.code !== "telegram"), ...bad]));
+  await command(app, "/doctor");
+  await app.waitFor("id:card-check:server");
+  for (const text of ["2 problems", "Telegram refuses the token of the bot Assistant", "Paste a new token in Settings, Telegram.", "The folder of harbor is missing"]) expect(app.texts()).toContain(text);
+  expect(app.shows("id:card-check:telegram")).toBe(false);
+  const first = app.layout("text:Telegram refuses the token of the bot Assistant");
+  expect(first?.y ?? 9999).toBeLessThan(app.layout("id:card-check:server")?.y ?? 0);
+});
+
+test("a card opened while the person reads above the end moves nothing they read", async () => {
+  const w = world();
+  const many = Array.from({ length: 40 }, (_, at) => message(`m${at}`, `message number ${at}`, { from: "person", time: NOW - (40 - at) * MINUTE }));
+  const inHand = w.chats["chat-t"];
+  if (inHand !== undefined) w.chats["chat-t"] = { ...inHand, messages: many };
+  const app = await openChat(w);
+  await app.scroll("id:messages", -600);
+  const list = app.layout("id:messages");
+  const seen = Array.from({ length: 40 }, (_, at) => `message number ${at}`).find((text) => {
+    const box = app.layout(`text:${text}`);
+    return box !== null && list !== null && box.y > list.y + 40;
+  });
+  expect(seen).toBeDefined();
+  const before = app.layout(`text:${seen ?? ""}`)?.y;
+  await command(app, "/today");
+  await app.wait(1_000);
+  expect(app.layout(`text:${seen ?? ""}`)?.y).toBe(before);
 });

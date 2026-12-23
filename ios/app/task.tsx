@@ -155,6 +155,7 @@ function TaskBody(props: {
   readonly onOpenAbove?: ((opened: Opened) => void) | undefined;
   readonly tabs?: ProjectTabs | undefined;
   readonly newTopic?: boolean | undefined;
+  readonly active?: (() => boolean) | undefined;
 }) {
   const { connection, opened, session } = props;
   // A project's or a bot's own chat has its name at the top and no title, state or card of a task.
@@ -284,6 +285,10 @@ function TaskBody(props: {
   const cards = new CommandCards({ signal, computed, untracked }, session.client, scope, connection.timers);
   cleanup(connection.changes.subscribe((change) => cards.changed(change)));
   cleanup(() => cards.close());
+  // A page stays made under the pages opened over it: its card goes when another chat or page is opened.
+  effect(() => {
+    if (props.active?.() === false) untracked(() => cards.close());
+  });
   const cardPresence = jumpPresence(
     () => cards.state() !== undefined,
     () => true,
@@ -786,6 +791,8 @@ export function TaskPage(props: {
   readonly tabs?: ProjectTabs;
   /** The bot's chat stands where its page would, which the server cannot give: its "⋯" makes a topic. */
   readonly newTopic?: boolean;
+  /** Whether no page is open over this one. */
+  readonly active?: (() => boolean) | undefined;
 }) {
   // The page is made again when the server changes (a new client): what an older one still reads is dropped.
   return (
@@ -799,7 +806,7 @@ export function TaskPage(props: {
             onQuestionEnd: (question) => props.connection.drafts.drop(props.opened.chat, question),
           });
           cleanup(() => session.dispose());
-          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} newTopic={props.newTopic} />;
+          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} newTopic={props.newTopic} active={props.active} />;
         });
       }}
     </>

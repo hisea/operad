@@ -16,6 +16,8 @@ export function ProjectPage(props: {
   readonly onOpen: (opened: Opened) => void;
   /** Opens a task above this page, with the way back to it. */
   readonly onOpenAbove: (opened: Opened) => void;
+  /** Whether no page is open over this one. */
+  readonly active: () => boolean;
 }) {
   const { opened } = props;
   const tab = signal<"chat" | "tasks">(remembered.get(opened.chat) ?? "chat");
@@ -34,5 +36,5 @@ export function ProjectPage(props: {
       />
     ),
   };
-  return <TaskPage connection={props.connection} opened={opened} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={tabs} />;
+  return <TaskPage connection={props.connection} opened={opened} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={tabs} active={props.active} />;
 }
