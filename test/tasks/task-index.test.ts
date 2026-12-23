@@ -6,10 +6,11 @@
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { HANDLERS, type HandlerInput, type ResourcesOptions } from "../../src/connection/resources.ts";
 import { openStore, openTasks, type Store, type Task, type Tasks } from "../../src/index.ts";
 import { compareOpened } from "../../src/tasks/links.ts";
 import { TASK_OBJECT_TYPE, readTask, saveTask, saveTasks, taskMap } from "../../src/tasks/persistence.ts";
-import { isScheduled, listScheduled } from "../../src/tasks/scheduled.ts";
+import { isScheduled } from "../../src/tasks/scheduled.ts";
 import { TaskIndex } from "../../src/tasks/task-index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { taskRecord } from "./task-record-fixture.ts";
@@ -152,16 +153,37 @@ async function used(ended: number): Promise<{ store: Store; tasks: Tasks; templa
   return { store, tasks, template };
 }
 
+// What the server answers for one of its operations: the list in it.
+async function answered(
+  { store, tasks }: { store: Store; tasks: Tasks },
+  operation: "readInbox" | "listScheduled" | "listScheduledRuns",
+  params: Record<string, string>,
+): Promise<unknown> {
+  const options = {
+    store,
+    projects: [{ id: PROJECT.id, projects: { tasks } }],
+    chats: { openQuestions: () => Promise.resolve(new Map()) },
+  } as unknown as ResourcesOptions;
+  const input = { params, query: new URLSearchParams() } as unknown as HandlerInput;
+  const answer = (await HANDLERS[operation]?.(input, options)) as Record<string, unknown>;
+  return Object.values(answer)[0];
+}
+
 describe("what is read grows with what is asked for, not with the ended tasks", () => {
-  const ASKED: readonly (readonly [string, (made: { store: Store; tasks: Tasks; template: Task }) => void])[] = [
+  const ASKED: readonly (readonly [string, (made: { store: Store; tasks: Tasks; template: Task }) => void | Promise<void>])[] = [
     ["a scheduling round with nothing due", ({ tasks }) => void tasks.tick()],
-    ["the list of scheduled tasks", ({ tasks }) => {
-      const view = tasks.view();
-      expect(listScheduled(view.scheduled(), undefined, undefined, (id) => view.runsOf(id))).toHaveLength(1);
+    ["the list of scheduled tasks", async (made) => {
+      expect(await answered(made, "listScheduled", {})).toHaveLength(1);
+    }],
+    ["the runs of a scheduled task", async (made) => {
+      expect(await answered(made, "listScheduledRuns", { task: made.template.id })).toHaveLength(1);
     }],
     ["the tasks of one state", ({ tasks }) => void tasks.list({ state: "working" })],
     ["opening a task and ending it", ({ tasks }) => void tasks.close(open(tasks).id)],
     ["the places a queue has in use", ({ tasks }) => void tasks.queuePlacesUsed("q")],
+    ["the inbox", async (made) => {
+      expect(await answered(made, "readInbox", {})).toEqual([]);
+    }],
   ];
 
   test("the count sees each read of a task that was stored", async () => {
@@ -176,7 +198,7 @@ describe("what is read grows with what is asked for, not with the ended tasks", 
     const reads = async (ended: number): Promise<number> => {
       const made = await used(ended);
       const count = countReads(made.store);
-      ask(made);
+      await ask(made);
       const read = count();
       made.store.close();
       return read;
@@ -274,6 +296,8 @@ describe("the index is never ahead of or behind the store", () => {
       done = true;
       const current = readTask(store, task.id);
       if (current !== undefined) saveTask(store, { ...current, title: "second" }, "test:second");
+      // Read before the outer write returns, so no later change would correct an older row.
+      taskMap(store);
     });
     saveTask(store, { ...task, title: "first" }, "test:first");
     stop();
