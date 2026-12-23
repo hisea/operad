@@ -28,7 +28,7 @@ Make or remove a bot, change a bot's settings other than **Memory**, close a sch
 
 They have no file: the phone keeps them. Each counts at once.
 
-- **Language**: **Follow the system** (the default), **English** or **Simplified Chinese**. It counts on every page at once and stays chosen after a restart. With **Follow the system** the phone's language decides: Simplified Chinese or English for every other language.
+- **Language**: **Follow the system** (the default), **English** or Simplified Chinese. It counts on every page at once and stays chosen after a restart. With **Follow the system** the phone's language decides: Simplified Chinese or English for every other language.
 - **Theme**: Light, Dark, Paper or Paper dark.
 - **App icon**: Light, Dark, Paper or Paper dark; Dark unless another is chosen, whatever the theme. iOS shows a message of its own after each change. If iOS refuses, the earlier one stays chosen.
 - **Size**, under **Fonts**: smaller or larger text. Until one is chosen, the text follows the size set in iOS; **Follow the system** goes back to that.
