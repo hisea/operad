@@ -84,6 +84,8 @@ interface World {
   readonly chatStreams: Map<string, StubResponse>;
   /** What `GET /v1/version` says; without it the server is one that has no such route. */
   serverVersion?: string;
+  /** The version of the server at an origin that says another than `serverVersion`. */
+  serverVersions?: Record<string, string>;
   /** The change stream (`GET /v1/events`) each time it is opened; the last is kept for further opens. */
   changeStreams: StubResponse[];
   /** The Last-Event-ID of each change stream opened. */
@@ -388,9 +390,10 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       w.usageReads += 1;
       return { body: { usage: w.usage } };
     }),
-    [`GET ${origin}/v1/version`]: guard(() =>
-      w.serverVersion === undefined ? { status: 404, body: { message: "there is nothing at this address" } } : { body: { version: w.serverVersion } },
-    ),
+    [`GET ${origin}/v1/version`]: guard(() => {
+      const version = w.serverVersions?.[origin] ?? w.serverVersion;
+      return version === undefined ? { status: 404, body: { message: "there is nothing at this address" } } : { body: { version } };
+    }),
     [`GET ${origin}/v1/worker-nodes`]: guard(() =>
       w.workerNodes === undefined ? { status: 404, body: { message: "there is nothing at this address" } } : { body: { nodes: w.workerNodes } },
     ),
@@ -2087,6 +2090,25 @@ test("the versions stand at the bottom of Settings, a press copies both, and the
   expect(app.shows("id:version-line:1")).toBe(false);
   await app.press("id:versions");
   expect(app.clipboard()).toBe(mine);
+});
+
+test("after a change of server the line at the bottom of Settings has the new server's name and version", async () => {
+  const w = running();
+  w.serverVersions = { [LOCAL]: "0.7.2792", [REMOTE]: "0.7.3000" };
+  w.takes.set(REMOTE, "good");
+  const app = await openOn("settings", w);
+  await app.waitFor("text:0.7.2792");
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => w.items.get(REMOTE) === "good");
+  await app.press("id:nav:settings");
+  await app.waitFor("text:0.7.3000");
+  expect(app.shows(`id:version-line:1 >> text:${REMOTE}`)).toBe(true);
+  expect(app.shows("id:version-line:1 >> text:0.7.3000")).toBe(true);
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(`operad ${appConfig.version}, ${REMOTE} 0.7.3000`);
 });
 
 test("a server too old to say its version has no line at the bottom of Settings", async () => {

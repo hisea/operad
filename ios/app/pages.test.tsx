@@ -557,6 +557,27 @@ test("the versions stand centred under Unpair, a press copies both, and the serv
   expect(app.clipboard()).toBe(mine);
 });
 
+test("after a change of server the line under Unpair has the new server's version", async () => {
+  const w = makeStandIn();
+  w.version = "0.7.2792";
+  const other = makeStandIn();
+  other.version = "0.7.3000";
+  const app = await openApp(w, { keychain: new Map([[SERVER, TOKEN]]), other });
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("text:This computer 0.7.2792");
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  await app.type("id:address", OTHER_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("text:This computer 0.7.3000");
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(`operad ${appConfig.version}, This computer 0.7.3000`);
+});
+
 test("Settings of a phone whose server did not answer at the start shows the hollow dot and the address, and Unpair leaves", async () => {
   const w = makeStandIn();
   const keychain = new Map<string, string>([[SERVER, TOKEN]]);
