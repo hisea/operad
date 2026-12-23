@@ -43,7 +43,15 @@ export function runningService(
   } catch {
     return undefined;
   }
-  return labels.find((label) => groups.some((line) => line.endsWith(`/${unitName(label)}`)));
+  return labels.find((label) => {
+    const unit = unitName(label);
+    return groups.some((line) => {
+      const slash = line.lastIndexOf("/");
+      if (slash < 0) return false;
+      const last = line.slice(slash + 1);
+      return last === unit || last === `_${unit}`;
+    });
+  });
 }
 
 export interface NodeMove {

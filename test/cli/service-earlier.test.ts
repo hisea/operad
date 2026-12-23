@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { EARLIER_SERVICE_LABEL } from "../../src/cli/earlier-names.ts";
+import { EARLIER_NODE_SERVICE_LABEL, EARLIER_SERVICE_LABEL } from "../../src/cli/earlier-names.ts";
 import { main, serviceSpecOf } from "../../src/cli/main.ts";
 import { moveNodeService, runningService, type NodeMove } from "../../src/cli/node-move.ts";
 import {
@@ -288,9 +288,13 @@ describe("a worker node's own way over", () => {
   });
 
   test("which service runs a daemon: launchd's environment, systemd's control group", () => {
-    const group = (label: string) => () => `0::/user.slice/user-1000.slice/user@1000.service/app.slice/${label}.service\n`;
-    expect(runningService("linux", {}, group("io.operad.node"))).toBe("io.operad.node");
-    expect(runningService("linux", {}, group("tmux"))).toBeUndefined();
+    const group = (unit: string) => () => `0::/user.slice/user-1000.slice/user@1000.service/app.slice/${unit}\n`;
+    expect(runningService("linux", {}, group(`_${EARLIER_NODE_SERVICE_LABEL}.service`))).toBe(EARLIER_NODE_SERVICE_LABEL);
+    expect(runningService("linux", {}, group("_io.operad.node.service"))).toBe("io.operad.node");
+    expect(runningService("linux", {}, group("io.operad.node.service"))).toBe("io.operad.node");
+    expect(runningService("linux", {}, group("tmux.service"))).toBeUndefined();
+    expect(runningService("linux", {}, () => "0::/x_io.operad.node.service\n")).toBeUndefined();
+    expect(runningService("linux", {}, () => "0::/__io.operad.node.service\n")).toBeUndefined();
     expect(
       runningService("linux", {}, () => {
         throw new Error("no /proc");
