@@ -1,12 +1,12 @@
-// Headless tests of a bot's topics on the phone (`nsh test topics.test.tsx`): the list and the chat a bot without
-// topics still opens into, a topic's page with its "⋯" sheet, Rename, Close topic, the closed ones with "Open again",
+// Headless tests of a bot's page and its topics on the phone (`nsh test topics.test.tsx`): the list with its tasks,
+// topics and scheduled tasks, the chat a server without that list still gives, a topic's page with its "⋯" sheet, Rename, Close topic, the closed ones with "Open again",
 // a new topic and the Telegram mark, in English and in Chinese. The server is a stand-in (./stand-in.ts) and the
 // keychain a map; every word here is the desktop's.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { event, makeStandIn, type StandIn } from "./stand-in";
 import { bot, chat, message } from "../../desktop/test/fixtures";
-import type { Message, Topic } from "../../desktop/src/api/operad-api";
+import type { Message, TaskState, TaskSummary, Topic } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
 const MINUTE = 60_000;
@@ -21,6 +21,12 @@ function openApp(w: StandIn, languages?: string[]): Promise<App> {
     clock: { time: NOW },
     languages,
   });
+}
+
+/** The time of day a row says for something `minutes` ago, today. */
+function clockAt(minutes: number): string {
+  const at = new Date(NOW - minutes * MINUTE);
+  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 }
 
 const topic = (chat: string, title: string | undefined, minutes: number, extra: Partial<Topic> = {}): Topic => ({
@@ -96,8 +102,8 @@ const called = (w: StandIn, path: string) => w.calls.filter((call) => call.metho
 const sent = (w: StandIn, path: string): unknown => JSON.parse(w.posts.find((post) => post.path === path)?.body ?? "null");
 
 for (const [language, words] of [
-  [undefined, { main: "Main", bots: "Bots", closed: "Closed", newTopic: "New topic", rename: "Rename", closeTopic: "Close topic", cancel: "Cancel", save: "Save", openAgain: "Open again", fromTelegram: "From Telegram", line: "A topic is a chat of its own. Research keeps the same memory and tools in every topic.", ago: "30m" }],
-  [["zh-Hans"], { main: "主对话", bots: "Bot", closed: "已关闭", newTopic: "新话题", rename: "重命名", closeTopic: "关闭话题", cancel: "取消", save: "保存", openAgain: "重新打开", fromTelegram: "来自 Telegram", line: "每个话题是一段独立的对话。Research 在所有话题里使用同样的记忆和工具。", ago: "30" }],
+  [undefined, { main: "Main", bots: "Bots", closed: "Closed", newTopic: "New topic", rename: "Rename", closeTopic: "Close topic", cancel: "Cancel", save: "Save", openAgain: "Open again", fromTelegram: "From Telegram", line: "A topic is a chat of its own. Research keeps the same memory and tools in every topic." }],
+  [["zh-Hans"], { main: "主对话", bots: "Bot", closed: "已关闭", newTopic: "新话题", rename: "重命名", closeTopic: "关闭话题", cancel: "取消", save: "保存", openAgain: "重新打开", fromTelegram: "来自 Telegram", line: "每个话题是一段独立的对话。Research 在所有话题里使用同样的记忆和工具。" }],
 ] as const) {
   const inLanguage = language === undefined ? "English" : "Chinese";
   const languages = language === undefined ? undefined : [...language];
@@ -111,7 +117,7 @@ for (const [language, words] of [
     expect(top(app, "id:topic-row:main")).toBeLessThan(top(app, `id:topic-row:${TEA}`));
     expect(top(app, `id:topic-row:${TEA}`)).toBeLessThan(top(app, `id:topic-row:${NOTES}`));
     expect(app.texts()).toContain("Noted: white tea, 85 degrees.");
-    expect(app.texts().some((line) => line.startsWith(words.ago))).toBe(true);
+    expect(app.texts()).toContain(clockAt(30));
     // A closed topic is only counted.
     expect(app.shows(`id:topic-row:${OLD}`)).toBe(false);
     expect(app.accessibility("id:closed-topics")?.label).toBe(`${words.closed} 1`);
@@ -213,22 +219,25 @@ for (const [language, words] of [
     await app.waitFor(`id:topic-row:${MADE}`);
   });
 
-  test(`${inLanguage}: a bot with no topic opens straight into its chat, whose "⋯" makes the first one; the way back then shows the list`, async () => {
+  test(`${inLanguage}: a bot with no topic opens on its list too, saying what a topic is; the plus makes the first one, not the "⋯" of Main`, async () => {
     const w = world();
     w.topics["b1"] = [];
-    const app = await openBot(w, languages);
-    await app.waitFor("id:message:m2");
-    expect(app.shows("id:topic-row:main")).toBe(false);
-    expect(app.shows("id:tab-bar")).toBe(false);
-    expect(app.accessibility("id:back")?.label).toContain(words.bots);
-    await app.press("id:more");
-    expect(app.accessibility("id:choice:new")?.label).toBe(words.newTopic);
-    expect(app.shows("id:choice:rename")).toBe(false);
-    await app.press("id:choice:new");
+    const app = await openList(w, languages);
+    expect(app.texts()).toContain(words.line);
+    expect(app.shows("id:closed-topics")).toBe(false);
+    expect(app.shows("id:group:tasks")).toBe(false);
+    expect(app.shows("id:group:scheduled")).toBe(false);
+    expect(app.shows("id:tab-bar")).toBe(true);
+    await app.press("id:new-topic");
     await app.waitFor("id:topic-empty");
     await app.press("id:back");
     await app.waitFor(`id:topic-row:${MADE}`);
-    expect(app.shows("id:tab-bar")).toBe(true);
+    await app.press("id:topic-row:main");
+    await app.waitFor("id:message:m2");
+    await app.press("id:more");
+    await app.waitFor("id:choice:settings");
+    expect(app.shows("id:choice:new")).toBe(false);
+    expect(app.shows("id:choice:rename")).toBe(false);
   });
 }
 
@@ -241,20 +250,9 @@ test("Main opens the bot's own chat under its name, with the way back to the lis
   expect(app.texts()).toContain("Main");
   expect(app.accessibility("id:back")?.label).toContain("Research");
   await app.press("id:more");
-  expect(app.shows("id:choice:new")).toBe(true);
+  await app.waitFor("id:choice:settings");
+  expect(app.shows("id:choice:new")).toBe(false);
   expect(app.shows("id:choice:close")).toBe(false);
-});
-
-test("a topic made elsewhere while a bot without topics is read does not take its chat away", async () => {
-  const w = world();
-  w.topics["b1"] = [];
-  w.streams = [{ body: "", parts: [{ body: event(2, { type: "topics", bot: "b1" }), delay: 5_000 }] }];
-  const app = await openBot(w);
-  await app.waitFor("id:message:m2");
-  w.topics["b1"] = [topic(TEA, "Tea", 0, { fromTelegram: true })];
-  await app.clock?.runFor(6_000);
-  expect(app.shows("id:message:m2")).toBe(true);
-  expect(app.shows("id:topic-row:main")).toBe(false);
 });
 
 test("the list follows the server: a change of the bot's topics reads them again", async () => {
@@ -266,11 +264,66 @@ test("the list follows the server: a change of the bot's topics reads them again
   await app.waitFor("text:Renamed in Telegram");
 });
 
-test("a server that cannot say the topics gives the bot's chat", async () => {
+test("a server that cannot say what a bot holds gives the bot's chat, without the tab bar", async () => {
   const w = world();
-  w.topicsHook = () => ({ status: 404, body: { message: "no such call" } });
+  w.pageHook = () => ({ status: 404, body: { message: "no such call" } });
   const app = await openBot(w);
   await app.waitFor("id:message:m2");
+  expect(app.shows("id:topic-row:main")).toBe(false);
+  expect(app.shows("id:tab-bar")).toBe(false);
+  // There is no plus to press here: the "⋯" makes a topic.
+  await app.press("id:more");
+  await app.press("id:choice:new");
+  await app.waitFor("id:topic-empty");
+});
+
+const work = (id: string, state: TaskState, minutes: number): TaskSummary => ({
+  id,
+  title: `Task ${id}`,
+  owner: { type: "bot", id: "b1" },
+  state,
+  queue: "default",
+  chat: `chat-${id}`,
+  createdAt: NOW - 600 * MINUTE,
+  updatedAt: NOW - minutes * MINUTE,
+});
+
+test("the open tasks stand over the topics, three of them with those that wait first, and the rest behind one row", async () => {
+  const w = world();
+  w.tasks = [work("a", "working", 1), work("b", "queued", 2), work("c", "pending", 50), work("d", "working", 3), work("e", "working", 4), work("f", "done", 1)];
+  chatOf(w, "chat-c", [says("m9", "person", "Go", 50)]);
+  const app = await openList(w);
+  await app.waitFor("id:more-tasks");
+  expect(app.accessibility("id:more-tasks")?.label).toBe("Tasks +2");
+  expect(top(app, "id:topic-row:main")).toBeLessThan(top(app, "id:task-row:c"));
+  expect(top(app, "id:task-row:c")).toBeLessThan(top(app, "id:task-row:a"));
+  expect(top(app, "id:task-row:a")).toBeLessThan(top(app, "id:task-row:b"));
+  expect(top(app, "id:more-tasks")).toBeLessThan(top(app, "id:group:topics"));
+  expect(app.shows("id:task-row:d")).toBe(false);
+  expect(app.shows("id:task-row:f")).toBe(false);
+  await app.press("id:more-tasks");
+  await app.waitFor("id:task-row:e");
+  expect(app.shows("id:more-tasks")).toBe(false);
+  await app.press("id:task-row:c");
+  await app.waitFor("id:message:m9");
+  expect(app.accessibility("id:back")?.label).toContain("Research");
+});
+
+test("a repeating task has one row under the topics, which says a run waits and opens its page", async () => {
+  const w = world();
+  const repeating = { id: "s1", title: "Morning merges", owner: { type: "bot", id: "b1" }, start: { type: "every", everyMs: 86_400_000 }, paused: true, confirmed: true, runCount: 1, failedCount: 0, runs: [] };
+  w.scheduled = [repeating];
+  w.pageHook = () => ({
+    body: { main: { working: false, waiting: false }, topics: [], closedTopics: 0, tasks: [], scheduled: [{ scheduled: repeating, waiting: work("r1", "pending", 5) }] },
+  });
+  const app = await openList(w);
+  await app.waitFor("id:scheduled-row:s1");
+  expect(top(app, "id:group:topics")).toBeLessThan(top(app, "id:scheduled-row:s1"));
+  expect(app.shows("id:scheduled-row:s1 >> text:Paused")).toBe(true);
+  expect(app.shows("id:result:s1 >> text:waiting for you")).toBe(true);
+  expect(app.shows("id:task-row:r1")).toBe(false);
+  await app.press("id:scheduled-row:s1");
+  await app.waitFor("id:scheduled-page");
 });
 
 test("a refused change says why and keeps what is shown", async () => {
@@ -342,7 +395,7 @@ test("Main has no line when the last message has no text", async () => {
   const w = world();
   chatOf(w, MAIN, [says("m1", "person", " \n ", 9)]);
   const app = await openList(w);
-  await app.waitFor("id:topic-row:main >> text:9m");
+  await app.waitFor(`id:topic-row:main >> text:${clockAt(9)}`);
   // No empty line under the title: it stands in the middle of its row.
   const row = app.layout("id:topic-row:main");
   const title = app.layout("id:topic-row:main >> text:Main");
@@ -354,13 +407,16 @@ test("a read of the topics that fails says why on the list and on Closed, and Tr
   const w = world();
   w.streams.push({ body: "", parts: [{ body: event(1, { type: "topics", bot: "b1" }), delay: 1_000 }] });
   const app = await openList(w);
-  w.topicsHook = () => ({ status: 500, body: { message: "the topics cannot be read" } });
+  const refused = () => ({ status: 500, body: { message: "the topics cannot be read" } });
+  w.topicsHook = refused;
+  w.pageHook = refused;
   await app.clock?.runFor(1_000);
   await app.waitFor("id:topics-failed >> text:the topics cannot be read");
   expect(app.shows(`id:topic-row:${NOTES}`)).toBe(true);
   await app.press("id:closed-topics");
   await app.waitFor("id:closed-page >> id:topics-failed");
   w.topicsHook = undefined;
+  w.pageHook = undefined;
   await app.press("id:closed-page >> id:retry-topics");
   await app.waitFor(`id:closed-row:${OLD}`);
   expect(app.shows("id:closed-page >> id:topics-failed")).toBe(false);

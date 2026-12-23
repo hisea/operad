@@ -1,8 +1,8 @@
-// A bot's topics on the phone (boards BotTopics, BotTopic, BotTopicMenu, BotTopicNew, BotTopicsClosed). A bot with no
-// topic opens straight into its chat; one with topics opens on a list: Main, the open topics by last use, and a row for
-// the closed ones. A topic's chat is the task page's (./task.tsx); the sheet of its "⋯" is here. Every request is the
-// generated client's, and the titles and the order are the desktop's (desktop/src/logic/topics.ts).
-import { cleanup, effect, Image, network, safeAreaInsets, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
+// A bot's topics on the phone (boards BotTopic, BotTopicMenu, BotTopicNew, BotTopicsClosed): the closed ones, a new one
+// and the sheet of a topic's "⋯". The list a bot's page shows is ./botpage.tsx; a topic's chat is the task page's
+// (./task.tsx). Every request is the generated client's, and the titles and the order are the desktop's
+// (desktop/src/logic/topics.ts).
+import { cleanup, Image, network, safeAreaInsets, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton, Sheet } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { OperadClient, Topic, TopicList } from "../../desktop/src/api/operad-api";
@@ -10,7 +10,6 @@ import { shadow } from "../../desktop/app/raised";
 import { messageOf } from "../../desktop/src/logic/host";
 import { iconSource } from "../../desktop/src/logic/icons";
 import { tabTitle } from "../../desktop/src/logic/phonetabs";
-import { ago } from "../../desktop/src/logic/steps";
 import { titleToSave, topicGroups, topicTitle } from "../../desktop/src/logic/topics";
 import { STATE_WORDS, WORDS } from "../../desktop/src/logic/words";
 import { clock, type Connection } from "./connection";
@@ -28,39 +27,16 @@ export function TelegramMark(props: { readonly testID: string }) {
   return <Image testID={props.testID} role="image" accessibilityLabel={WORDS.fromTelegram} src={iconSource("plane", token("weak"))} class="size-[14px] shrink-0" />;
 }
 
-/**
- * The topics of one bot, read on `reload` and on each change of them, and dropped with the page that asks. `answered`
- * hears every read: its list, or nothing when it failed.
- */
-export function topicsFeed(connection: Connection, bot: string, answered?: (list: TopicList | undefined) => void): Feed<TopicList> {
-  let gone = false;
-  const tell = (list: TopicList | undefined): void => {
-    if (!gone) answered?.(list);
-  };
+/** The topics of one bot, read on `reload` and on each change of them, and dropped with the page that asks. */
+export function topicsFeed(connection: Connection, bot: string): Feed<TopicList> {
   const feed = new Feed(
-    () =>
-      connection
-        .client()
-        ?.listTopics(bot)
-        .then(
-          (list) => {
-            tell(list);
-            return list;
-          },
-          (error: unknown) => {
-            tell(undefined);
-            throw error;
-          },
-        ),
+    () => connection.client()?.listTopics(bot),
     () => connection.client(),
     (change) => change.reconnected || change.events.some((event) => event.type === "topics" && event.bot === bot),
     connection.changes,
     clock,
   );
-  cleanup(() => {
-    gone = true;
-    feed.dispose();
-  });
+  cleanup(() => feed.dispose());
   return feed;
 }
 
@@ -107,7 +83,7 @@ export function Problem(props: { readonly line: () => string | undefined }) {
 }
 
 /** Why the topics could not be read, in the server's words, and the button that reads them again. */
-function ReadFailed(props: { readonly feed: Feed<TopicList> }) {
+export function ReadFailed(props: { readonly feed: Feed<unknown> }) {
   return (
     <>
       {() => {
@@ -138,22 +114,8 @@ function TopicText(props: { readonly title: string; readonly line: string | unde
   );
 }
 
-function ListRow(props: { readonly testID: string; readonly title: string; readonly line: string | undefined; readonly at: number | undefined; readonly mark: string | undefined; readonly last: boolean; readonly onPress: () => void }) {
-  return (
-    <BaseButton
-      testID={props.testID}
-      accessibilityLabel={props.title}
-      onPress={props.onPress}
-      class={`min-h-[66px] w-full flex-row items-center gap-3 py-[11px] focus-visible:ring-2 focus-visible:ring-now ${props.last ? "" : "border-b border-ink/9"}`}
-    >
-      <TopicText title={props.title} line={props.line} mark={props.mark} />
-      {props.at === undefined ? null : <Text class="text-sm tabular-nums text-weak">{ago(Date.now(), props.at)}</Text>}
-    </BaseButton>
-  );
-}
-
 /** The top of a page of topics: the way back, what stands at the right, and the big title under them. */
-function Top(props: { readonly back: string; readonly onBack: () => void; readonly title: () => string; readonly right?: JSX.Element; readonly connection: Connection }) {
+export function Top(props: { readonly back: string; readonly onBack: () => void; readonly title: () => string; readonly right?: JSX.Element; readonly connection: Connection }) {
   return (
     <View class="shrink-0">
       <NavBar back={props.back} onBack={props.onBack} right={props.right} />
@@ -161,143 +123,6 @@ function Top(props: { readonly back: string; readonly onBack: () => void; readon
         {props.title()}
       </Text>
       {() => (props.connection.waiting() || !props.connection.live() || !network().online ? <ReconnectingLine text={WORDS.reconnecting} /> : null)}
-    </View>
-  );
-}
-
-/** The last thing said in the bot's own chat: its first line and its time. */
-interface Said {
-  readonly line: string | undefined;
-  readonly at: number | undefined;
-}
-
-/**
- * A bot's page. Which it is, the chat or the list, is decided by the first answer about its topics (a server that
- * cannot answer gives the chat) and changes only when the person makes the bot's first topic here, so a topic that
- * arrives from Telegram does not take the chat away while it is read.
- */
-export function BotPage(props: {
-  readonly connection: Connection;
-  readonly opened: Opened;
-  readonly bot: string;
-  /** Whether the page is the one in view: it reads again each time it comes back. */
-  readonly active: () => boolean;
-  /** The list keeps the tab bar; the chat does not. */
-  readonly showTabs: (shown: boolean) => void;
-  readonly onBack: () => void;
-  readonly onOpen: (opened: Opened) => void;
-  /** The bot's own chat. */
-  readonly chat: (onTopicMade: () => void) => JSX.Element;
-}) {
-  const { connection, bot } = props;
-  const mode = signal<"chat" | "list" | undefined>(undefined);
-  const decide = (next: "chat" | "list"): void => {
-    if (untracked(mode) !== undefined) return;
-    mode.set(next);
-    props.showTabs(next === "list");
-    if (next === "list") main.reload();
-  };
-  const topics = topicsFeed(connection, bot, (list) => decide(list === undefined || list.topics.length === 0 ? "chat" : "list"));
-  // Only the list shows it: the chat page reads the chat itself.
-  const main = new Feed<Said>(
-    () =>
-      mode() === "list"
-        ? connection
-            .client()
-            ?.readChat(props.opened.chat)
-            .then((chat) => {
-              // As the server's line of a topic: the last thing the person or the bot said, not a note of the server's.
-              const last = chat.messages.findLast((message) => message.from !== "note");
-              const line = last?.text.trim().split(/\r?\n/, 1)[0]?.trim();
-              return { line: line === "" ? undefined : line, at: last?.time };
-            })
-        : undefined,
-    () => connection.client(),
-    (change) => change.reconnected,
-    connection.changes,
-    clock,
-  );
-  cleanup(() => main.dispose());
-  // Read when first shown and each time it comes back into view: what was done on a page above shows.
-  effect(() => {
-    if (!props.active()) return;
-    queueMicrotask(() => {
-      topics.reload();
-      main.reload();
-    });
-  });
-  const madeHere = (): void => {
-    mode.set("list");
-    props.showTabs(true);
-  };
-
-  const problem = signal<string | undefined>(undefined);
-  const name = (): string => connection.ownerName({ type: "bot", id: bot });
-  const from = (): string => props.opened.from ?? tabTitle("bots");
-  const add = topicMaker(connection, bot, props.onOpen, (line) => problem.set(line));
-
-  const list = () => (
-    <View testID={`bot-page:${bot}`} class="flex-1 bg-sheet">
-      <Top back={from()} onBack={props.onBack} title={name} connection={connection} right={<RoundButton icon="plus" label={WORDS.newTopic} testID="new-topic" color={token("mid")} onPress={add} />} />
-      <Problem line={problem} />
-      <ReadFailed feed={topics} />
-      <Scroll testID="topic-list" class="flex-1" contentClass="px-5 pb-6">
-        {() => {
-          const groups = topicGroups(topics.value()?.topics ?? []);
-          const said = main.value();
-          return (
-            <View>
-              <ListRow
-                testID="topic-row:main"
-                title={WORDS.mainChat}
-                line={said?.line}
-                at={said?.at}
-                mark={undefined}
-                last={groups.open.length === 0}
-                onPress={() => props.onOpen({ chat: props.opened.chat, title: WORDS.mainChat, owner: { type: "bot", id: bot }, from: name(), main: true })}
-              />
-              {groups.open.map((topic, at) => (
-                <ListRow
-                  testID={`topic-row:${topic.chat}`}
-                  title={topicTitle(topic)}
-                  line={topic.lastLine}
-                  at={topic.lastAt}
-                  mark={topic.fromTelegram ? `telegram:${topic.chat}` : undefined}
-                  last={at === groups.open.length - 1}
-                  onPress={() => props.onOpen(topicOpened(connection, topic))}
-                />
-              ))}
-              {groups.closed.length === 0 ? null : (
-                <BaseButton
-                  testID="closed-topics"
-                  accessibilityLabel={`${STATE_WORDS.closed} ${groups.closed.length}`}
-                  onPress={() => props.onOpen({ chat: props.opened.chat, title: STATE_WORDS.closed, owner: { type: "bot", id: bot }, from: name(), closedTopics: true })}
-                  class="mt-[22px] min-h-[52px] w-full flex-row items-center gap-3 focus-visible:ring-2 focus-visible:ring-now"
-                >
-                  <Text class="flex-1 text-base text-mid">{STATE_WORDS.closed}</Text>
-                  <Text testID="closed-count" class="text-base tabular-nums text-weak">{String(groups.closed.length)}</Text>
-                  <Glyph name="right" color={token("weak")} />
-                </BaseButton>
-              )}
-            </View>
-          );
-        }}
-      </Scroll>
-    </View>
-  );
-
-  return (
-    <View class="flex-1 bg-sheet">
-      {() => {
-        const now = mode();
-        if (now === "chat") return untracked(() => props.chat(madeHere));
-        if (now === "list") return untracked(list);
-        return (
-          <View testID={`bot-page:${bot}`} class="flex-1 bg-sheet">
-            <Top back={from()} onBack={props.onBack} title={name} connection={connection} />
-          </View>
-        );
-      }}
     </View>
   );
 }

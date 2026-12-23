@@ -131,6 +131,10 @@ interface World {
   readonly topicCalls: string[];
   // What `bots/options` answers; unset, there are none.
   botOptions?: unknown;
+  /** What `GET /v1/bots/<bot>/page` answers; unset, it is made from `topics` and `tasks`. */
+  botPage?: () => StubResponse;
+  /** What `GET /v1/scheduled` lists; unset, nothing. */
+  scheduled?: unknown[];
   /** The system's notifications: what it allows, what the person answers its question, and what the app told it. */
   readonly notices: {
     permission: string;
@@ -248,12 +252,36 @@ function authorised(w: World, origin: string, request: StubRequest): boolean {
 }
 
 /** The routes of one server: every one asks for its token. */
+/** A bot's page as the server makes it from what it holds: the open topics, and the open tasks of bot b1. */
+function botPageOf(w: World) {
+  const open = w.topics.filter((one) => one["closed"] !== true).sort((left, right) => Number(right["lastAt"]) - Number(left["lastAt"]));
+  const mine = (w.tasks ?? []).filter((entry) => {
+    const one = entry as { owner?: { type?: string; id?: string }; state?: string };
+    return one.owner?.type === "bot" && one.state !== "done" && one.state !== "closed";
+  });
+  const asks = (id: string): boolean =>
+    w.inbox.some((item) => {
+      const one = item as { kind?: string; task?: { id?: string } };
+      return one.kind === "question" && one.task?.id === id;
+    });
+  return {
+    main: { working: false, waiting: false },
+    topics: open.map((one) => ({ topic: one, working: false, waiting: false })),
+    closedTopics: w.topics.length - open.length,
+    tasks: mine.map((entry) => ({ task: entry, asking: asks(String((entry as { id?: string }).id)) })),
+    scheduled: [],
+  };
+}
+
 function routes(w: World, origin: string): Record<string, (request: StubRequest) => StubResponse> {
   const guard = (answer: (request: StubRequest) => StubResponse) => (request: StubRequest): StubResponse =>
     authorised(w, origin, request) ? answer(request) : { status: 401, body: { message: "the token is not known" } };
   return {
     [`GET ${origin}/v1/projects`]: guard(() => (w.projectsResponse !== undefined ? w.projectsResponse(origin) : { body: { projects: [{ id: "p1", name: "Alpha", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } })),
     [`GET ${origin}/v1/bots`]: guard(() => (w.botsResponse !== undefined ? w.botsResponse(origin) : { body: { bots: [bot()] } })),
+    [`GET ${origin}/v1/bots/*/page`]: guard(() => (w.botPage === undefined ? { body: botPageOf(w) } : w.botPage())),
+    [`GET ${origin}/v1/scheduled`]: guard(() => ({ body: { scheduled: w.scheduled ?? [] } })),
+    [`GET ${origin}/v1/scheduled/*/runs`]: guard(() => ({ body: { runs: [] } })),
     // Before the bot itself: its topics.
     [`GET ${origin}/v1/bots/*/topics`]: guard(() => ({ body: { topics: w.topics } })),
     [`GET ${origin}/v1/bots/*`]: guard((request) => {
@@ -1317,7 +1345,7 @@ for (const theme of FOUR) {
     expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(theme.hov);
     expect(app.spanStyle("id:nav:project:p1 >> text:Alpha").fontWeight).toBe(500);
     await app.press("id:nav:bot:b1");
-    await app.waitFor("id:tasks:b1");
+    await app.waitFor("id:bot-menu:b1");
     expect(app.viewStyle("id:nav:bot:b1")?.backgroundColor).toBe(theme.hov);
     expect(app.spanStyle("id:nav:bot:b1 >> text:Scout").fontWeight).toBe(500);
   });
@@ -1548,8 +1576,9 @@ test("a long Inbox list and a long Tasks list scroll to their last row", async (
   await app.waitUntil(() => app.layout("id:task:t40")?.clipped === false);
 });
 
-test("project and bot pages list their tasks and offer their actions", async () => {
+test("a project's page and a bot's list their tasks and offer their actions", async () => {
   const w = running();
+  w.tasks = [task("t1", "pending"), task("t8", "working", { title: "the bot's own", owner: { type: "bot", id: "b1" } })];
   const app = await openOn("project:p1", w);
   await app.waitFor("id:row:t1");
   expect(app.shows("id:tasks:p1")).toBe(true);
@@ -1557,11 +1586,11 @@ test("project and bot pages list their tasks and offer their actions", async () 
   await app.press("id:tasks:p1");
   await app.waitFor("id:group:pending");
   await app.press("id:nav:bot:b1");
-  await app.waitFor("id:row:t1");
-  expect(app.shows("id:tasks:b1")).toBe(true);
-  expect(app.shows("id:chat:b1")).toBe(true);
-  await app.press("id:tasks:b1");
-  await app.waitFor("id:group:pending");
+  await app.waitFor("id:bot-row:task:t8");
+  expect(app.shows("id:bot-column >> id:group:tasks >> text:Tasks")).toBe(true);
+  await app.press("id:bot-menu:b1");
+  await app.press("id:bot-menu:b1:tasks");
+  await app.waitFor("id:group:working");
 });
 
 // --- Fixes from the owner's screenshots and design commit f7fe18f ------------
@@ -1825,30 +1854,33 @@ test("a task in review shows under Working in Tasks and the project page, and no
   expect(app.shows("id:row:t5 >> text:in review")).toBe(true);
 });
 
-for (const { owner, page, others, event } of [
+for (const { owner, page, others, row, by } of [
   // With many other rows the count is read from the list, not from what is drawn.
-  { owner: "project", page: "project:p1", others: 20, event: () => taskChange("r1") },
-  { owner: "bot", page: "bot:b1", others: 0, event: () => ({ type: "task", task: "r1", owner: { type: "bot", id: "b1" } }) },
+  { owner: "project", page: "project:p1", others: 20, row: "id:row:", by: { type: "project", id: "p1" } as const },
+  { owner: "bot", page: "bot:b1", others: 0, row: "id:bot-row:task:", by: { type: "bot", id: "b1" } as const },
 ]) {
   test(`a review is not a row or a count on a ${owner}'s page until it needs the person`, async () => {
     const w = running();
-    const parent = task("t1", "pending", { title: "Parent task" });
+    const parent = task("t1", "pending", { title: "Parent task", owner: by });
     const review = (state: TaskState, extra: Partial<TaskSummary> = {}) =>
-      task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
+      task("r1", state, { title: "Review of Parent task", reviewOf: "t1", owner: by, ...extra });
     const rest = Array.from({ length: others }, (_, index) => task(`x${index + 1}`, "pending", { title: `other ${index + 1}` }));
     w.tasks = [parent, review("working", { step: "work" }), ...rest];
-    w.changeStreams = [changesAt({ after: 10_000, event: event() })];
+    w.changeStreams = [changesAt({ after: 10_000, event: taskChange("r1", by) })];
     const app = await openOn(page, w);
-    await app.waitFor("id:row:t1");
-    expect(app.shows("id:row:r1")).toBe(false);
-    expect(app.shows(`text:${others + 1}`)).toBe(true);
+    await app.waitFor(`${row}t1`);
+    expect(app.shows(`${row}r1`)).toBe(false);
+    const counted = owner === "bot" ? "id:group:tasks >> " : "";
+    expect(app.shows(`${counted}text:${others + 1}`)).toBe(true);
 
     w.tasks = [parent, review("pending", { reason: "waiting for acceptance" }), ...rest];
     await app.clock?.runFor(10_000);
-    await app.waitFor("id:row:r1");
-    expect(app.shows(`text:${others + 2}`)).toBe(true);
-    expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
-    expect(app.count("id:row:r1 >> id:bar:done")).toBe(0);
+    await app.waitFor(`${row}r1`);
+    expect(app.shows(`${counted}text:${others + 2}`)).toBe(true);
+    if (owner === "project") {
+      expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+      expect(app.count("id:row:r1 >> id:bar:done")).toBe(0);
+    }
   });
 }
 
@@ -2337,7 +2369,7 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
   await app.waitFor("id:tasks:p1");
   expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
   await app.press("id:nav:bot:b1");
-  await app.waitFor("id:tasks:b1");
+  await app.waitFor("id:bot-menu:b1");
   expect(app.viewStyle("id:nav:bot:b1")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
   // Clearing the inbox removes the rail's now dot reactively.
   await app.press("id:nav:inbox");
@@ -4685,8 +4717,7 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
   const tasks = Array.from({ length: 10 }, (_, index) => task(`p${index + 1}`, "working", { title: `Working ${index + 1}`, step: "work" }));
   const w = running();
   w.tasks = tasks;
-  const app = await openApp(w, { time: 0 });
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w, { time: 0 });
   await app.waitFor("id:task:p10");
   expect(app.count("id:bar:now")).toBe(10);
   // The engine lets go of the views of the page that was left (the Inbox) a little after the press, in one commit of its own; that commit is
@@ -4701,8 +4732,7 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
 
   const calmWorld = running();
   calmWorld.tasks = tasks;
-  const calm = await openApp(calmWorld, { time: 0, reducedMotion: true });
-  await calm.press("id:nav:tasks");
+  const calm = await openOn("tasks", calmWorld, { time: 0, reducedMotion: true });
   await calm.waitFor("id:task:p10");
   await calm.clock?.runFor(3000);
   const calmBefore = calm.workCounts();
@@ -4715,7 +4745,6 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
 const ASKING_PAGES = [
   { name: "Tasks", nav: "id:nav:tasks", row: "id:task:t2" },
   { name: "the project list", nav: "id:nav:project:p1", row: "id:row:t2" },
-  { name: "the bot list", nav: "id:nav:bot:b1", row: "id:row:t2" },
 ] as const;
 
 for (const page of ASKING_PAGES) {
@@ -4783,6 +4812,23 @@ function askedWorld() {
   w.chats.set("chat-t2", chat({ id: "chat-t2", kind: "task", owner: "t2", task: asked, messages: [message("m1", "Go", { from: "person" })], questions: [question], lastEventId: "1" }));
   return w;
 }
+
+test("a bot's task with an open question is said to wait in the column, and says working again once it is answered", async () => {
+  const w = running();
+  const asked = task("t2", "working", { title: "Keep going", step: "work", owner: { type: "bot", id: "b1" } });
+  w.tasks = [asked];
+  w.inbox = [{ kind: "question", chat: "chat-t2", question: { id: "q1", text: "Keep going?", askedAt: 1 }, task: asked }];
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:bot-row:task:t2 >> text:waiting for you");
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:question-card:q1");
+  await app.press("id:yes:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  w.inbox = [];
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:bot-row:task:t2");
+  expect(app.shows("id:bot-row:task:t2 >> text:waiting for you")).toBe(false);
+});
 
 test("a question that ends in an opened chat leaves the held inbox at once", async () => {
   const w = askedWorld();
@@ -5904,18 +5950,19 @@ test("the sidebar's count and the held inbox change while another page is shown"
 
 test("a project's list and a bot's list show a changed task without a press", async () => {
   const w = running();
-  w.tasks = [task("t1", "pending", { title: "project work" })];
+  const theirs = task("t8", "pending", { title: "bot work", owner: { type: "bot", id: "b1" } });
+  w.tasks = [task("t1", "pending", { title: "project work" }), theirs];
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, { after: 1_000, event: taskChange("t1", { type: "bot", id: "b1" }) })];
   const app = await openOn("project:p1", w);
   await app.waitFor("text:project work");
-  w.tasks = [task("t1", "pending", { title: "project renamed" })];
+  w.tasks = [task("t1", "pending", { title: "project renamed" }), theirs];
   await app.clock?.runFor(10_000);
   await app.waitFor("text:project renamed");
   await app.press("id:nav:bot:b1");
-  await app.waitFor("text:project renamed");
-  w.tasks = [task("t1", "pending", { title: "bot renamed" })];
+  await app.waitFor("id:bot-row:task:t8 >> text:bot work");
+  w.tasks = [{ ...theirs, title: "bot renamed" }];
   await app.clock?.runFor(1_000);
-  await app.waitFor("text:bot renamed");
+  await app.waitFor("id:bot-row:task:t8 >> text:bot renamed");
 });
 
 test("a change of another owner makes a list read nothing, and a page that is not shown reads nothing", async () => {
@@ -8689,8 +8736,6 @@ async function openBotChat(w: World, options: { readonly languages?: string[] } 
   const app = await openApp(w, options);
   await app.waitFor("id:nav:bot:b1");
   await app.press("id:nav:bot:b1");
-  await app.waitFor("id:chat:b1");
-  await app.press("id:chat:b1");
   await app.waitFor("id:who:m2");
   return app;
 }
@@ -8815,22 +8860,18 @@ for (const language of ["en", "zh-Hans"] as const) {
   });
 }
 
-test("a bot's chat opened by itself is titled with the bot's name, and a session's message there is signed with it, never the id", async () => {
+test("a bot's chat opened again from its settings keeps the bot's name, and a session's message there is signed with it, never the id", async () => {
   const w = running();
   w.botsResponse = () => namedBot("写作助手");
   const report = message("m3", "Done.", { from: "person", time: 3_000, sender: { type: "session", id: "s1" } });
   w.chats.set("chat-b1", { ...botChat(), messages: [...botChat().messages, report] });
   const app = await openOn("bot:b1", w, { width: 700 });
-  // In a narrow window Back from the bot's settings opens its chat by itself, under a title.
-  await app.waitFor("text:Chat");
-  await app.press("text:Chat");
   await app.waitFor("id:settings:b1");
   await app.press("id:settings:b1");
   await app.waitFor("id:back");
   await app.press("id:back");
   await app.waitFor("id:message:m3");
   expect(app.shows("id:message:m3 >> text:写作助手")).toBe(true);
-  expect(app.texts()).toContain("Bot · 写作助手");
   expect(app.texts()).not.toContain("Bot · b1");
   expect(app.shows("id:message:m3 >> text:b1")).toBe(false);
 });
@@ -8857,8 +8898,6 @@ const readStep = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "r
 
 async function openRunningBot(w: World, options: { readonly languages?: string[]; readonly reducedMotion?: boolean } = {}) {
   const app = await openOn("bot:b1", w, { time: 0, ...options });
-  await app.waitFor("id:chat:b1");
-  await app.press("id:chat:b1");
   await app.waitFor("id:message:m1");
   return app;
 }
@@ -9288,12 +9327,12 @@ test("an opened task in the narrow layout: the back button's box at 13, the Done
 });
 
 test("a project's chat and a bot's chat: the name starts at 32 and the Chat pill ends at 32 (a bot's: its menu after the pill, as the task's menu), narrower and wider than 824", async () => {
-  for (const [nav, owner, last, right] of [["id:nav:project:p1", "p1", "id:chat:p1", -TOOLBAR_SIDE], ["id:nav:bot:b1", "b1", "id:bot-menu:b1", -TOOLBAR_SIDE - ICON_END_SHIFT]] as const) {
+  for (const [nav, last, right] of [["id:nav:project:p1", "id:chat:p1", -TOOLBAR_SIDE], ["id:nav:bot:b1", "id:bot-menu:b1", -TOOLBAR_SIDE - ICON_END_SHIFT]] as const) {
     for (const width of [1000, 1500]) {
       const app = await openApp(running(), { width });
       await app.waitFor(nav);
       await app.press(nav);
-      await app.waitFor(`id:chat:${owner}`);
+      await app.waitFor(last);
       expect(inPane(app, "id:detail", "id:crumb").x).toBe(TOOLBAR_SIDE);
       expect(inPane(app, "id:detail", last).right).toBe(right);
     }
@@ -9376,7 +9415,7 @@ test("the Transparency slider is for macOS: on another system the Theme page has
   expect(app.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].ground);
 });
 
-// A bot's topics (boards BotTopicsMain, BotTopic, BotTopicNew, BotTopicMenu, BotTopicRename, BotTopicsAll).
+// A bot's page and its topics (boards BotColumn and its kin; BotTopic, BotTopicNew, BotTopicsAll).
 const topic = (n: number, title: string | undefined, lastAt: number, extra: Record<string, unknown> = {}) => ({
   chat: `bot-b1.topic-${n}`,
   bot: "b1",
@@ -9405,41 +9444,136 @@ function topicWorld(): World {
 
 const yOf = (app: { layout(selector: string): { y: number } | null }, id: string): number => app.layout(`id:${id}`)?.y ?? -1;
 
-test("under the open bot, its three most recently used open topics, then All topics; another page shows none", async () => {
-  const w = topicWorld();
-  const app = await openApp(w);
-  await app.waitFor("id:nav:bot:b1");
-  expect(app.shows("id:nav:topics:b1")).toBe(false);
-  expect(app.shows("id:new-topic:b1")).toBe(false);
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:nav:topics:b1");
-  const rows = ["nav:topic:bot-b1.topic-1", "nav:topic:bot-b1.telegram-555-7", "nav:topic:bot-b1.topic-3", "nav:topics:b1"];
-  for (const row of rows) expect(app.shows(`id:${row}`)).toBe(true);
-  expect(rows.map((row) => yOf(app, row))).toEqual(rows.map((row) => yOf(app, row)).sort((a, b) => a - b));
-  expect(yOf(app, "nav:bot:b1")).toBeLessThan(yOf(app, rows[0] ?? ""));
-  // The fourth open one and the closed one are on the All topics page only.
-  expect(app.shows("id:nav:topic:bot-b1.topic-4")).toBe(false);
-  expect(app.shows("id:nav:topic:bot-b1.topic-5")).toBe(false);
-  expect(app.texts()).toContain("All topics");
-  // A second level: the topics stand further in than the bots.
-  const bot = app.layout("id:nav:bot:b1");
-  const first = app.layout("id:nav:topic:bot-b1.topic-1");
-  expect(bot !== null && first !== null ? first.x - bot.x : -1).toBe(18);
-  // The topic that came from Telegram has the paper plane, named for a screen reader.
-  expect(app.accessibility("id:telegram:nav:topic:bot-b1.telegram-555-7")?.label).toBe("From Telegram");
-  expect(app.shows("id:telegram:nav:topic:bot-b1.topic-1")).toBe(false);
-  // Another page: the topics go.
-  await app.press("id:nav:inbox");
-  await app.waitFor("id:nav:topics:b1", { state: "gone" });
+const T1 = "bot-row:topic:bot-b1.topic-1";
+const TG = "bot-row:topic:bot-b1.telegram-555-7";
+
+/** Whether the rows stand one under another, in this order. */
+function expectInOrder(app: { layout(selector: string): { y: number } | null }, rows: readonly string[]): void {
+  const at = rows.map((row) => yOf(app, row));
+  expect(at.every((y) => y >= 0)).toBe(true);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+}
+
+/** A repeating task of bot b1 as the list of scheduled tasks and the bot's page hold it. */
+const repeating = (extra: Record<string, unknown> = {}) => ({
+  id: "s1",
+  title: "Morning merges check",
+  owner: { type: "bot", id: "b1" },
+  start: { type: "every", everyMs: 86_400_000 },
+  paused: true,
+  confirmed: true,
+  runCount: 0,
+  failedCount: 0,
+  runs: [],
+  ...extra,
 });
 
-test("the plus on the open bot's row makes a topic and opens it: the bot, New topic, and what a topic is", async () => {
+/** The server's page of the bot with this repeating task and, if given, its run that waits. */
+function withScheduled(w: World, waiting?: unknown): World {
+  w.scheduled = [repeating()];
+  w.botPage = () => ({ body: { ...botPageOf(w), scheduled: [{ scheduled: repeating(), ...(waiting === undefined ? {} : { waiting }) }] } });
+  return w;
+}
+
+test("a bot's page is a column beside its chat: Main, Tasks, Topics, Scheduled; the sidebar holds no topic", async () => {
+  const w = withScheduled(topicWorld());
+  w.tasks = [task("t2", "working", { title: "Keep going", owner: { type: "bot", id: "b1" } })];
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:bot-column >> id:bot-row:scheduled:s1");
+  const rows = ["bot-row:main", "group:tasks", "bot-row:task:t2", "group:topics", T1, TG, "bot-row:topic:bot-b1.topic-3", "bot-row:topic:bot-b1.topic-4", "bot-row:all-topics", "group:scheduled", "bot-row:scheduled:s1"];
+  expectInOrder(app, rows);
+  expect(app.shows("id:bot-row:main >> text:Main")).toBe(true);
+  expect(app.accessibility("id:bot-row:main")?.selected).toBe(true);
+  expect(app.shows("id:group:topics >> text:4")).toBe(true);
+  expect(app.shows("id:bot-row:topic:bot-b1.topic-5")).toBe(false);
+  // The topic that came from Telegram has the paper plane, named for a screen reader.
+  expect(app.accessibility(`id:telegram:${TG}`)?.label).toBe("From Telegram");
+  expect(app.shows(`id:telegram:${T1}`)).toBe(false);
+  expect(app.shows("id:sidebar >> text:Release notes")).toBe(false);
+  expect(app.shows("id:sidebar >> text:All topics")).toBe(false);
+});
+
+test("a bot with no task and no repeating task shows Main and Topics only, with the plus and the line of what a topic is", async () => {
+  const w = running();
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:topics-none");
+  expect(app.texts()).toContain("A topic is a chat of its own. Scout keeps the same memory and tools in every topic.");
+  expect(app.shows("id:new-topic")).toBe(true);
+  expect(app.shows("id:group:tasks")).toBe(false);
+  expect(app.shows("id:group:scheduled")).toBe(false);
+  expect(app.shows("id:bot-row:all-topics")).toBe(false);
+});
+
+test("three tasks are shown, the ones that wait for the person first, and the rest open in place behind one row", async () => {
   const w = topicWorld();
+  const own = (id: string, state: TaskState, at: number) => task(id, state, { title: `task ${id}`, updatedAt: at, owner: { type: "bot", id: "b1" } });
+  w.tasks = [own("a", "working", 5), own("b", "queued", 4), own("c", "pending", 1), own("d", "working", 3), own("e", "working", 2), own("f", "done", 9)];
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:bot-row:more >> text:+2");
+  expectInOrder(app, ["bot-row:task:c", "bot-row:task:a", "bot-row:task:b", "bot-row:more", "group:topics"]);
+  expect(app.shows("id:bot-row:task:d")).toBe(false);
+  expect(app.shows("id:bot-row:task:f")).toBe(false);
+  expect(app.shows("id:group:tasks >> text:5")).toBe(true);
+  await app.press("id:bot-row:more");
+  await app.waitFor("id:bot-row:task:e");
+  expect(app.shows("id:bot-row:more")).toBe(false);
+  expectInOrder(app, ["bot-row:task:b", "bot-row:task:d", "bot-row:task:e", "group:topics"]);
+});
+
+test("a press on a row changes what is beside the column, which keeps its place", async () => {
+  const w = topicWorld();
+  w.topics = Array.from({ length: 20 }, (_, index) => topic(index + 10, `topic ${index + 10}`, 100 - index));
+  for (let n = 10; n < 30; n += 1) w.chats.set(`bot-b1.topic-${n}`, { id: `bot-b1.topic-${n}`, kind: "bot", owner: "b1", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" });
   const app = await openApp(w);
   await app.press("id:nav:bot:b1");
-  await app.waitFor("id:new-topic:b1");
-  expect(app.accessibility("id:new-topic:b1")?.label).toBe("New topic");
-  await app.press("id:new-topic:b1");
+  await app.waitFor("id:bot-row:all-topics");
+  await app.scroll("id:bot-column-scroll", 400);
+  await app.waitUntil(() => yOf(app, "bot-row:main") < 0);
+  const before = yOf(app, "bot-row:topic:bot-b1.topic-20");
+  await app.press("id:bot-row:topic:bot-b1.topic-20");
+  await app.waitFor("id:topic:bot-b1.topic-20");
+  expect(app.accessibility("id:bot-row:topic:bot-b1.topic-20")?.selected).toBe(true);
+  expect(yOf(app, "bot-row:topic:bot-b1.topic-20")).toBe(before);
+  expect(app.shows("id:bot-column")).toBe(true);
+});
+
+test("a task's row opens its chat beside the column, and the bot's name goes back", async () => {
+  const w = topicWorld();
+  const own = task("t2", "working", { title: "Keep going", owner: { type: "bot", id: "b1" } });
+  w.tasks = [own];
+  w.chats.set("chat-t2", { id: "chat-t2", kind: "task", owner: "t2", agent: "claude", task: own, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }], questions: [], answered: [], lastEventId: "1" });
+  const app = await openOn("bot:b1", w);
+  await app.press("id:bot-row:task:t2");
+  await app.waitFor("id:detail >> id:message:m1");
+  expect(app.shows("id:bot-column")).toBe(true);
+  expect(app.accessibility("id:bot-row:task:t2")?.selected).toBe(true);
+  expect(app.shows("id:back")).toBe(false);
+  await app.press("id:crumb-bot");
+  await app.waitFor("id:bot-menu:b1");
+  expect(app.accessibility("id:bot-row:main")?.selected).toBe(true);
+});
+
+test("a repeating task's row says Paused and the run that waits, and opens its page beside the column", async () => {
+  const w = withScheduled(topicWorld(), task("r1", "pending", { owner: { type: "bot", id: "b1" } }));
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:bot-row:scheduled:s1");
+  expect(app.shows("id:bot-row:scheduled:s1 >> text:Paused")).toBe(true);
+  expect(app.shows("id:result:s1 >> text:waiting for you")).toBe(true);
+  expect(app.shows("id:bot-row:task:r1")).toBe(false);
+  await app.press("id:bot-row:scheduled:s1");
+  await app.waitFor("id:detail >> id:crumb-bot");
+  expect(app.shows("id:bot-column")).toBe(true);
+  expect(app.accessibility("id:bot-row:scheduled:s1")?.selected).toBe(true);
+  // The bot's name stands where it does over its other pages: the page draws no sheet of its own in the bot's.
+  expect(inPane(app, "id:detail", "id:crumb").x).toBe(TOOLBAR_SIDE);
+});
+
+test("the plus of Topics makes a topic and opens it: the bot, New topic, and what a topic is", async () => {
+  const w = topicWorld();
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:new-topic");
+  expect(app.accessibility("id:new-topic")?.label).toBe("New topic");
+  await app.press("id:new-topic");
   await app.waitFor("id:topic:bot-b1.topic-6");
   expect(w.topicCalls).toEqual(["make b1 {}"]);
   await app.waitFor("id:topic-empty");
@@ -9447,18 +9581,16 @@ test("the plus on the open bot's row makes a topic and opens it: the bot, New to
   expect(app.shows("id:topic-empty >> text:New topic")).toBe(true);
   expect(app.accessibility("id:crumb-bot")?.label).toBe("Scout");
   expect(app.accessibility("id:topic-title")?.name).toBe("New topic");
-  // The new topic is the most recently used: it stands first under the bot, and it is the open page.
-  await app.waitFor("id:nav:topic:bot-b1.topic-6");
-  expect(yOf(app, "nav:topic:bot-b1.topic-6")).toBeLessThan(yOf(app, "nav:topic:bot-b1.topic-1"));
-  expect(app.accessibility("id:nav:topic:bot-b1.topic-6")?.selected).toBe(true);
+  // The new topic is the most recently used: it stands first, and it is the open page.
+  await app.waitFor("id:bot-row:topic:bot-b1.topic-6");
+  expectInOrder(app, ["bot-row:topic:bot-b1.topic-6", T1]);
+  expect(app.accessibility("id:bot-row:topic:bot-b1.topic-6")?.selected).toBe(true);
 });
 
 test("a topic's page: the bot and the topic in the toolbar, From Telegram, and the menu's Rename in place and Close topic", async () => {
   const w = topicWorld();
-  const app = await openApp(w);
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:nav:topic:bot-b1.telegram-555-7");
-  await app.press("id:nav:topic:bot-b1.telegram-555-7");
+  const app = await openOn("bot:b1", w);
+  await app.press(`id:${TG}`);
   await app.waitFor("id:topic:bot-b1.telegram-555-7");
   expect(app.accessibility("id:crumb-bot")?.label).toBe("Scout");
   expect(app.accessibility("id:topic-title")?.name).toBe("Morning merges");
@@ -9482,48 +9614,52 @@ test("a topic's page: the bot and the topic in the toolbar, From Telegram, and t
   await app.waitFor("id:rename-input", { state: "gone" });
   expect(w.topicCalls).toEqual(['rename bot-b1.telegram-555-7 {"title":"Merges"}']);
   await app.waitFor("id:toolbar >> text:Merges");
-  await app.waitFor("id:nav:topic:bot-b1.telegram-555-7 >> text:Merges");
-  // Close topic: it leaves the sidebar, and the bot's page opens.
+  await app.waitFor(`id:${TG} >> text:Merges`);
+  // Close topic: it leaves the list, and the bot's own chat opens.
   await app.press("id:topic-menu:bot-b1.telegram-555-7");
   await app.press("id:topic-menu:bot-b1.telegram-555-7:close");
-  await app.waitFor("id:nav:topic:bot-b1.telegram-555-7", { state: "gone" });
+  await app.waitFor(`id:${TG}`, { state: "gone" });
   expect(w.topicCalls.at(-1)).toBe("close bot-b1.telegram-555-7");
   await app.waitFor("id:settings:b1");
-  // The fourth open topic takes its place under the bot.
-  await app.waitFor("id:nav:topic:bot-b1.topic-4");
 });
 
-test("the pointer over a topic's row shows its menu in place of the Telegram mark", async () => {
+test("a topic's row has its menu under the pointer: Rename opens the title in edit, and Close topic takes the row away", async () => {
   const w = topicWorld();
-  const app = await openApp(w);
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:telegram:nav:topic:bot-b1.telegram-555-7");
-  expect(app.shows("id:menu:nav:topic:bot-b1.telegram-555-7")).toBe(false);
-  await app.hover("id:row:nav:topic:bot-b1.telegram-555-7");
-  await app.waitFor("id:menu:nav:topic:bot-b1.telegram-555-7");
-  expect(app.shows("id:telegram:nav:topic:bot-b1.telegram-555-7")).toBe(false);
-  await app.press("id:menu:nav:topic:bot-b1.telegram-555-7");
-  await app.waitFor("id:menu:nav:topic:bot-b1.telegram-555-7:rename");
+  const app = await openOn("bot:b1", w);
+  await app.waitFor(`id:${TG}`);
+  expect(app.shows(`id:menu:${TG}`)).toBe(false);
+  await app.hover(`id:${TG}`);
+  await app.waitFor(`id:menu:${TG}`);
+  await app.press(`id:menu:${TG}`);
+  await app.waitFor(`id:menu:${TG}:rename`);
   expect(app.texts()).toContain("Rename");
   expect(app.texts()).toContain("Close topic");
-  // Rename from the sidebar opens the topic with its title in edit.
-  await app.press("id:menu:nav:topic:bot-b1.telegram-555-7:rename");
+  await app.press(`id:menu:${TG}:rename`);
   await app.waitFor("id:rename-input");
   expect(app.value("id:rename-input")).toBe("Morning merges");
+  await app.press("id:rename-cancel");
+  await app.hover(`id:${T1}`);
+  await app.press(`id:menu:${T1}`);
+  await app.press(`id:menu:${T1}:close`);
+  await app.waitFor(`id:${T1}`, { state: "gone" });
+  expect(w.topicCalls).toEqual(["close bot-b1.topic-1"]);
+  // The open page is another topic: it stays.
+  expect(app.shows("id:topic:bot-b1.telegram-555-7")).toBe(true);
 });
 
 for (const end of ["rename-cancel", "rename-save"]) {
-  test(`Rename from the sidebar's menu opens the field again on the same topic after ${end}, and it stays shut until asked`, async () => {
+  test(`Rename from a row's menu opens the field again on the same topic after ${end}, and it stays shut until asked`, async () => {
     const w = topicWorld();
     w.changeStreams = [changesAt({ after: 5_000, event: { type: "bot", bot: "b1" } })];
-    const app = await openApp(w);
-    await app.press("id:nav:bot:b1");
-    await app.waitFor("id:nav:topic:bot-b1.topic-1");
+    const app = await openOn("bot:b1", w);
+    await app.waitFor(`id:${T1}`);
     const rename = async (): Promise<void> => {
-      await app.hover("id:row:nav:topic:bot-b1.topic-1");
-      await app.press("id:menu:nav:topic:bot-b1.topic-1");
-      await app.press("id:menu:nav:topic:bot-b1.topic-1:rename");
+      await app.hover(`id:${T1}`);
+      await app.press(`id:menu:${T1}`);
+      await app.press(`id:menu:${T1}:rename`);
       await app.waitFor("id:rename-input");
+      // The topic's page is read after the press: the field holds the title once it is.
+      await app.waitUntil(() => app.value("id:rename-input") === "Release notes");
     };
     await rename();
     await app.press(`id:${end}`);
@@ -9538,55 +9674,34 @@ for (const end of ["rename-cancel", "rename-save"]) {
   });
 }
 
-test("a closed topic opened from All topics is not under the bot", async () => {
+test("a closed topic opened from All topics is not in the column", async () => {
   const w = topicWorld();
-  const app = await openApp(w);
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:nav:topics:b1");
-  await app.press("id:nav:topics:b1");
+  const app = await openOn("bot:b1", w);
+  await app.press("id:bot-row:all-topics");
   await app.press("id:open-topic:bot-b1.topic-5");
   await app.waitFor("id:topic:bot-b1.topic-5");
-  expect(app.shows("id:nav:topic:bot-b1.topic-1")).toBe(true);
-  expect(app.shows("id:nav:topic:bot-b1.topic-5")).toBe(false);
+  expect(app.shows(`id:${T1}`)).toBe(true);
+  expect(app.shows("id:bot-row:topic:bot-b1.topic-5")).toBe(false);
 });
 
 test("a topic's page tells the app when its stream is reconnecting, as a bot's chat does", async () => {
   const w = topicWorld();
   w.chatStreams.set("bot-b1.topic-1", { body: "" });
-  const app = await openApp(w);
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:nav:topic:bot-b1.topic-1");
-  await app.press("id:nav:topic:bot-b1.topic-1");
+  const app = await openOn("bot:b1", w);
+  await app.press(`id:${T1}`);
   await app.waitFor("id:nav:server >> text:Reconnecting…");
-});
-
-test("the second level's line starts at the bot's row and turns into each topic's middle", async () => {
-  const app = await openApp(topicWorld());
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:nav:topics:b1");
-  const parent = box(app, "id:nav:bot:b1");
-  const first = box(app, "id:nav:topic:bot-b1.topic-1");
-  const lead = box(app, "id:branch-lead:nav:bot:b1");
-  expect(lead).toMatchObject({ y: parent.y + parent.height, height: 1, width: 50 });
-  const piece = box(app, "id:branch:nav:topic:bot-b1.topic-1");
-  expect(piece).toMatchObject({ x: lead.x, y: lead.y + lead.height, width: 50, height: 31 });
-  expect(piece.y).toBe(first.y);
 });
 
 test("All topics: Topics, New topic, the groups Open and Closed, and Open again", async () => {
   const w = topicWorld();
-  const app = await openApp(w);
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:nav:topics:b1");
-  await app.press("id:nav:topics:b1");
+  const app = await openOn("bot:b1", w);
+  await app.press("id:bot-row:all-topics");
   await app.waitFor("id:topics:b1");
-  expect(app.texts().filter((line) => line === "Topics")).toHaveLength(2);
+  expect(app.accessibility("id:bot-row:all-topics")?.selected).toBe(true);
   expect(app.shows("id:topics-new >> text:New topic")).toBe(true);
   expect(app.shows("id:topics-open >> text:Open")).toBe(true);
   expect(app.shows("id:topics-closed >> text:Closed")).toBe(true);
-  const open = ["topic-1", "telegram-555-7", "topic-3", "topic-4"].map((id) => `topic-row:bot-b1.${id}`);
-  expect(open.map((row) => yOf(app, row))).toEqual(open.map((row) => yOf(app, row)).sort((a, b) => a - b));
-  expect(yOf(app, "topic-row:bot-b1.topic-5")).toBeGreaterThan(yOf(app, "topic-row:bot-b1.topic-4"));
+  expectInOrder(app, ["topic-1", "telegram-555-7", "topic-3", "topic-4", "topic-5"].map((id) => `topic-row:bot-b1.${id}`));
   // Each row: its title, its last line, the mark, the time and its menu; a closed one has Open again.
   expect(app.shows("id:topic-row:bot-b1.topic-1 >> text:Release notes")).toBe(true);
   expect(app.shows("id:topic-row:bot-b1.topic-1 >> text:last of 1")).toBe(true);
@@ -9597,37 +9712,80 @@ test("All topics: Topics, New topic, the groups Open and Closed, and Open again"
   await app.press("id:open-again:bot-b1.topic-5");
   await app.waitFor("id:open-again:bot-b1.topic-5", { state: "gone" });
   expect(w.topicCalls).toEqual(["open bot-b1.topic-5"]);
-  // Opened again it is the most recently used open one: it is back under the bot.
-  await app.waitFor("id:nav:topic:bot-b1.topic-5");
+  // Opened again it is back in the column.
+  await app.waitFor("id:bot-row:topic:bot-b1.topic-5");
   await app.press("id:topics-new");
   await app.waitFor("id:topic:bot-b1.topic-6");
   expect(w.topicCalls.at(-1)).toBe("make b1 {}");
 });
 
-test("the bot's chat has the menu with New topic, and Start a new chat is gone", async () => {
+test("the menu of the bot's chat holds Tasks; New topic is not in it, and Start a new chat is gone", async () => {
   const w = topicWorld();
-  const app = await openApp(w);
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:bot-menu:b1");
+  const app = await openOn("bot:b1", w);
   await app.press("id:bot-menu:b1");
-  await app.waitFor("id:bot-menu:b1:new");
-  expect(app.texts()).toContain("New topic");
+  await app.waitFor("id:bot-menu:b1:tasks");
+  expect(app.shows("id:bot-menu:b1:new")).toBe(false);
   expect(app.texts()).not.toContain("Start a new chat");
-  await app.press("id:bot-menu:b1:new");
-  await app.waitFor("id:topic:bot-b1.topic-6");
-  expect(w.topicCalls).toEqual(["make b1 {}"]);
 });
 
 test("a change of the open bot's topics is read again at once", async () => {
   const w = topicWorld();
   w.changeStreams = [changesAt({ after: 5_000, event: { type: "topics", bot: "b1" } })];
-  const app = await openApp(w);
-  await app.press("id:nav:bot:b1");
-  await app.waitFor("id:nav:topic:bot-b1.topic-1");
+  const app = await openOn("bot:b1", w);
+  await app.waitFor(`id:${T1}`);
   w.topics = [topic(7, "From the phone", 900, { chat: "bot-b1.telegram-555-9", fromTelegram: true }), ...w.topics];
   await app.clock?.runFor(6_000);
-  await app.waitFor("id:nav:topic:bot-b1.telegram-555-9");
-  expect(yOf(app, "nav:topic:bot-b1.telegram-555-9")).toBeLessThan(yOf(app, "nav:topic:bot-b1.topic-1"));
+  await app.waitFor("id:bot-row:topic:bot-b1.telegram-555-9");
+  expectInOrder(app, ["bot-row:topic:bot-b1.telegram-555-9", T1]);
+});
+
+test("in a narrow window there is no column: the bot's name opens the same list, and a press on a row closes it", async () => {
+  const w = topicWorld();
+  const app = await openApp(w, { width: 640 });
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:bot-name");
+  expect(app.shows("id:bot-column")).toBe(false);
+  expect(app.shows("id:bot-popover")).toBe(false);
+  await app.press("id:bot-name");
+  await app.waitFor("id:bot-popover >> id:bot-row:main");
+  expect(app.accessibility("id:bot-popover")?.role).toBe("dialog");
+  await app.press(`id:bot-popover >> id:${T1}`);
+  await app.waitFor("id:topic:bot-b1.topic-1");
+  await app.waitFor("id:bot-popover", { state: "gone" });
+  await app.press("id:bot-name");
+  await app.waitFor("id:bot-popover >> id:bot-row:main");
+  expect(app.accessibility(`id:bot-popover >> id:${T1}`)?.selected).toBe(true);
+  // The open row too.
+  await app.press(`id:bot-popover >> id:${T1}`);
+  await app.waitFor("id:bot-popover", { state: "gone" });
+});
+
+test("a refused New topic in a narrow window says why in the list", async () => {
+  const w = topicWorld();
+  const refused = { [`POST ${LOCAL}/v1/bots/*/topics`]: () => ({ status: 409, body: { message: "no more topics" } }) };
+  const app = await openApp(w, { width: 640, network: refused });
+  await app.press("id:nav:bot:b1");
+  await app.press("id:bot-name");
+  await app.press("id:bot-popover >> id:new-topic");
+  await app.waitFor("id:bot-popover >> text:no more topics");
+});
+
+test("a bot's row has the dot while a chat of it waits for the person, and says so", async () => {
+  const w = topicWorld();
+  w.inbox = [{ kind: "question", chat: "bot-b1.topic-1", question: { id: "q1", text: "Which one?", askedAt: 1 } }];
+  w.changeStreams = [changesAt({ after: 5_000, event: { type: "question", chat: "bot-b1.topic-1", question: "q1" } })];
+  const app = await openApp(w);
+  await app.waitFor("id:dot:nav:bot:b1");
+  expect(app.accessibility("id:nav:bot:b1")?.label).toBe("Scout, waiting for you");
+  // The narrow sidebar says it too.
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+  expect(app.shows("id:dot:nav:bot:b1")).toBe(true);
+  expect(app.accessibility("id:nav:bot:b1")?.label).toBe("Scout, waiting for you");
+  w.inbox = [];
+  await app.clock?.runFor(6_000);
+  await app.waitFor("id:dot:nav:bot:b1", { state: "gone" });
+  expect(app.accessibility("id:nav:bot:b1")?.label).toBe("Scout");
 });
 
 test("the topics in Chinese", async () => {
@@ -9635,11 +9793,10 @@ test("the topics in Chinese", async () => {
   w.topics = [topic(1, undefined, 50), ...w.topics.filter((one) => one["chat"] !== "bot-b1.topic-1")];
   const app = await openApp(w, { languages: ["zh-CN"] });
   await app.press("id:nav:bot:b1");
-  await app.waitFor("id:nav:topics:b1");
-  expect(app.shows("id:nav:topics:b1 >> text:全部话题")).toBe(true);
-  expect(app.shows("id:nav:topic:bot-b1.topic-1 >> text:新话题")).toBe(true);
-  expect(app.accessibility("id:telegram:nav:topic:bot-b1.telegram-555-7")?.label).toBe("来自 Telegram");
-  await app.press("id:nav:topic:bot-b1.topic-1");
+  await app.waitFor("id:bot-row:all-topics >> text:全部话题");
+  expect(app.shows(`id:${T1} >> text:新话题`)).toBe(true);
+  expect(app.accessibility(`id:telegram:${TG}`)?.label).toBe("来自 Telegram");
+  await app.press(`id:${T1}`);
   await app.waitFor("id:topic-empty");
   expect(app.texts()).toContain("每个话题是一段独立的对话。Scout 在所有话题里使用同样的记忆和工具。");
   await app.press("id:topic-menu:bot-b1.topic-1");
@@ -9647,9 +9804,8 @@ test("the topics in Chinese", async () => {
   expect(app.texts()).toContain("重命名");
   expect(app.texts()).toContain("关闭话题");
   await app.keyboard.press("escape");
-  await app.press("id:nav:topics:b1");
+  await app.press("id:bot-row:all-topics");
   await app.waitFor("id:topics:b1");
-  expect(app.texts().filter((line) => line === "话题")).toHaveLength(2);
   expect(app.shows("id:topics-new >> text:新话题")).toBe(true);
   expect(app.shows("id:topics-open >> text:进行中")).toBe(true);
   expect(app.shows("id:topics-closed >> text:已关闭")).toBe(true);
@@ -10290,7 +10446,6 @@ test("leaving a bot's chat while its turn runs and coming back keeps the turn's 
   await app.waitFor("id:working-line", { state: "gone" });
   await app.clock?.runFor(3_000);
   await app.press("id:nav:bot:b1");
-  await app.press("id:chat:b1");
   await app.waitFor("id:working-line");
   await app.waitUntil(() => says(app, "working-time", "8s"));
 });
@@ -10384,8 +10539,7 @@ test("Back from the settings opened in a topic goes to the bot's own chat, not t
   w.chats.set("chat-b1", botChat());
   w.skills = SKILLS;
   const app = await openOn("bot:b1", w);
-  await app.waitFor("id:nav:topic:bot-b1.topic-1");
-  await app.press("id:nav:topic:bot-b1.topic-1");
+  await app.press("id:bot-row:topic:bot-b1.topic-1");
   await app.waitFor("id:skills-menu");
   await app.press("id:skills-menu");
   await app.waitFor("id:manage-skills");
