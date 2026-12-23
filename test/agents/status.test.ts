@@ -330,6 +330,18 @@ describe("the agents' status", () => {
     }
   });
 
+  test("with no folders given, a program in a usual folder of the person's home is found", async () => {
+    const root = await tempRoot();
+    const userHome = join(root, "user");
+    writeProgram(join(userHome, ".local", "bin"), "agy", "#!/bin/sh\nexit 0\n");
+    const { service } = await serviceAt(root, { clock: manualClock(), path: "", userHome, folders: undefined });
+    try {
+      expect(await settled(service, "agy", "logged-in")).toMatchObject({ state: "logged-in", installed: true });
+    } finally {
+      service.close();
+    }
+  });
+
   test("on a Mac a git stub is missing, asks xcode-select -p and never opens the installer", async () => {
     const root = await tempRoot();
     const clock = manualClock();

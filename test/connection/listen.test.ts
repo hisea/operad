@@ -82,7 +82,8 @@ describe("the addresses the server listens on", () => {
 
   test("a private address no interface has is refused", () => {
     const result = checkListenAddresses(["10.9.8.7"], HERE);
-    expect(result).toEqual({ ok: false, message: "cannot listen on 10.9.8.7: this machine has no such address" });
+    const reason = "this machine has no such address";
+    expect(result).toEqual({ ok: false, message: `cannot listen on 10.9.8.7: ${reason}`, index: 0, reason });
     expect(checkListenAddresses(["127.0.0.2"], HERE).ok).toBe(false);
   });
 

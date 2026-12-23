@@ -787,7 +787,7 @@
     "/v1/settings/agents/watch": {
       "get": {
         "operationId": "watchAgentStatus",
-        "summary": "The stream the settings agents page holds while it is visible, as server-sent events. While it is open the agents' statuses are asked again; an event says an agent's state changed. Closing it stops the checks.",
+        "summary": "The stream the settings agents page holds while it is visible, as server-sent events. While it is open the agents' statuses are asked again; an event is sent once when it opens and when an agent's state changed. Closing it, or revoking the client's token, stops the checks.",
         "responses": {
           "200": { "description": "The stream.", "content": { "text/event-stream": { "schema": { "$ref": "#/components/schemas/ChangeEvent" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }

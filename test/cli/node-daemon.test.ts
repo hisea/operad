@@ -5,7 +5,7 @@ import { runDaemon } from "../../src/cli/node-daemon.ts";
 import { makeKeyPair, NODE_HEARTBEAT_MS, NODE_MISSED_HEARTBEATS } from "../../src/connection/node-crypto.ts";
 import { createJoinCode, loadServerKey, useJoinCode } from "../../src/connection/node-keys.ts";
 import { startNodeLink } from "../../src/connection/node-link.ts";
-import { COMMIT_FILE, sourceCommit } from "../../src/connection/node-version.ts";
+import { COMMIT_FILE, sourceCommit, sourceCommitAsync } from "../../src/connection/node-version.ts";
 import { openStore } from "../../src/store/index.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
 
@@ -78,6 +78,7 @@ describe("the version an unpacked copy runs", () => {
     const root = await tempRoot("operad-copy-");
     writeFileSync(join(root, COMMIT_FILE), `${COMMIT}\n`);
     expect(sourceCommit(root)).toBe(COMMIT);
+    expect(await sourceCommitAsync(root)).toBe(COMMIT);
   });
 
   test("is unknown when the file names no commit and there is no git folder", async () => {
@@ -87,6 +88,7 @@ describe("the version an unpacked copy runs", () => {
     const bare = await tempRoot("operad-copy-");
     mkdirSync(join(bare, "bin"));
     expect(sourceCommit(bare)).toBeUndefined();
+    expect(await sourceCommitAsync(bare)).toBeUndefined();
   });
 
   test("is git's HEAD in a checkout", async () => {
@@ -101,5 +103,8 @@ describe("the version an unpacked copy runs", () => {
     git("add", ".");
     git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "one");
     expect(sourceCommit(root)).toBe(git("rev-parse", "HEAD"));
+    expect(await sourceCommitAsync(root)).toBe(git("rev-parse", "HEAD"));
+    // An aborted read has no answer.
+    expect(await sourceCommitAsync(root, AbortSignal.abort())).toBeUndefined();
   });
 });
