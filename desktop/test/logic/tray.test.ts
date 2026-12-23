@@ -209,7 +209,7 @@ describe("the panel's agent rows", () => {
     expect(claude?.windows.map((window) => [window.name, window.shareText, window.reset])).toEqual([
       ["5h", "60% left", "2h 5m"],
       ["7d", "45% left", "3d"],
-      ["7d opus", "20% left", "4d"],
+      ["7d, opus", "20% left", "4d"],
     ]);
     expect(claude?.note).toBeUndefined();
     expect(codex).toMatchObject({ id: "codex", share: 12, shareText: "12% left", low: true, reset: "40m" });
