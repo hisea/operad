@@ -9493,6 +9493,17 @@ test("a bot's page is a column beside its chat: Main, Tasks, Topics, Scheduled; 
   expect(app.shows("id:sidebar >> text:All topics")).toBe(false);
 });
 
+test("a bot's page gives the first row room for its selected border", async () => {
+  const w = topicWorld();
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:bot-column >> id:bot-row:main");
+  const scroll = app.layout("id:bot-column-scroll");
+  const first = app.layout("id:bot-row:main");
+  expect(scroll !== null && first !== null).toBe(true);
+  if (scroll === null || first === null) return;
+  expect(first.y - scroll.y).toBeGreaterThanOrEqual(2);
+});
+
 test("a bot with no task and no repeating task shows Main and Topics only, with the plus and the line of what a topic is", async () => {
   const w = running();
   const app = await openOn("bot:b1", w);
