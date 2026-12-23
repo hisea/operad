@@ -397,3 +397,33 @@ Updated 2026-12-23 (after 261222-w6x7 and three choices of the owner):
   and its line `ok` at 55%, 1.5px. Closed to 72px the icon keeps the fill and
   the line. No new token. The menu bar's menu keeps its plain line. Boards:
   `SidebarUpdateOutlined` in the four themes, with the measured contrast.
+
+Updated 2026-12-23, three things the owner answered with one "可以" in the
+design session:
+
+- **The versions at the bottom of Settings.** `SettingsVersion` (light and
+  dark) and `SettingsVersionStates`: at the bottom of the left column of
+  Settings one button of two weak lines, 12 on 16, "operad 0.7.2792" and "This
+  computer 0.7.2792". Under the pointer `ink` at 5% and the copy icon; after a
+  press the check in `ok` for 1.5 seconds, as the task id; not connected, only
+  the app's line. A press copies both lines as one text. No new word. The
+  phone's board is `ios/design/boards/SettingsVersion`.
+- **The first start while it loads.** `FirstOpenBusy` (light and dark): after
+  Yes the dialog stays, Yes shows the pulsing dot the app already has and No is
+  disabled, until Get started can be shown. The canvas also holds a second way
+  (Get started shown at once with every agent "Checking"); the first is taken
+  here by the design session's reading of the owner's one-word answer to a
+  question of two ways, so the owner may still correct it.
+- **Open a task's folder in an editor** (desktop only). `TaskEditor` (light
+  and dark) and `TaskEditorStates`: a round icon button of 30 on the opened
+  task's bar, left of More actions, with the app's own tooltip. It is not
+  drawn when the folder is not on this Mac or is gone, and it works while an
+  agent works in the folder. `SettingsEditor` (light and dark) and
+  `SettingsEditorNone`: a page "Editor" at the end of the column of Settings
+  with the editors found on this Mac as a list of one choice and a button for
+  another app; with no editor chosen a press on the task's button opens this
+  page. The board draws the tooltip's ground as the menu's; the app follows
+  nsh there. Words, approved in English by the owner on 2026-12-23: "Open in
+  editor", "Editor", "A task's folder opens in this app." and "Other app…".
+  In Chinese 在编辑器中打开 is approved; 编辑器, 任务的文件夹会在这个应用中打开。
+  and 其他应用… are proposed and not yet approved.
