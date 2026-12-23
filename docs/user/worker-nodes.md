@@ -74,6 +74,7 @@ Once a node has joined, **Settings** in the desktop app lists it under **Worker 
 
 ## When it does not work
 
+- Its log (on Linux `journalctl --user`, on a Mac the log file in its folder) says `could not move to the service …`: the node still works, on the service with the earlier name. Run the command the line gives, on the node: in a terminal it is `bun ~/.operad-node/current/bin/operad.ts node join <server> --dir ~/.operad-node`. It removes the earlier service and installs the new one.
 - It stays away: check that the machine is on, that Tailscale runs on both sides, and that the node's service runs.
 - `… (on worker node "linux", run: …)`: the agent is not signed in there. Run that command on the node.
 - `the agent process on worker node "linux" ended without a result`: the words after it are the agent's own.

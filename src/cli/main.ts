@@ -54,6 +54,7 @@ import { clearServeStopping, readRunFile, startServe, writeServeStopping } from 
 import {
   DEFAULT_SERVICE_LABEL,
   installService,
+  presentService,
   realServiceHost,
   restartService,
   servicePathForInstall,
@@ -63,6 +64,7 @@ import {
   type ServiceHost,
   type ServiceSpec,
 } from "./service.ts";
+import { EARLIER_SERVICE_LABEL } from "./earlier-names.ts";
 
 const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>|join-code --node <name>|rename-project <old> <new> [--path <folder>]] | doctor | pair [--url <url>] [--name <name>] [--show-token] | mcp --url <url>`;
 
@@ -127,6 +129,8 @@ export function serviceSpecOf(settings: Settings, env: Env, platform: NodeJS.Pla
   return {
     platform,
     label: env.OPERAD_SERVICE_LABEL ?? DEFAULT_SERVICE_LABEL,
+    // A label of one's own is another service: it takes the place of none.
+    replaces: env.OPERAD_SERVICE_LABEL === undefined ? EARLIER_SERVICE_LABEL : undefined,
     program: [process.execPath, script],
     home: settings.home,
     port: settings.port,
@@ -595,7 +599,7 @@ export async function main(
     };
     const spec = serviceSpecOf(settings, env, options.platform);
     if (command === "doctor") {
-      const lines = await runDoctor({ ...settings, service: spec, host, path: env.PATH });
+      const lines = await runDoctor({ ...settings, service: presentService(spec, host), host, path: env.PATH });
       for (const line of lines) say(formatDoctorLine(line));
       return lines.every((line) => line.ok) ? 0 : 1;
     }
@@ -618,7 +622,7 @@ export async function main(
         await serveForeground(settings, options);
         return 0;
       case "stop":
-        await serveStop(settings, spec, host, {
+        await serveStop(settings, presentService(spec, host), host, {
           io,
           ...(options.clock === undefined ? {} : { clock: options.clock }),
           ...(options.alive === undefined ? {} : { alive: options.alive }),
@@ -627,8 +631,9 @@ export async function main(
         });
         return 0;
       case "restart": {
-        if (!(await serviceStatus(spec, host)).installed) throw new Error("no service is installed; run operad serve install");
-        await restartService(spec, host);
+        const present = presentService(spec, host);
+        if (!(await serviceStatus(present, host)).installed) throw new Error("no service is installed; run operad serve install");
+        await restartService(present, host);
         say("restarted");
         return 0;
       }
@@ -639,14 +644,17 @@ export async function main(
           exists: (candidate) => host.exists(candidate),
           fromTerminal: options.isTTY ?? isatty(1),
         });
-        await installService({ ...spec, path }, host);
+        const kept = await installService({ ...spec, path }, host);
+        if (kept !== undefined) io.write(`${kept}\n`);
         say(`installed service ${spec.label} for ${settings.home} on port ${settings.port}`);
         return 0;
       }
-      case "uninstall":
-        await uninstallService(spec, host);
+      case "uninstall": {
+        const kept = await uninstallService(spec, host);
+        if (kept !== undefined) io.write(`${kept}\n`);
         say(`removed service ${spec.label}`);
         return 0;
+      }
       case "token":
         await serveToken(args, settings);
         return 0;

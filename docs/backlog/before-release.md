@@ -30,17 +30,36 @@ with a test that fails when the working name appears outside `docs/backlog/`,
 `docs/research/` and `MUTATIONS.md`.
 
 Done on 2026-12-20 (owner decision): the default home is `~/.operad`, and the
-name is changed in code, docs, tests and the design boards' sample names. Not
-done there: the repository folder, the GitHub repository, the Claude MCP
-server name, and the service labels and app identifier that carry the name with
-a dot (`io.operad.next`, `io.operad.next.node`, the iPhone app's
-`io.operad.ios.next`); `serve install` shows the first of them. `serve` and `doctor` refuse a folder with the earlier operad's
-layout.
+name is changed in code, docs, tests and the design boards' sample names. `serve`
+and `doctor` refuse a folder with the earlier operad's layout.
+
+Done on 2026-12-22 (owner decision, task 261222-yaqr): the names with a dot. The
+server's service is `io.operad.server` (was `io.operad.next`), the worker node's
+`io.operad.node` (was `io.operad.next.node`), the iPhone app's id and keychain
+service `io.operad.ios` (was `io.operad.ios.next`).
+
+- `serve install`, `serve uninstall` and `node join` remove the service of the
+  earlier name before they install. On Linux its drop-in folder moves to the new
+  name. The desktop app moves a service it installed by itself at its next start.
+- A worker node moves by itself when it takes this version. When it cannot, it
+  stays on the old service and its log prints the command:
+  `<bun> <node folder>/current/bin/operad.ts node join <server> --dir <node folder>`.
+- A server from source keeps the old service until `serve install` is run once.
+- The iPhone app is a new app to iOS: it is signed with a profile for
+  `io.operad.ios`, installed and paired again.
+
+What still carries an old name, and why: `src/cli/earlier-names.ts` (the way
+over) and `src/platform/home-paths.ts` with its two tests (`.operad-next`: rows
+stored before 2026-12-21 hold absolute paths under it). The way over can be
+removed once no machine has a service of the earlier name.
+
+Not done: the repository folder, the GitHub repository and the Claude MCP server
+name (below).
 
 ### Steps left for the owner
 
 No tracked file outside `docs/backlog/`, `docs/research/` and `MUTATIONS.md`
-carries the working name, and `test/scripts/working-name.test.ts` keeps it so.
+carries the working name or the earlier ids, but those listed above, and `test/scripts/working-name.test.ts` keeps it so.
 It runs with the server suite: a change to documents or design boards alone
 does not run it in `scripts/verify.sh`. What is left is outside the repository.
 

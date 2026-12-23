@@ -56,7 +56,7 @@ async function doctorLines(home: string): Promise<Map<string, { ok: boolean; det
       userHome: "/nowhere",
       run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
       write: () => undefined,
-      remove: () => undefined,
+      remove: () => undefined, read: () => undefined, list: () => [],
       exists: () => false,
     },
     path: "",
