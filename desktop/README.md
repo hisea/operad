@@ -19,6 +19,7 @@ imported. The old app is retired.
 | `native/nsh-mermaid/` | the nsh module (Rust) that draws mermaid diagrams as SVG |
 | `native/nsh-keychain/` | the nsh module (Rust) that keeps secrets in the system keychain |
 | `native/nsh-appicon/` | the nsh module (Rust) that sets the running app's icon and says where its bundle's Resources are |
+| `native/nsh-apps/` | the nsh module (Rust) that says which apps are installed and shows the system's panel for choosing one |
 | `test/` | `bun:test`: `test/logic/` the logic's tests, and `test/fake.ts`, the fake of the generated client shared by the tests |
 
 ## The Native Shell app

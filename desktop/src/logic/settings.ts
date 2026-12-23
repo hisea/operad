@@ -4,6 +4,7 @@
  * the keychain). Other keys in the file are kept as they are.
  */
 import { APP_ICON_DEFAULT, isAppIcon, type AppIconLook } from "./appicon";
+import { editorFrom, type Editor } from "./editor";
 import { isTransparency, TRANSPARENCY_DEFAULT } from "./sidebarglass";
 import { FONT_PARTS, fontChoiceFrom, isScale, type FontChoice, type Scale } from "./fonts";
 import type { Choice } from "./host";
@@ -166,6 +167,16 @@ export function appIconOf(text: string | undefined): AppIconLook {
 /** The file's text with the app icon's look in it, every other key kept. */
 export function withAppIcon(text: string | undefined, look: AppIconLook): string {
   return `${JSON.stringify({ ...parsedSettings(text), appIcon: look }, null, 2)}\n`;
+}
+
+/** The editor a task's folder opens in, as the file holds it; a missing or broken one is none chosen. */
+export function editorOf(text: string | undefined): Editor | undefined {
+  return editorFrom(parsedSettings(text).editor);
+}
+
+/** The file's text with the editor chosen in it, every other key kept. */
+export function withEditor(text: string | undefined, editor: Editor): string {
+  return `${JSON.stringify({ ...parsedSettings(text), editor: { id: editor.id, name: editor.name } }, null, 2)}\n`;
 }
 
 /** Whether the person turned notifications on; off when the file does not say so. */

@@ -5,16 +5,16 @@ import { cleanLine, cleanName } from "./untrusted";
 import { WORDS } from "./words";
 
 /** The sections of the page's list, in order. Each step of the page adds its own. */
-export const SECTIONS = ["language", "theme", "appIcon", "fonts", "notifications", "tailnet", "agents", "nodes"] as const;
+export const SECTIONS = ["language", "theme", "appIcon", "fonts", "notifications", "tailnet", "agents", "nodes", "editor"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /**
  * The sections the list shows: Tailnet only when the paired server has the tailnet routes,
  * Worker nodes only when a worker node has joined it, Notifications and App icon only on a Mac, Agents only when the
- * server tells their states (an older one does not).
+ * server tells their states (an older one does not), Editor only on a Mac.
  */
-export function listedSections(tailnet: boolean, nodes = false, notifications = false, appIcon = false, agents = false): readonly Section[] {
-  return SECTIONS.filter((section) => (section !== "tailnet" || tailnet) && (section !== "nodes" || nodes) && (section !== "notifications" || notifications) && (section !== "appIcon" || appIcon) && (section !== "agents" || agents));
+export function listedSections(tailnet: boolean, nodes = false, notifications = false, appIcon = false, agents = false, editor = false): readonly Section[] {
+  return SECTIONS.filter((section) => (section !== "tailnet" || tailnet) && (section !== "nodes" || nodes) && (section !== "notifications" || notifications) && (section !== "appIcon" || appIcon) && (section !== "agents" || agents) && (section !== "editor" || editor));
 }
 
 export const SECTION_WORDS: Readonly<Record<Section, string>> = {
@@ -41,6 +41,9 @@ export const SECTION_WORDS: Readonly<Record<Section, string>> = {
   },
   get nodes() {
     return WORDS.workerNodes;
+  },
+  get editor() {
+    return WORDS.editor;
   },
 };
 

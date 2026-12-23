@@ -3,7 +3,7 @@
 // working tasks), Tasks (a full-width table grouped by state, up to 1120px),
 // and a project's or a bot's page (its tasks and sheet). Every request is the
 // generated client's.
-import { batch, cleanup, computed, effect, List, Scroll, signal, type Signal, Text, token, untracked, View, windowSize } from "nsh";
+import { batch, cleanup, computed, effect, platform, List, Scroll, signal, type Signal, Text, token, untracked, View, windowSize } from "nsh";
 import { AgentIcon } from "./agentmark";
 import { FILL, openClose, popupMotion, revealed } from "./motion";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
@@ -43,6 +43,8 @@ import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { withoutTemplates } from "../src/logic/scheduled";
 import { taskReasonText } from "../src/logic/serverlines";
 import { MENU_ITEM_CLASS } from "./choiceitem";
+import { EditorButton, openInEditor } from "./editor";
+import { folderToOpen } from "../src/logic/editor";
 import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge, closeOnReset } from "./ui";
 import { itemTime } from "../src/logic/phoneinbox";
 
@@ -77,7 +79,8 @@ export type Route =
   | { readonly page: "terminal" }
   /** The wiki, the knowledge base the bots write: read here, never changed. */
   | { readonly page: "wiki" }
-  | { readonly page: "settings" }
+  /** `section`: the page opens at Editor, from a press of the task's button with no editor chosen. */
+  | { readonly page: "settings"; readonly section?: "editor" }
   | { readonly page: "server" };
 
 export interface PageProps {
@@ -513,6 +516,8 @@ export function useTaskControls(options: {
   readonly check?: () => CheckResult | undefined;
   /** Whether the person may end a working chain now, as its detail says. */
   readonly mayAccept?: () => boolean;
+  /** The opened task's bar only: the task's folder as its detail names it, and the way to Settings at Editor. */
+  readonly editor?: { readonly folder: () => string | undefined; readonly settings: () => void };
   readonly dependents?: () => readonly TaskSummary[];
   readonly client: OperadClient;
   readonly onChange: (task: TaskSummary) => void;
@@ -559,10 +564,23 @@ export function useTaskControls(options: {
     });
   }
 
+  // The folder the bar's button opens; none, and no button, when the server names none.
+  const folder = (): string | undefined => folderToOpen(options.editor?.folder(), platform.os);
+  const openFolder = (): void => {
+    const path = folder();
+    if (path === undefined) return;
+    refusal.set(undefined);
+    void openInEditor(path).then((result) => {
+      if (result.kind === "settings") options.editor?.settings();
+      else if (result.kind === "failed") refusal.set(result.line);
+    });
+  };
+
   const toolbarActions = (): JSX.Element | null => {
     const task = options.task();
     const available = actionsOf(task);
-    if (available.length === 0) return null;
+    const editorShown = folder() !== undefined;
+    if (available.length === 0 && !editorShown) return null;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("moveToFront")) {
       moreItems.push({ action: "moveToFront", label: ACTION_WORDS.moveToFront, onSelect: calls.moveToFront });
@@ -575,6 +593,7 @@ export function useTaskControls(options: {
     const lastIsDots = !available.includes("runChecksAgain") && !doneShown;
     return (
       <View class="flex-row items-center gap-[calc(var(--u)*6)]">
+        {editorShown ? <EditorButton taskId={task.id} onPress={openFolder} edge={lastIsDots && moreItems.length === 0} /> : null}
         <MoreMenu taskId={task.id} items={moreItems} edge={lastIsDots} />
         {available.includes("runChecksAgain") ? (
           <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={calls.runChecksAgain} />
@@ -1269,11 +1288,30 @@ function InboxTaskSheet(props: {
           () => undefined,
         )
       : undefined;
+  // The folder of the task, from its detail: read again when the task has changed.
+  const folder = signal<string | undefined>(undefined);
+  const readAt = computed(() => {
+    const task = currentTask();
+    return task === undefined ? undefined : `${task.id}:${task.updatedAt}`;
+  });
+  effect(() => {
+    const at = readAt();
+    const task = untracked(currentTask);
+    if (at === undefined || task === undefined) return;
+    void props.client.readTask(task.id).then(
+      (detail) => {
+        if (untracked(readAt) === at) folder.set(detail.folder);
+      },
+      () => undefined,
+    );
+  });
+  const folderNow = (): string | undefined => folder();
   const controls =
     initialTask === undefined
       ? undefined
       : useTaskControls({
           task: () => currentTask() ?? initialTask,
+          editor: { folder: () => folderNow(), settings: () => props.go({ page: "settings", section: "editor" }) },
           check: () => props.checkOf(currentTask() ?? initialTask),
           dependents: () => props.dependentsOf(initialTask.id),
           client: props.client,

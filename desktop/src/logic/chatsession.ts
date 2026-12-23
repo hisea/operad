@@ -74,8 +74,8 @@ export type Sent =
 
 /** The parts of a task's detail a page shows: what differs elsewhere (the state, the time of the last change) changes nothing shown. */
 function shownOfDetail(detail: TaskDetail, reports: boolean): unknown {
-  const { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt } = detail;
-  return { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt, ...(reports ? { reports: detail.reports, result: detail.result } : {}) };
+  const { check, review, links, chain, mayAccept, folder, brief, instructions, instructionMessages, createdAt } = detail;
+  return { check, review, links, chain, mayAccept, folder, brief, instructions, instructionMessages, createdAt, ...(reports ? { reports: detail.reports, result: detail.result } : {}) };
 }
 
 // Whether an event can stand for a new report: the server sends no event of its own for one, so the task is read
@@ -147,6 +147,15 @@ export class ChatSession {
     this.load();
   }
 
+  /**
+   * Whether an event can follow the making of the task's folder: a round's folder may be made after the task's last
+   * event, and the message the round is given comes next. Only while the task works and no folder is named.
+   */
+  private mayHaveFolder(event: ChatEvent): boolean {
+    const detail = this.cells.untracked(this.detail);
+    return event.type === "message" && this.cells.untracked(this.view)?.task?.state === "working" && detail.state === "loaded" && detail.value.folder === undefined;
+  }
+
   /** The page was left: nothing that ends after this is shown. */
   dispose(): void {
     this.stop.abort();
@@ -201,7 +210,7 @@ export class ChatSession {
             this.events.push(event);
             if (event.data.type === "question-end") this.options.onQuestionEnd?.(event.data.question);
             if (event.data.type === "task") this.loadDetail(event.data.task.id);
-            else if (this.options.reports === true && read.task !== undefined && mayHaveReported(event.data)) this.loadDetail(read.task.id);
+            else if (read.task !== undefined && ((this.options.reports === true && mayHaveReported(event.data)) || this.mayHaveFolder(event.data))) this.loadDetail(read.task.id);
           },
           onState: (state) => {
             this.live.set(state);

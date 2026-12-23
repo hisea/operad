@@ -90,6 +90,7 @@ const PATTERN_WORDS: Readonly<Record<string, string>> = {
   "^[a-z0-9][a-z0-9_-]*$": "small letters, digits, `-` and `_`",
   "^[a-z0-9][a-z0-9-]*$": "small letters, digits and `-`",
   "^[A-Za-z0-9][A-Za-z0-9._-]*$": "letters, digits, `.`, `-` and `_`",
+  "^[A-Za-z0-9._][A-Za-z0-9._-]*$": "letters, digits, `.`, `_` and `-`, not starting with `-`",
   "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$": "letters, digits, `.`, `-` and `_`, up to 63 characters",
   "^[A-Za-z_][A-Za-z0-9_]*$": "letters, digits and `_`, not starting with a digit",
   "^[a-z][a-z0-9_]*$": "small letters, digits and `_`",

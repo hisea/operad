@@ -1477,6 +1477,7 @@
           "links": { "type": "array", "items": { "$ref": "#/components/schemas/TaskLink" }, "description": "The links the task has run, in the order they were opened." },
           "asks": { "$ref": "#/components/schemas/ApprovalAsked", "description": "What the task asks the person to approve while it is pending: an open person link, or its end waiting to be accepted." },
           "mayAccept": { "type": "boolean", "description": "True while the task works and the person may accept it all the same: its chain stands at a link of commands." },
+          "folder": { "type": "string", "description": "The absolute path of the task's worktree on the server's machine, for an app on that machine to open. Absent for a request from another machine, when the folder is not there (not made yet, or removed after the task ended), when the task's agent works on a worker node, for a bot's task, and from older servers." },
           "reports": { "type": "array", "items": { "$ref": "#/components/schemas/Report" } },
           "result": { "type": "string" },
           "check": { "$ref": "#/components/schemas/CheckResult" },

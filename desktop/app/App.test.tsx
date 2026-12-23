@@ -35,6 +35,11 @@ interface World {
   /** Whether the system refuses to set the icon. */
   iconFails: boolean;
   readonly ran: string[][];
+  /** The bundle identifiers of the apps this Mac has, and what the system's panel for choosing an app gives. */
+  apps: string[];
+  appChosen: string[];
+  /** What `open` says when it does not open a folder; unset, it opens it. */
+  openFails?: string;
   readonly trays: string[];
   /** The tray's icon each time it was set. */
   readonly trayIcons: string[];
@@ -162,6 +167,8 @@ function world(): World {
     icons: [],
     iconFails: false,
     ran: [],
+    apps: [],
+    appChosen: [],
     trays: [],
     trayIcons: [],
     menus: [],
@@ -557,6 +564,9 @@ async function openApp(
         env: {},
         run: (command: string, args: string[]) => {
           w.ran.push([command, ...args]);
+          if (command === "/usr/bin/open") {
+            return w.openFails === undefined ? { code: 0, stdout: "", stderr: "" } : { code: 1, stdout: "", stderr: `${w.openFails}\n` };
+          }
           if (args.includes("--from")) {
             const copy = `${HOME}/Library/Application Support/io.operad.desktop/server/1.0.1`;
             return { code: 0, stdout: `${JSON.stringify({ bun: `${copy}/bun`, script: `${copy}/bin/operad.ts`, service: "none", restarted: false })}\n`, stderr: "" };
@@ -568,6 +578,10 @@ async function openApp(
           }
           return { code: 0, stdout: "t-local\n", stderr: "" };
         },
+      },
+      "nsh-apps": {
+        "Apps.installed": (ids: string[]) => ids.filter((id) => w.apps.includes(id)),
+        "Apps.choose": () => w.appChosen,
       },
       "nsh-appicon": {
         "AppBundle.resources": () => w.resources,
@@ -2139,8 +2153,8 @@ test("after a change of server the line at the bottom of Settings has the new se
 test("a server too old to say its version has no line at the bottom of Settings", async () => {
   const app = await openOn("settings", running());
   await app.waitFor("id:version-line:0");
-  // One Tab stop after the sidebar's 12 buttons and the five list items: the icon shows with the ring, and Return copies.
-  for (let i = 0; i < 18; i += 1) await app.keyboard.press("tab");
+  // One Tab stop after the sidebar's 12 buttons and the six list items: the icon shows with the ring, and Return copies.
+  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
   expect(app.viewStyle("id:versions-copy-mark")?.opacity).toBe(1);
   await app.keyboard.press("enter");
   expect(app.clipboard()).toBe(`operad ${appConfig.version}`);
@@ -3085,8 +3099,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 12 sidebar buttons, the five list items and the versions to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 21; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the six list items and the versions to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 22; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -3280,8 +3294,8 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 12 sidebar buttons, the five list items, the versions, the eight swatches and the Transparency slider to Import a theme…
-  for (let i = 0; i < 28; i += 1) await first.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the six list items, the versions, the eight swatches and the Transparency slider to Import a theme…
+  for (let i = 0; i < 29; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
@@ -3292,7 +3306,7 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 30; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 31; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -3408,8 +3422,8 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 12 sidebar buttons , the five list items and the versions to the first row (the 19th stop), then two on to Chinese.
-  for (let i = 0; i < 21; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons , the six list items and the versions to the first row (the 20th stop), then two on to Chinese.
+  for (let i = 0; i < 22; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
@@ -4691,8 +4705,8 @@ test("fonts: the scale leaves the window's frame and the columns as they are", a
 test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
-  // Tab past the 12 sidebar buttons , the five list items and the versions: Interface's family, Smaller, Larger, then Reading's family.
-  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons , the six list items and the versions: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
   expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
@@ -9146,7 +9160,7 @@ function withTransparency(choice: unknown, transparency: number): World {
 const SLIDER = "id:transparency";
 
 // Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the versions, the swatches.
-const TABS_TO_TRANSPARENCY = 27;
+const TABS_TO_TRANSPARENCY = 28;
 
 async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
   await app.press("id:nav:settings");
@@ -10830,4 +10844,140 @@ test("jump: with a question docked the button stands above the dock, and in Chin
   await app.clock?.runFor(6_000);
   await app.waitFor("id:jump-dot");
   expect(app.accessibility("id:jump")?.label).toBe("跳到最新，下面有新消息");
+});
+
+const FOLDER = "/Users/p/code/alpha/.operad-worktrees/t3 with space";
+const opens = (w: World): string[][] => w.ran.filter((line) => line[0] === "/usr/bin/open");
+
+/** The app on the Tasks page with task t3 working; `folder` is what its detail says. */
+function withFolder(folder: string | undefined): World {
+  const w = running();
+  const summary = task("t3", "working", { step: "work" });
+  w.tasks = [summary];
+  w.taskDetails.set("t3", taskDetail(summary, folder === undefined ? {} : { folder }));
+  w.apps = ["dev.zed.Zed", "com.apple.dt.Xcode"];
+  return w;
+}
+
+async function editorTask(w: World) {
+  const app = await openOn("tasks", w);
+  await app.waitFor("id:open:t3");
+  // The button is the opened task's alone: the rows have none.
+  expect(app.shows("id:editor:t3")).toBe(false);
+  await app.press("id:open:t3");
+  await app.waitFor("id:more:t3");
+  return app;
+}
+
+test("an opened task whose folder the server names has the editor button, left of More actions", async () => {
+  const app = await editorTask(withFolder(FOLDER));
+  await app.waitFor("id:editor:t3");
+  expect(app.accessibility("id:editor:t3")?.label).toBe("Open in editor");
+  const button = app.layout("id:editor:t3");
+  const more = app.layout("id:more:t3");
+  if (button === null || more === null) throw new Error("no bounds");
+  expect([button.width, button.height]).toEqual([30, 30]);
+  expect(button.x + button.width).toBeLessThanOrEqual(more.x);
+});
+
+test("the editor button standing last is not shifted in a narrow window", async () => {
+  const w = withFolder(FOLDER);
+  const finished = task("t3", "done");
+  w.tasks = [finished];
+  w.taskDetails.set("t3", taskDetail(finished, { folder: FOLDER }));
+  const app = await openOn("tasks", w, { width: 640 });
+  await app.waitFor("id:filter:done");
+  await app.press("id:filter:done");
+  await app.waitFor("id:open:t3");
+  await app.press("id:open:t3");
+  await app.waitFor("id:editor:t3");
+  expect(app.count("id:more:t3")).toBe(0);
+  expect(inPane(app, "id:sheet", "id:editor:t3").right).toBe(-12);
+});
+
+test("the editor button's icon is mid with the keyboard's focus", async () => {
+  const app = await editorTask(withFolder(FOLDER));
+  await app.waitFor("id:editor:t3 >> id:tone:weak");
+  const ringed = (): boolean => (app.viewStyle("id:editor:t3")?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
+  for (let tabs = 0; tabs < 80 && !ringed(); tabs += 1) await app.keyboard.press("Tab");
+  expect(ringed()).toBe(true);
+  expect(app.count("id:editor:t3 >> id:tone:mid")).toBe(1);
+});
+
+test("an opened task with no folder in its detail has no button and no gap for it", async () => {
+  const without = await editorTask(withFolder(undefined));
+  await without.waitFor("id:state-line:t3");
+  expect(without.shows("id:editor:t3")).toBe(false);
+  const plain = without.layout("id:more:t3");
+  const withIt = await editorTask(withFolder(FOLDER));
+  await withIt.waitFor("id:editor:t3");
+  // More stands at the toolbar's end either way.
+  expect(withIt.layout("id:more:t3")?.x).toBe(plain?.x);
+});
+
+test("a press with no editor opens Settings at Editor; a row chosen there is stored, and the press then opens the folder", async () => {
+  const w = withFolder(FOLDER);
+  const app = await editorTask(w);
+  await app.waitFor("id:editor:t3");
+  await app.press("id:editor:t3");
+  await app.waitFor("id:editor-row:dev.zed.Zed");
+  expect(opens(w)).toEqual([]);
+  expect(app.shows("text:A task's folder opens in this app.")).toBe(true);
+  expect(app.accessibility("id:section:editor:item")?.selected).toBe(true);
+  // None chosen: the editors found, and no others, none checked.
+  expect(app.shows("id:editor-row:com.microsoft.VSCode")).toBe(false);
+  for (const id of ["dev.zed.Zed", "com.apple.dt.Xcode"]) expect(app.accessibility(`id:editor-row:${id}`)?.checked).toBe("false");
+  expect(app.shows("id:editor-other")).toBe(true);
+  await app.press("id:editor-row:dev.zed.Zed");
+  await app.waitUntil(() => app.accessibility("id:editor-row:dev.zed.Zed")?.checked === "true");
+  expect(app.accessibility("id:editor-row:com.apple.dt.Xcode")?.checked).toBe("false");
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}").editor).toEqual({ id: "dev.zed.Zed", name: "Zed" });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t3");
+  await app.waitFor("id:editor:t3");
+  await app.press("id:editor:t3");
+  await app.waitUntil(() => opens(w).length === 1);
+  expect(opens(w)).toEqual([["/usr/bin/open", "-b", "dev.zed.Zed", FOLDER]]);
+});
+
+test("a folder that cannot be opened is said under the toolbar", async () => {
+  const w = withFolder(FOLDER);
+  w.files.set(SETTINGS, JSON.stringify({ editor: { id: "dev.zed.Zed", name: "Zed" } }));
+  w.openFails = `The file ${FOLDER} does not exist.`;
+  const app = await editorTask(w);
+  await app.waitFor("id:editor:t3");
+  await app.press("id:editor:t3");
+  await app.waitFor(`text:The file ${FOLDER} does not exist.`);
+});
+
+test("Settings > Editor is the last section; Other app… adds the chosen app, and one removed since is none chosen", async () => {
+  const w = running();
+  w.apps = ["dev.zed.Zed", "com.example.edit"];
+  w.appChosen = ["com.example.edit", "My Edit"];
+  const app = await openOn("settings", w);
+  await app.waitFor("id:section:editor:item");
+  const above = app.layout("id:section:language:item");
+  const last = app.layout("id:section:editor:item");
+  expect((last?.y ?? 0) > (above?.y ?? 0)).toBe(true);
+  await app.press("id:section:editor:item");
+  await app.waitFor("id:editor-other");
+  await app.press("id:editor-other");
+  await app.waitFor("id:editor-row:com.example.edit");
+  expect(app.accessibility("id:editor-row:com.example.edit")?.checked).toBe("true");
+  expect(app.shows("text:My Edit")).toBe(true);
+  // The app is removed: the list read again when the section opens has no row for it and nothing checked.
+  w.apps = ["dev.zed.Zed"];
+  await app.press("id:section:language:item");
+  await app.press("id:section:editor:item");
+  await app.waitUntil(() => !app.shows("id:editor-row:com.example.edit"));
+  expect(app.accessibility("id:editor-row:dev.zed.Zed")?.checked).toBe("false");
+});
+
+test("the sheet beside the Inbox list is an opened task too: it has the button", async () => {
+  const w = withFolder(FOLDER);
+  const summary = task("t3", "pending", { reason: "waiting" });
+  w.taskDetails.set("t3", taskDetail(summary, { folder: FOLDER }));
+  w.inbox = [{ kind: "task", task: summary }];
+  const app = await openOn("inbox", w);
+  await app.waitFor("id:editor:t3");
 });
