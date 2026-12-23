@@ -54,7 +54,7 @@ On a Mac with Apple Silicon, with the tailscale library built (`bash scripts/bui
 bun scripts/desktop-package.ts --release --sign "Developer ID Application: <name> (<team>)"
 ```
 
-The result in `dist/desktop/` carries the server and Bun. The published download is made and checked by `bun scripts/release.ts`, as the repository's `CONTRIBUTING.md` says.
+The result in `dist/desktop/` carries the server and Bun. The published download is made and checked by `bun scripts/release.ts`, as the repository's contributing notes say.
 
 ## To a first task
 
