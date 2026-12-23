@@ -447,8 +447,12 @@
     "/v1/chats/{chat}": {
       "get": {
         "operationId": "readChat",
-        "summary": "One chat of a project, a bot or a task: its messages and questions, and the event id to follow it from.",
-        "parameters": [{ "$ref": "#/components/parameters/chat" }],
+        "summary": "One chat of a project, a bot or a task: its messages and questions, and the event id to follow it from. With no limit and no before it is the whole chat.",
+        "parameters": [
+          { "$ref": "#/components/parameters/chat" },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Only this many of the newest messages, a whole number of 1 or more. The answered and closed questions are those asked among them; the open questions and the waiting messages are all of them. A server from before this gives the whole chat." },
+          { "name": "before", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Only messages before the one with this id; with limit, the newest of those. Refused with 400 when the chat has no such message." }
+        ],
         "responses": {
           "200": { "description": "The chat.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Chat" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
@@ -1849,6 +1853,7 @@
           "newSession": { "type": "boolean", "description": "True when the next message starts a new session. Absent otherwise, and from older servers." },
           "topic": { "$ref": "#/components/schemas/Topic" },
           "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } },
+          "earlier": { "type": "boolean", "description": "True when messages older than the first of these were left out: read them with before. Absent when there are none, and from older servers, which give the whole chat." },
           "questions": { "type": "array", "items": { "$ref": "#/components/schemas/Question" } },
           "answered": { "type": "array", "items": { "$ref": "#/components/schemas/AnsweredQuestion" } },
           "closed": { "type": "array", "items": { "$ref": "#/components/schemas/ClosedQuestion" }, "description": "The questions that ended without an answer. Absent from older servers." },

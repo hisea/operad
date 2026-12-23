@@ -114,6 +114,8 @@ describe("what the two apps ask differently", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(session.view()?.settings?.options.models).toEqual(["opus", "sonnet"]);
+    // For the choices alone it asks one message, not the whole chat.
+    expect(fake.of("readChat")[2]?.args[1]).toEqual({ limit: "1" });
     // Another event reads nothing.
     session.changed({ events: [{ type: "projects" }], reconnected: false });
     expect(fake.of("readChat")).toHaveLength(3);
