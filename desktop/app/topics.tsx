@@ -1,4 +1,4 @@
-// A bot's topics on the sheet (boards BotTopic, BotTopicDark, BotTopicNew, BotTopicMenu, BotTopicRename and
+// A bot's topics on the sheet (boards BotColumnTopic and, for Rename and All topics, BotTopicRename and
 // BotTopicsAll): a topic's page is its chat under a toolbar that says the bot and the topic, with Settings and the
 // "⋯" menu (Rename, Close topic); Rename edits the title in place with Cancel and Save. A topic with nothing said yet
 // says what a topic is. The All topics page lists them in two groups, Open and Closed, a closed one with "Open again".
@@ -13,16 +13,17 @@ import { ago } from "../src/logic/steps";
 import { ICON_END_SHIFT, scaled } from "../src/logic/toolbaredge";
 import { titleToSave, topicGroups, topicTitle } from "../src/logic/topics";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
+import type { Crumb } from "./botshell";
 import { ChatPage } from "./chat";
 import { FILL, popupMotion } from "./motion";
 import type { ChatOrigin, Route } from "./pages";
 import { shadow } from "./raised";
 import { interfaceScale } from "./scale";
-import { Button, edgeOn, Icon, IconButton, Problem, Sheet, Title, Toolbar } from "./ui";
+import { Button, edgeOn, Icon, IconButton, Problem, Title, Toolbar } from "./ui";
 
 /** One choice of a topic's "⋯" menu. */
 export interface TopicMenuItem {
-  readonly id: "rename" | "close" | "new";
+  readonly id: "rename" | "close" | "tasks";
   readonly label: string;
   readonly onSelect: () => void;
 }
@@ -96,19 +97,6 @@ function FromTelegram(props: { readonly testID: string }) {
   );
 }
 
-/** The bot's name, the slash and what is open after it: the toolbar of a topic and of the All topics page. */
-function Crumb(props: { readonly bot: string; readonly onBot: () => void; readonly children?: JSX.Element }) {
-  return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">
-      <BaseButton testID="crumb-bot" accessibilityLabel={props.bot} onPress={props.onBot} style={FILL} class="shrink-0 rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now">
-        <Text class="text-(length:--fs-ui-13) text-weak">{props.bot}</Text>
-      </BaseButton>
-      <Text class="mx-[calc(var(--u)*4)] text-(length:--fs-ui-13) text-faint">/</Text>
-      {props.children}
-    </View>
-  );
-}
-
 /** What a topic page and the All topics page need of the app. */
 export interface TopicPageProps {
   readonly client: OperadClient;
@@ -123,6 +111,9 @@ export interface TopicPageProps {
   /** Reads the topics again after a change made here. */
   readonly reload: () => void;
 }
+
+/** A page of the bot's sheet: the bot's name in its toolbar is the sheet's (`botshell.tsx`). */
+type InSheet = TopicPageProps & { readonly crumb: Crumb };
 
 /** A topic's Rename and Close topic, from its menu anywhere: Rename opens its page with the title in edit. */
 export function topicItems(props: Pick<TopicPageProps, "client" | "go" | "bot" | "name" | "reload">, topic: Topic, after?: () => void): readonly TopicMenuItem[] {
@@ -144,7 +135,7 @@ export function topicItems(props: Pick<TopicPageProps, "client" | "go" | "bot" |
 }
 
 /** One topic of a bot: its chat, under a toolbar with the bot, the topic and its menu. */
-export function TopicPage(props: TopicPageProps & {
+export function TopicPage(props: InSheet & {
   readonly chat: string;
   /** The page opens with the title in edit (Rename in a menu elsewhere). */
   readonly rename?: boolean;
@@ -155,16 +146,18 @@ export function TopicPage(props: TopicPageProps & {
   readonly onQuestionClosed?: (chat: string, question: string) => void;
 }) {
   const editing = signal(props.rename === true);
-  const draft = signal("");
+  // What the person typed; before that the field holds the topic's title, which may be read after the field opens (Rename
+  // chosen in the column, where the page of the topic is not read yet).
+  const typed = signal<string | undefined>(undefined);
   const problem = signal<string | undefined>(undefined);
   const topic = (): Topic | undefined => props.topics()?.find((one) => one.chat === props.chat);
   const shownTitle = (): string => {
     const now = topic();
     return now === undefined ? WORDS.newTopic : topicTitle(now);
   };
-  if (props.rename === true) draft.set(topic()?.title ?? "");
+  const draft = (): string => typed() ?? topic()?.title ?? "";
   const startRename = (): void => {
-    draft.set(topic()?.title ?? "");
+    typed.set(undefined);
     problem.set(undefined);
     editing.set(true);
   };
@@ -186,7 +179,6 @@ export function TopicPage(props: TopicPageProps & {
   const bot: Route = { page: "bot", bot: props.bot, name: props.name, chat: props.botChat };
   const from: ChatOrigin = { page: "topic", bot: props.bot, name: props.name, chat: props.chat };
   return (
-    <Sheet>
       <View testID={`topic:${props.chat}`} class="flex-1 min-h-0">
         {() =>
           editing() ? (
@@ -200,19 +192,21 @@ export function TopicPage(props: TopicPageProps & {
                 </View>
               }
             >
-              <Crumb bot={props.name} onBot={() => props.go(bot)}>
+              {props.crumb({
+                element: () => (
                 <View testID="rename-field" class="h-(--size-control) min-w-[220px] flex-1 justify-center rounded-(--radius-8) bg-sheet px-[calc(var(--u)*10)] ring-2 ring-now">
                   <Input
                     testID="rename-input"
                     accessibilityLabel={WORDS.rename}
                     autoFocus
                     value={draft()}
-                    onChange={({ value }) => draft.set(value)}
+                    onChange={({ value }) => typed.set(value)}
                     onSubmit={save}
                     class="text-(length:--fs-ui-14) font-semibold text-ink"
                   />
                 </View>
-              </Crumb>
+                ),
+              })}
             </Toolbar>
           ) : (
             <Toolbar
@@ -232,16 +226,15 @@ export function TopicPage(props: TopicPageProps & {
                 </View>
               }
             >
-              <Crumb bot={props.name} onBot={() => props.go(bot)}>
-                <Text testID="topic-title" class="min-w-0 shrink text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink line-clamp-1">
-                  {shownTitle()}
-                </Text>
-                {topic()?.fromTelegram === true ? (
-                  <View class="ml-[calc(var(--u)*10)]">
-                    <FromTelegram testID="topic-from-telegram" />
-                  </View>
-                ) : null}
-              </Crumb>
+              {props.crumb({
+                title: shownTitle,
+                titleID: "topic-title",
+              })}
+              {topic()?.fromTelegram === true ? (
+                <View class="mr-[calc(var(--u)*10)] shrink-0">
+                  <FromTelegram testID="topic-from-telegram" />
+                </View>
+              ) : null}
             </Toolbar>
           )
         }
@@ -270,7 +263,6 @@ export function TopicPage(props: TopicPageProps & {
           {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })}
         />
       </View>
-    </Sheet>
   );
 }
 
@@ -343,15 +335,12 @@ export function newTopic(props: Pick<TopicPageProps, "client" | "go" | "bot" | "
 }
 
 /** The All topics page of a bot: "Topics", "New topic", and the groups Open and Closed. */
-export function TopicsPage(props: TopicPageProps) {
+export function TopicsPage(props: InSheet) {
   const problem = signal<string | undefined>(undefined);
   return (
-    <Sheet>
       <View testID={`topics:${props.bot}`} class="flex-1 min-h-0">
         <Toolbar edge testID="toolbar">
-          <Crumb bot={props.name} onBot={() => props.go({ page: "bot", bot: props.bot, name: props.name, chat: props.botChat })}>
-            <Text class="text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink">{WORDS.topics}</Text>
-          </Crumb>
+          {props.crumb({ title: () => WORDS.topics })}
         </Toolbar>
         <Scroll class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*32)] pt-[calc(var(--u)*8)] pb-[calc(var(--u)*32)]">
           <View class="w-full max-w-(--size-chat-column) self-center">
@@ -377,6 +366,5 @@ export function TopicsPage(props: TopicPageProps) {
           </View>
         </Scroll>
       </View>
-    </Sheet>
   );
 }

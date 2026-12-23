@@ -151,7 +151,7 @@ function TaskBody(props: {
   /** Opens a page above this one, with the way back to it as it is: the chat of a step that runs elsewhere. */
   readonly onOpenAbove?: ((opened: Opened) => void) | undefined;
   readonly tabs?: ProjectTabs | undefined;
-  readonly onTopicMade?: (() => void) | undefined;
+  readonly newTopic?: boolean | undefined;
 }) {
   const { connection, opened, session } = props;
   // A project's or a bot's own chat has its name at the top and no title, state or card of a task.
@@ -208,7 +208,6 @@ function TaskBody(props: {
           connection,
           owner,
           (made) => {
-            props.onTopicMade?.();
             (props.onOpenAbove ?? props.onOpen)(made);
           },
           (line) => problem.set(line),
@@ -225,17 +224,17 @@ function TaskBody(props: {
   };
   const choices = (): readonly TopicChoice[] => {
     if (!topicChat) {
-      return [
-        {
-          id: "new",
-          label: WORDS.newTopic,
-          onSelect: () => {
-            sheet.set(undefined);
-            add();
-          },
+      const settings: TopicChoice = { id: "settings", label: WORDS.settings, onSelect: openSettings };
+      if (props.newTopic !== true) return [settings];
+      const create: TopicChoice = {
+        id: "new",
+        label: WORDS.newTopic,
+        onSelect: () => {
+          sheet.set(undefined);
+          add();
         },
-        { id: "settings", label: WORDS.settings, onSelect: openSettings },
-      ];
+      };
+      return [create, settings];
     }
     const rename: TopicChoice = {
       id: "rename",
@@ -758,8 +757,8 @@ export function TaskPage(props: {
   readonly schedule?: Schedule;
   /** A project's page: its Chat and Tasks tabs. */
   readonly tabs?: ProjectTabs;
-  /** A topic was made from this chat's "⋯". */
-  readonly onTopicMade?: () => void;
+  /** The bot's chat stands where its page would, which the server cannot give: its "⋯" makes a topic. */
+  readonly newTopic?: boolean;
 }) {
   // The page is made again when the server changes (a new client): what an older one still reads is dropped.
   return (
@@ -773,7 +772,7 @@ export function TaskPage(props: {
             onQuestionEnd: (question) => props.connection.drafts.drop(props.opened.chat, question),
           });
           cleanup(() => session.dispose());
-          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} onTopicMade={props.onTopicMade} />;
+          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} newTopic={props.newTopic} />;
         });
       }}
     </>

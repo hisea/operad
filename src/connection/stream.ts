@@ -410,14 +410,15 @@ function tailnetShown(options: ResourcesOptions): string {
   });
 }
 
-/** What changes a bot's list of topics: a topic made, renamed, closed or opened again, or a message in one. */
+/** What changes a bot's page: a topic made, renamed, closed or opened again, or a message in one or in the bot's own chat. */
 const TOPIC_CAUSES: ReadonlySet<string> = new Set(["chats:open", "chats:title", "chats:close", "chats:open-again"]);
 
-/** The bot whose topics a chat's fact changes, or undefined: only a chat beside a bot's own is a topic. */
+/** The bot whose page a chat's fact changes, or undefined. Of the bot's own chat only its messages show there. */
 function topicChange(fact: Fact, chatId: string): string | undefined {
   const bot = botOfChat(chatId);
-  if (bot === undefined || chatId === `bot-${bot}`) return undefined;
+  if (bot === undefined) return undefined;
   if (fact.kind === MESSAGE_FACT) return bot;
+  if (chatId === `bot-${bot}`) return undefined;
   return fact.kind === OBJECT_PUT_FACT && typeof fact.cause === "string" && TOPIC_CAUSES.has(fact.cause) ? bot : undefined;
 }
 

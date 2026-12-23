@@ -30,10 +30,8 @@ export const EXCEPTIONS: readonly Allowed[] = [
   allow("pages.tsx", u("my", -4), `${HANG}: a task's fold, which adds no height to its line`),
 
   allow("sidebargroup.tsx", u("ml", 22), BRANCH),
-  allow("sidebargroup.tsx", u("pb", 1), BRANCH, 2),
+  allow("sidebargroup.tsx", u("pb", 1), BRANCH),
   allow("sidebargroup.tsx", u("mt", 1), BRANCH),
-  allow("sidebargroup.tsx", u("pt", 1), `${BRANCH} (above a bot's topics)`),
-  allow("sidebargroup.tsx", u("ml", 50), `${BRANCH} (a topic starts after its 50 wide branch)`),
   allow("chat.tsx", "-ml-px", BRANCH),
 
   allow("App.tsx", u("ml", -4), `${ICON}: the operad mark's drawing starts 4 inside its box`),

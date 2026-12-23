@@ -83,6 +83,7 @@ import {
   type ChatChoiceChange,
   type ChatEvent,
   type ChatEventStream,
+  type ChatHead,
   type ChatLiveItem,
   type ChatMessage,
   type ChatOutput,
@@ -212,6 +213,9 @@ class EventStream implements ChatEventStream {
 /** Where the files waiting for a message live, in the attachments folder; a chat id cannot make a name that starts with a dot. */
 const UPLOADS_FOLDER = ".uploads";
 
+/** How many of a chat's latest messages one look for the last spoken one reads. */
+const LATEST_PAGE = 8;
+
 class ChatService implements Chats {
   private readonly store: Store;
   private adapters: ReadonlyMap<string, AgentAdapter>;
@@ -313,6 +317,33 @@ class ChatService implements Chats {
     return chatFromFacts(stored, []);
   }
 
+  /**
+   * The last thing a person or an agent said in a chat (not a note of the server's), read from the end of its
+   * history: the older messages are not read.
+   */
+  async latestMessage(id: string): Promise<ChatMessage | undefined> {
+    await this.ready;
+    const object = { type: CHAT_OBJECT_TYPE, id: requireText(id, "chat id") };
+    let before: number | undefined;
+    for (;;) {
+      const facts: Fact[] = [];
+      const page = { object, kinds: [MESSAGE_FACT], newest: LATEST_PAGE, ...(before === undefined ? {} : { before }) };
+      for await (const fact of this.store.read(page)) facts.push(fact);
+      // Newest first as read; the reader of facts takes them in their order.
+      const found = readChatFacts(facts.reverse()).messages.findLast((message) => message.role !== "note");
+      if (found !== undefined || facts.length < LATEST_PAGE) return found;
+      before = facts[0]?.seq;
+    }
+  }
+
+  /** What a list needs of a chat without its history: its title, where it was opened from, and when. */
+  head(id: string): ChatHead | undefined {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id"));
+    if (stored === undefined) return undefined;
+    const { title, origin, closedAt, createdAt } = decodeChatMeta(stored);
+    return { id: stored.id, title, origin, closedAt, createdAt };
+  }
+
   async get(id: string): Promise<Chat | undefined> {
     await this.ready;
     const stored = this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id"));
@@ -345,23 +376,26 @@ class ChatService implements Chats {
     );
   }
 
-  async openQuestions(chat?: string): Promise<ReadonlyMap<string, readonly PendingQuestion[]>> {
+  async askingChats(chat?: string): Promise<readonly string[]> {
     await this.ready;
-    // Only the question facts are read first: a chat none of whose questions is still open is not read at all.
-    const asked = new Map<string, Set<string>>();
+    const asked = new Map<string, Fact[]>();
     const kinds = [QUESTION_FACT, QUESTION_END_FACT];
     const read = chat === undefined ? { kinds } : { kinds, object: { type: CHAT_OBJECT_TYPE, id: requireText(chat, "chat id") } };
     for await (const fact of this.store.read(read)) {
       if (fact.object?.type !== CHAT_OBJECT_TYPE) continue;
-      const open = asked.get(fact.object.id) ?? new Set<string>();
-      asked.set(fact.object.id, open);
-      const question = isRecord(fact.payload) && typeof fact.payload.id === "string" ? fact.payload.id : "";
-      if (fact.kind === QUESTION_FACT) open.add(question);
-      else open.delete(question);
+      const facts = asked.get(fact.object.id) ?? [];
+      facts.push(fact);
+      asked.set(fact.object.id, facts);
     }
+    return [...asked.keys()]
+      .sort((left, right) => (left < right ? -1 : 1))
+      .filter((id) => readChatFacts(asked.get(id) ?? []).pending.length > 0 && this.store.get(CHAT_OBJECT_TYPE, id) !== undefined);
+  }
+
+  async openQuestions(chat?: string): Promise<ReadonlyMap<string, readonly PendingQuestion[]>> {
+    // Which chats to read is found first: a chat none of whose questions is still open is not read at all.
     const found = new Map<string, readonly PendingQuestion[]>();
-    for (const id of [...asked.keys()].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))) {
-      if ((asked.get(id)?.size ?? 0) === 0 || this.store.get(CHAT_OBJECT_TYPE, id) === undefined) continue;
+    for (const id of await this.askingChats(chat)) {
       const pending = readChatFacts(await this.readFacts(id)).pending;
       if (pending.length > 0) found.set(id, pending);
     }
@@ -700,7 +734,11 @@ class ChatService implements Chats {
     if (active !== undefined && !active.ended) return true;
     // A round about to start: its drain exists and a message waits for it.
     if (!this.drains.has(id)) return false;
-    return unansweredMessages(readChatFacts(await this.readFacts(id)).messages).length > 0;
+    // A round takes every message that waits for it, so one still unanswered is among the newest.
+    const facts: Fact[] = [];
+    const object = { type: CHAT_OBJECT_TYPE, id };
+    for await (const fact of this.store.read({ object, kinds: [MESSAGE_FACT], newest: LATEST_PAGE })) facts.push(fact);
+    return unansweredMessages(readChatFacts(facts.reverse()).messages).length > 0;
   }
 
   async turn(id: string): Promise<readonly ChatMessage[] | undefined> {
