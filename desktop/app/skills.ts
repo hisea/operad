@@ -4,6 +4,22 @@
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import type { ChatSkill, ChatTools, OperadClient } from "../src/api/operad-api";
 import { agentTakesTools, namesTools } from "../src/logic/skillsmenu";
+import { cardsOf, type CardName } from "../src/logic/commandcard";
+
+/**
+ * The commands with a card that the server has the reads for. Asked as the field is made, so that they are known when a
+ * person types one, and again at "/" (a server that was away is asked anew; ../src/logic/commandcard.ts keeps a sure answer).
+ */
+export function cardsFor(client: OperadClient, asking: () => boolean): () => readonly CardName[] {
+  const cards = signal<readonly CardName[]>([]);
+  const read = (): void => void cardsOf(client).then((found) => cards.set(found));
+  untracked(read);
+  const open = computed(asking);
+  effect(() => {
+    if (open()) untracked(read);
+  });
+  return () => cards();
+}
 
 export function skillsFor(client: OperadClient, chat: string, asking: () => boolean): () => readonly ChatSkill[] {
   const skills = signal<readonly ChatSkill[]>([]);

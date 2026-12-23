@@ -505,8 +505,8 @@ test("a page left mid-stream asks for nothing more", async () => {
   await end(1);
   await app.wait(60_000);
   expect(named("chatEvents").length).toBe(1);
-  // readChatTools: a bot's message field asks as it is made, for its skills button.
-  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "readChatTools", "chatEvents"]);
+  // A bot's message field asks as it is made: which of the card's reads the server has, and, for its skills button, readChatTools.
+  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "readDoctor", "listQueues", "listToday", "readChatTools", "chatEvents"]);
 });
 
 test("a page left while a reply is sent does nothing with the answer: no new chat is opened", async () => {
@@ -528,7 +528,7 @@ test("a page left while a reply is sent does nothing with the answer: no new cha
   await app.wait(60_000);
   expect(named("sendMessage").length).toBe(1);
   expect(w.routes).toEqual([]);
-  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "readChatTools", "chatEvents", "sendMessage"]);
+  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "readDoctor", "listQueues", "listToday", "readChatTools", "chatEvents", "sendMessage"]);
 });
 
 test("a page left before the server refuses the reply shows no refusal", async () => {
@@ -2911,7 +2911,7 @@ test("the arrows move the mark and Return confirms it: /effort opens the menu at
   await app.keyboard.press("up");
   await app.waitUntil(() => app.accessibility("id:command:/model")?.selected === true);
   await app.keyboard.press("up");
-  await app.waitUntil(() => app.accessibility("id:command:/reflect")?.selected === true);
+  await app.waitUntil(() => app.accessibility("id:command:/doctor")?.selected === true);
   await app.keyboard.press("down");
   await app.keyboard.press("down");
   await app.waitUntil(() => app.accessibility("id:command:/effort")?.selected === true);

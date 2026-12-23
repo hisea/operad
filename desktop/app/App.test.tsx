@@ -11047,3 +11047,52 @@ test("the Inbox sheet drops the editor button when another task is shown while t
   expect(app.shows("id:editor:t4")).toBe(false);
   expect(app.shows("id:editor:t3")).toBe(false);
 });
+
+/** The server's read of the queues, with one task in one queue of the project p1. */
+function queueRoutes(): Record<string, (request: StubRequest) => StubResponse> {
+  const read = (): StubResponse => ({
+    body: {
+      projects: [{ project: "p1", queues: [{ name: "claude", places: 1, used: 1, tasks: [{ id: "t1", title: "In the queue", state: "working", queue: "claude", since: 1, waitsFor: [], held: true }] }] }],
+      agents: [],
+      nodes: [],
+    },
+  });
+  return Object.fromEntries(["", "?*"].map((query) => [`GET ${LOCAL}/v1/queues${query}`, read]));
+}
+
+async function openQueuesCard(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
+  await app.type("id:draft", "/queues");
+  await app.press("id:command:/queues");
+  await app.waitFor("id:card-row:p1/claude:t1");
+}
+
+test("the card of /queues is gone after another chat is opened, from its line or from the sidebar", async () => {
+  const app = await openOn("project:p1", running(), { network: queueRoutes() });
+  await app.waitFor("text:Plan the release");
+  await openQueuesCard(app);
+  await app.press("id:card-row:p1/claude:t1");
+  await app.waitFor("id:back");
+  await app.press("id:back");
+  await app.waitFor("text:Plan the release");
+  expect(app.shows("id:command-card")).toBe(false);
+
+  await openQueuesCard(app);
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:command-card", { state: "gone" });
+  await app.press("id:nav:project:p1");
+  await app.waitFor("text:Plan the release");
+  expect(app.shows("id:command-card")).toBe(false);
+});
+
+test("the card of a bot's chat is gone after one of its topics is opened", async () => {
+  const w = topicWorld();
+  const app = await openOn("bot:b1", w, { network: queueRoutes() });
+  await app.waitFor("id:draft");
+  await openQueuesCard(app);
+  await app.press(`id:${T1}`);
+  await app.waitFor("id:topic:bot-b1.topic-1");
+  expect(app.shows("id:command-card")).toBe(false);
+  await app.press("id:bot-row:main");
+  await app.waitFor("id:bot-chat:b1");
+  expect(app.shows("id:command-card")).toBe(false);
+});

@@ -17,6 +17,9 @@ import { shadow } from "../../desktop/app/raised";
 import type { ChipEnv } from "../../desktop/app/taskchip";
 import { openChats, readEnded } from "../../desktop/app/taskbook";
 import { liveClock } from "../../desktop/app/liveclock";
+import { jumpPresence } from "../../desktop/app/motion";
+import { cardScope, CommandCards, withCardRow } from "../../desktop/src/logic/commandcard";
+import { CommandCard } from "./commandcard";
 import { jumping } from "../../desktop/app/jumping";
 import { AT_END, newestOfChat } from "../../desktop/src/logic/jump";
 import { JumpButton } from "./jump";
@@ -155,6 +158,7 @@ function TaskBody(props: {
   readonly onOpenAbove?: ((opened: Opened) => void) | undefined;
   readonly tabs?: ProjectTabs | undefined;
   readonly newTopic?: boolean | undefined;
+  readonly active?: (() => boolean) | undefined;
 }) {
   const { connection, opened, session } = props;
   // A project's or a bot's own chat has its name at the top and no title, state or card of a task.
@@ -279,6 +283,20 @@ function TaskBody(props: {
   };
 
   const { view, detail } = session;
+  // The card of /queues, /today and /doctor: the last thing in the chat, gone with the page.
+  const scope = computed(() => cardScope(view()), { equals: (a, b) => a.project === b.project });
+  const cards = new CommandCards({ signal, computed, untracked }, session.client, scope, connection.timers);
+  cleanup(connection.changes.subscribe((change) => cards.changed(change)));
+  cleanup(() => cards.close());
+  // A page stays made under the pages opened over it: its card goes when another chat or page is opened.
+  effect(() => {
+    if (props.active?.() === false) untracked(() => cards.close());
+  });
+  const cardPresence = jumpPresence(
+    () => cards.state() !== undefined,
+    () => true,
+  );
+  const cardThere = computed(() => cardPresence.present());
   // The button that jumps to the end of the chat (./jump.tsx).
   effect(() => {
     const now = view();
@@ -333,6 +351,7 @@ function TaskBody(props: {
   );
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
   const ordered = computed((): readonly TaskRow[] => placeRecords([...rows()].reverse(), reports(), result(), view()?.earlier === true));
+  const listed = computed(() => withCardRow(ordered(), cardThere()));
   const blank = computed(() => topicChat && rows().length === 0);
   // What the card of a pending task shows, as a value that changes only when the card does.
   const card = computed(
@@ -410,14 +429,16 @@ function TaskBody(props: {
   cleanup(() => {
     openChats.count -= 1;
   });
-  // A tap on a task's chip opens the task above this page, with the way back to it; a long press copies the id.
+  // A tap on a task's chip, or on a task's line of the card, opens the task above this page, with the way back to it.
+  const openTask = (chat: string, title: string, task: string = chat): void => {
+    if (chat === opened.chat) return;
+    const from = untracked(() => (topicChat ? topicName() : titleNow()));
+    (props.onOpenAbove ?? props.onOpen)({ chat, title, task, from });
+  };
+  // A long press on a chip copies the id.
   const chipEnv: ChipEnv = {
     touch: true,
-    open: (task) => {
-      if (task.chat === opened.chat) return;
-      const from = untracked(() => (topicChat ? topicName() : titleNow()));
-      (props.onOpenAbove ?? props.onOpen)({ chat: task.chat, title: task.title ?? task.id, task: task.id, from });
-    },
+    open: (task) => openTask(task.chat, task.title ?? task.id, task.id),
     asking: (task) => taskIsAsking(task, { inbox: connection.inbox() }),
     unknown: () => readEnded(session.client),
   };
@@ -642,7 +663,7 @@ function TaskBody(props: {
               <View class="px-5 pt-[6px]">{own() ? null : <Title text={titleNow()} />}</View>
             );
           }
-          if (blank()) {
+          if (blank() && !cardThere()) {
             return (
               <View testID="topic-empty" class="min-h-0 flex-1 items-center justify-center gap-[6px] px-8">
                 <Text class="text-center text-base leading-6 font-semibold text-ink">{topicName()}</Text>
@@ -671,7 +692,7 @@ function TaskBody(props: {
               onLayout={({ bounds }) => jump.placed({ viewport: bounds.size.height })}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
-              each={ordered()}
+              each={listed()}
               keyExtractor={(item) => item.key}
               {...(own() ? {} : { header: header() })}
             >
@@ -684,7 +705,15 @@ function TaskBody(props: {
                       cell();
                       return untracked(() => {
                         const first = item();
-                        return first.kind === "output" ? outputRow(item, first, index) : staticRow(item, index);
+                        if (first.kind === "card") return <CommandCard cards={cards} scope={scope} presence={cardPresence} onOpen={openTask} />;
+                        // A cell on its way to another row keeps what it showed until it is made again.
+                        let last: TaskRow = first;
+                        const row = (): TaskRow => {
+                          const now = item();
+                          if (now.kind !== "card") last = now;
+                          return last;
+                        };
+                        return first.kind === "output" ? outputRow(row, first, index) : staticRow(row, index);
                       });
                     }}
                   </View>
@@ -729,7 +758,7 @@ function TaskBody(props: {
                 isBot() ? (
                   <>
                     <WaitingStrip session={session} />
-                    <BotMessageField session={session} name={() => rowContext()?.botName} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={add} onReflect={() => void session.reflect()} />
+                    <BotMessageField session={session} name={() => rowContext()?.botName} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={add} onReflect={() => void session.reflect()} cards={cards} />
                   </>
                 ) : (
                   <View class={fieldShown(content()) ? "" : "hidden"}>
@@ -740,6 +769,9 @@ function TaskBody(props: {
                       onComposition={(state) => composing.set(state)}
                       onSend={() => void send()}
                       quiet={() => controls.hasPrimary()}
+                      session={session}
+                      cards={cards}
+                      composing={composing}
                     />
                   </View>
                 )
@@ -766,6 +798,8 @@ export function TaskPage(props: {
   readonly tabs?: ProjectTabs;
   /** The bot's chat stands where its page would, which the server cannot give: its "⋯" makes a topic. */
   readonly newTopic?: boolean;
+  /** Whether no page is open over this one. */
+  readonly active?: (() => boolean) | undefined;
 }) {
   // The page is made again when the server changes (a new client): what an older one still reads is dropped.
   return (
@@ -780,7 +814,7 @@ export function TaskPage(props: {
           });
           cleanup(() => session.dispose());
           cleanup(props.connection.changes.subscribe((change) => session.changed(change)));
-          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} newTopic={props.newTopic} />;
+          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} newTopic={props.newTopic} active={props.active} />;
         });
       }}
     </>

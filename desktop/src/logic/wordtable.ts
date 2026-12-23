@@ -114,6 +114,29 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["482 kilobytes", words.fileSize("482", "KB")],
       ["1.2 megabytes", words.fileSize("1.2", "MB")],
     ],
+    placesTaken: [["2 of 3", words.placesTaken(2, 3)]],
+    moreRows: [["4", words.moreRows(4)]],
+    queueNamed: [["pi", words.queueNamed("pi")]],
+    sentBackTimes: [
+      ["1", words.sentBackTimes(1)],
+      ["3", words.sentBackTimes(3)],
+    ],
+    problemCount: [
+      ["1", words.problemCount(1)],
+      ["2", words.problemCount(2)],
+    ],
+    upFor: [["3 days 4 hours", words.upFor(words.spanText({ days: 3, hours: 4 }))]],
+    readyCount: [["2", words.readyCount(2)]],
+    runningCount: [["1", words.runningCount(1)]],
+    foldersFound: [
+      ["1", words.foldersFound(1)],
+      ["3", words.foldersFound(3)],
+    ],
+    usedByOperad: [["12.4 GB", words.usedByOperad("12.4 GB")]],
+    freeSpace: [["212 GB", words.freeSpace("212 GB")]],
+    telegramRefused: [["Assistant", words.telegramRefused("Assistant")]],
+    folderMissing: [["harbor", words.folderMissing("harbor")]],
+    folderMissingDo: [["a path", words.folderMissingDo("~/code/harbor")]],
   };
 }
 

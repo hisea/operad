@@ -125,6 +125,8 @@ export interface McpServer {
   readonly origin: string;
   /** The origin on each address the server listens on, the first address first. */
   readonly origins: readonly string[];
+  /** The server's checks of itself, as GET /v1/doctor answers them. */
+  doctor(): Promise<DoctorAnswer>;
   stop(): Promise<void>;
 }
 
@@ -338,6 +340,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     url: `http://${main.hostname}:${main.port}${MCP_PATH}`,
     origin: `http://${main.hostname}:${main.port}`,
     origins,
+    doctor: doctorAnswer,
     async stop() {
       for (const stream of [...streams.values()]) stream.close();
       options.nodeLink?.stop();

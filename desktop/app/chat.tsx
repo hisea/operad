@@ -13,8 +13,7 @@
 import type { Crumb } from "./botshell";
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { AgentCircle } from "./agentmark";
-import { changes } from "./changes";
-import { FILL, fadeIn, openClose, revealed, rules } from "./motion";
+import { FILL, fadeIn, jumpPresence, openClose, revealed, rules } from "./motion";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
 import type { InputRef, JSX, ListRef, ScrollRef, ViewRef } from "nsh/types";
@@ -45,7 +44,13 @@ import {
 import type { Review } from "../src/api/operad-api";
 import { rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { ChatSession, type DetailLoad, type Sent } from "../src/logic/chatsession";
-import { chatRefusalLine, type MenuList } from "../src/logic/botmenu";
+import { chatRefusalLine, commandsFor, moved, type Command, type MenuList } from "../src/logic/botmenu";
+import { cardScope, CommandCards, withCardRow } from "../src/logic/commandcard";
+import { listRoom } from "../src/logic/messagefield";
+import { changes, readClock } from "./changes";
+import { CommandList } from "./botmenu";
+import { CommandCard } from "./commandcard";
+import { cardsFor } from "./skills";
 import { modelTextFrom, modelTextOf } from "../src/logic/modelnames";
 import type { WaitingActions } from "./waiting";
 import type { Schedule } from "../src/logic/frames";
@@ -118,6 +123,8 @@ export interface ChatPageProps {
     readonly onAsking: (asking: boolean) => void;
     /** Whether the chain's message field, or a question docked there, stands under this chat. */
     readonly footBelow: () => boolean;
+    /** The chain's card: its message field opens it, and it stands at the end of this chat. */
+    readonly cards: CommandCards;
     /** Where this chat's list is scrolled: the chain's page needs it to know whether its header's pills are in view. */
     readonly onScroll?: (offset: number) => void;
     /** What stands in place of this chat's messages, when the link shows something else: a question open here is still asked under it. */
@@ -838,18 +845,63 @@ function ChatFoot(props: {
   readonly quietSend: boolean;
   readonly columnClass: string;
   readonly areaHeight: () => number;
+  readonly client: OperadClient;
+  readonly cards: CommandCards;
 }) {
   const placeholder = props.agent === undefined || props.agent === "" ? WORDS.send : WORDS.messageAgent(props.agent);
+  // "/" at the start of the line lists the commands with a card; the arrows, Return and Esc are the list's while it is shown.
+  const cards = cardsFor(props.client, () => props.draft().startsWith("/"));
+  const commands = computed((): readonly Command[] => commandsFor(props.draft(), undefined, [], cards()));
+  const marked = linkedSignal(() => {
+    commands();
+    return 0;
+  });
+  const away = signal<string | undefined>(undefined);
+  const listed = computed((): boolean => commands().length > 0 && away() !== props.draft());
+  const run = (command: Command): void => {
+    const card = cards().find((name) => name === command.name);
+    if (card === undefined) return;
+    props.onChange("");
+    props.cards.open(card);
+  };
+  const submit = (): void => {
+    const command = listed() ? commands()[untracked(marked)] : undefined;
+    if (command === undefined) props.onSend();
+    else run(command);
+  };
+  effect(() => {
+    if (!listed()) return undefined;
+    return keymap.bind(
+      {
+        up: () => marked.set(moved(untracked(marked), untracked(commands).length, "up")),
+        down: () => marked.set(moved(untracked(marked), untracked(commands).length, "down")),
+        escape: () => away.set(untracked(props.draft)),
+      },
+      { when: "always" },
+    );
+  });
+  const foot = signal(0);
+  const above = signal(0);
   return (
-    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*24)] pt-[calc(var(--u)*8)]">
+    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*24)] pt-[calc(var(--u)*8)]" onLayout={({ bounds }) => foot.set(bounds.size.height)}>
       <View class={`w-full self-center gap-[calc(var(--u)*6)] ${props.columnClass}`}>
+        <View class="relative" onLayout={({ bounds }) => above.set(bounds.origin.y)}>
+        <CommandList
+          commands={() => (listed() ? commands() : [])}
+          selected={marked}
+          room={() => listRoom(props.areaHeight(), foot(), above())}
+          onChoose={(index) => {
+            const command = untracked(commands)[index];
+            if (command !== undefined) run(command);
+          }}
+        />
         <MessageCard
           areaHeight={props.areaHeight}
           placeholder={placeholder}
           value={props.draft()}
           onChange={props.onChange}
           onCompositionChange={props.onCompositionChange}
-          onSubmit={props.onSend}
+          onSubmit={submit}
         >
           {modelTextOf(props.model, props.modelDisplayName) === "" ? null : (
             <Text
@@ -864,9 +916,10 @@ function ChatFoot(props: {
           <View class="flex-1" />
           {() => {
             const kind = props.draft().trim() === "" ? "well" : props.quietSend ? "quiet" : "pri";
-            return <IconButton icon="send" label={WORDS.send} testID="send" big kind={kind} onPress={props.onSend} />;
+            return <IconButton icon="send" label={WORDS.send} testID="send" big kind={kind} onPress={submit} />;
           }}
         </MessageCard>
+        </View>
         {() => {
           const line = props.refusal();
           return line === undefined ? null : <Problem text={line} />;
@@ -911,6 +964,18 @@ export function ChatPage(props: ChatPageProps) {
     return now.state === "loaded" ? now.value : undefined;
   };
   const draft = signal("");
+  // The card of /queues, /today and /doctor: one for the chat, shared with the chat of a chain's link shown under it.
+  const scope = computed(() => cardScope(view()), { equals: (a, b) => a.project === b.project });
+  const cards = props.inChain?.cards ?? new CommandCards({ signal, computed, untracked }, client, scope, readClock);
+  if (props.inChain === undefined) {
+    cleanup(changes.subscribe((change) => cards.changed(change)));
+    cleanup(() => cards.close());
+  }
+  const cardPresence = jumpPresence(
+    () => cards.state() !== undefined,
+    () => true,
+  );
+  const cardThere = computed(() => cardPresence.present());
   const drafts = useQuestionDrafts();
   const composing = signal(false);
   const scrollOffset = signal(0);
@@ -1036,26 +1101,32 @@ export function ChatPage(props: ChatPageProps) {
     });
   };
 
-  // A chip opens its task as a click in a list does, with the way back to this chat (to the page it stands on, for a project's or a bot's chat).
+  // A chip opens its task as a click in a list does, with the way back to this chat (to the page it stands on, for a project's or a bot's chat). A line of the card does the same.
+  const openTask = (target: string): void => {
+    if (target === chat) return;
+    if (props.origin === undefined && props.opensFrom !== undefined) {
+      props.go({ page: "chat", chat: target, from: props.opensFrom });
+      return;
+    }
+    const own = untracked(taskNow);
+    props.go({
+      page: "chat",
+      chat: target,
+      from: { page: "task", chat, title: own?.title ?? own?.id ?? untracked(titleNow), ...(props.origin === undefined ? {} : { from: props.origin }) },
+    });
+  };
   const chipEnv: ChipEnv = {
-    open: (task) => {
-      if (task.chat === chat) return;
-      if (props.origin === undefined && props.opensFrom !== undefined) {
-        props.go({ page: "chat", chat: task.chat, from: props.opensFrom });
-        return;
-      }
-      const own = untracked(taskNow);
-      props.go({
-        page: "chat",
-        chat: task.chat,
-        from: { page: "task", chat, title: own?.title ?? own?.id ?? untracked(titleNow), ...(props.origin === undefined ? {} : { from: props.origin }) },
-      });
-    },
+    open: (task) => openTask(task.chat),
     asking: (task) => props.isAsking?.(task) === true,
     unknown: () => readEnded(client),
   };
 
   const columnClass = "max-w-(--size-chat-column)";
+  const card = (): JSX.Element => (
+    <View class={`w-full self-center ${columnClass}`}>
+      <CommandCard cards={cards} scope={scope} presence={cardPresence} onOpen={openTask} />
+    </View>
+  );
   // The chat area, below the toolbar to the window's bottom: the expanded message field is half of it.
   const areaHeight = signal(0);
   // Which briefs, long messages, runs, call groups and thoughts are open.
@@ -1218,6 +1289,7 @@ export function ChatPage(props: ChatPageProps) {
   const nothingSaid = computed((): boolean => rows().length === 0);
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
   const ordered = computed((): readonly ChatRow[] => [...rows()].reverse());
+  const listed = computed(() => withCardRow(ordered(), cardThere()));
 
   /** A finished message, or an ended question: made once and made again only when its own row changes. */
   const staticRow = (item: () => ChatRow, listIndex: () => number) => (
@@ -1612,6 +1684,7 @@ export function ChatPage(props: ChatPageProps) {
           }}
           <WorkingLineView source={workingSource} now={runningNow} />
         </View>
+        {cardThere() ? card() : null}
         </View>
       </Scroll>
       <JumpButton targets={() => targets} field={fieldBelow} />
@@ -1740,14 +1813,14 @@ export function ChatPage(props: ChatPageProps) {
                 chat={inner}
                 go={props.go}
                 bare
-                inChain={{ header, footBelow: fieldBelow, onAsking: (asking) => innerAsking.set(asking), onScroll: (offset) => scrollOffset.set(offset), ...(body.startsWith("review:") ? { body: linkPanel } : {}) }}
+                inChain={{ header, cards, footBelow: fieldBelow, onAsking: (asking) => innerAsking.set(asking), onScroll: (offset) => scrollOffset.set(offset), ...(body.startsWith("review:") ? { body: linkPanel } : {}) }}
                 {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })}
                 {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })}
                 {...(props.schedule === undefined ? {} : { schedule: props.schedule })}
               />
             );
           }
-          if (props.empty !== undefined && nothingSaid()) return props.empty();
+          if (props.empty !== undefined && nothingSaid() && !cardThere()) return props.empty();
           builds.list += 1;
           // The list is made once: events change `rows`, and the rows that did not change are not made again.
           return (
@@ -1778,7 +1851,7 @@ export function ChatPage(props: ChatPageProps) {
               }}
               onContentSizeChange={({ size }) => jump.placed({ content: size.height })}
               onLayout={({ bounds }) => jump.placed({ viewport: bounds.size.height })}
-              each={ordered()}
+              each={listed()}
               keyExtractor={(item) => item.key}
               header={props.inChain !== undefined ? props.inChain.header() : props.bare === true ? undefined : header()}
             >
@@ -1791,7 +1864,15 @@ export function ChatPage(props: ChatPageProps) {
                       cell();
                       return untracked(() => {
                         const first = item();
-                        return first.kind === "output" ? outputRow(item, first, index) : staticRow(item, index);
+                        if (first.kind === "card") return card();
+                        // A cell on its way to another row keeps what it showed until it is made again.
+                        let last: ChatRow = first;
+                        const row = (): ChatRow => {
+                          const now = item();
+                          if (now.kind !== "card") last = now;
+                          return last;
+                        };
+                        return first.kind === "output" ? outputRow(row, first, index) : staticRow(row, index);
                       });
                     }}
                   </View>
@@ -1863,6 +1944,7 @@ export function ChatPage(props: ChatPageProps) {
               onChoose={choose}
               onNewChat={newChat}
               onReview={() => void session.reflect()}
+              cards={cards}
               waiting={() => view()?.waiting}
               waitingActions={waitingActions}
               onManage={(part) => {
@@ -1877,6 +1959,8 @@ export function ChatPage(props: ChatPageProps) {
         }
         return (
           <ChatFoot
+            client={client}
+            cards={cards}
             {...(now.agent === undefined ? {} : { agent: now.agent })}
             {...(now.model === undefined ? {} : { model: now.model })}
             {...(now.modelDisplayName === undefined ? {} : { modelDisplayName: now.modelDisplayName })}

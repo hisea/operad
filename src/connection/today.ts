@@ -57,6 +57,8 @@ interface ProjectToday {
 interface SentBackCount {
   readonly id: string;
   readonly title?: string | undefined;
+  readonly state?: string | undefined;
+  readonly step?: string | undefined;
   times: number;
   check: number;
   review: number;
@@ -190,6 +192,8 @@ function sentBackOf(
       ...(textOf(event.target.data, "title") === undefined
         ? {}
         : { title: textOf(event.target.data, "title") }),
+      state: textOf(event.target.data, "state"),
+      step: textOf(event.target.data, "step"),
       times: 0,
       check: 0,
       review: 0,
@@ -205,9 +209,11 @@ function sentBackOf(
   }
   return [...counts.values()]
     .sort((left, right) => right.times - left.times || right.latestAt - left.latestAt || left.id.localeCompare(right.id))
-    .map(({ id, title, times, check, review }) => ({
+    .map(({ id, title, state, step, times, check, review }) => ({
       id,
       ...(title === undefined ? {} : { title }),
+      ...(state === undefined ? {} : { state }),
+      ...(step === undefined ? {} : { step }),
       times,
       by: { check, review },
     }));

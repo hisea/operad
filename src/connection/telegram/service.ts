@@ -10,6 +10,7 @@ import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import type { Tasks } from "../../tasks/types.ts";
 import { createBotApi, redactToken, type BotApi } from "./api.ts";
+import type { TelegramCommand } from "./commands.ts";
 import { TypingSender } from "./typing.ts";
 import { InboxSender } from "./pending.ts";
 import { ReplySender, type RetryPolicy } from "./replies.ts";
@@ -34,6 +35,8 @@ export interface TelegramStartOptions {
   readonly clock?: (() => number) | undefined;
   readonly wait?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
   readonly retry?: RetryPolicy | undefined;
+  /** Answers /queues, /today and /doctor (`commands.ts`). */
+  readonly answerCommand?: ((command: TelegramCommand) => Promise<string>) | undefined;
 }
 
 export interface RunningTelegram {
@@ -120,6 +123,7 @@ export async function startTelegram(options: TelegramStartOptions): Promise<Runn
     clock,
     ...(options.wait === undefined ? {} : { wait: options.wait }),
     pending: inbox,
+    ...(options.answerCommand === undefined ? {} : { answerCommand: options.answerCommand }),
     typing,
     log: safeLog,
     redact,

@@ -96,7 +96,7 @@ export class Connection {
 
   constructor(
     private readonly ports: ConnectionPorts,
-    private readonly timers: ReadClock = clock,
+    readonly timers: ReadClock = clock,
   ) {
     this.session = new Session({ ...ports, fetch: (url, init) => {
         // A 401 counts only for the connection that issued the request: a late one from before a new pairing is dropped.

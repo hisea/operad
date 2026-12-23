@@ -141,12 +141,14 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                       showTabs={(shown) => tabs.set(shown)}
                       onBack={back}
                       onOpen={push}
-                      chat={() => <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} newTopic />}
+                      chat={() => <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} active={() => top()?.id === id} newTopic />}
                     />
                   );
                 }
-                if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
-                return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
+                const { id } = page();
+                const active = (): boolean => top()?.id === id;
+                if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} active={active} />;
+                return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} active={active} />;
               })}
             </View>
           )}

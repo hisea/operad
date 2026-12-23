@@ -18,3 +18,4 @@ export * from "./status.ts";
 export * from "./topics.ts";
 export * from "./typing.ts";
 export * from "./wait.ts";
+export { commandAnswers, telegramCommandOf, type CommandReads, type TelegramCommand } from "./commands.ts";
