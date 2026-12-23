@@ -491,9 +491,11 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     };
     const stopChecksWatch = watchCheckQueue(sendQueuesIfChanged);
     const stopNodesWatch = options.watchQueues?.(sendQueuesIfChanged);
+    const stopAgentStatus = options.agentStatus?.watch(() => stream.send({ type: "agents" }, options.store.lastSeq()));
     stream.own(() => {
       stopChecksWatch();
       stopNodesWatch?.();
+      stopAgentStatus?.();
     });
     stream.watchFacts("changes", after, followed, (fact) => {
       const object = fact.object;

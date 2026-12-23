@@ -20,6 +20,7 @@ import type { Store } from "../../src/store/index.ts";
 import type { OwnSearch } from "../../src/bots/index.ts";
 import { API, matchRoute, routesOf, schemaProblem, successOf } from "../../src/connection/api.ts";
 import {
+  createAgentStatusService,
   createClientToken,
   createSessionToken,
   openBots,
@@ -71,7 +72,7 @@ export const USAGE: readonly SubscriptionUsage[] = [
 ];
 
 export async function httpFixture(
-  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews" | "dreaming" | "agentNames" | "installed" | "readUsage">> & {
+  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews" | "dreaming" | "agentNames" | "installed" | "readUsage" | "agentStatus">> & {
     /** The bots' search, made on the fixture's store. */
     readonly search?: (store: Store) => OwnSearch;
     /** The doctor's own options, for a test of GET /v1/doctor. */
@@ -107,6 +108,20 @@ export async function httpFixture(
   const logged: string[] = [];
   const projects = [{ id: "alpha", projects: alpha }];
   const log = (line: string): void => void logged.push(line);
+  const statusBin = join(root, "status-bin");
+  mkdirSync(statusBin, { recursive: true });
+  const agentStatus =
+    extra.agentStatus ??
+    createAgentStatusService({
+      home: root,
+      userHome: join(root, "status-user"),
+      path: statusBin,
+      folders: [],
+      clock: beats,
+      cwd: root,
+      platform: "linux",
+      git: () => undefined,
+    });
   const nodeLink = withNodeLink?.(store, log);
   let clockNow = Date.now();
   const now = (): number => clockNow;
@@ -115,6 +130,7 @@ export async function httpFixture(
     bots,
     agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 60, model: "small" } } },
     agentNames: ["fake", "pi"],
+    agentStatus,
     readUsage: () => Promise.resolve(USAGE),
     ...withoutSearch,
     ...(extra.search === undefined ? {} : { ownSearch: extra.search(store) }),
@@ -180,6 +196,7 @@ export async function httpFixture(
     async stop(): Promise<void> {
       await Promise.all(checked);
       await server.stop();
+      agentStatus.close();
       store.close();
     },
   };

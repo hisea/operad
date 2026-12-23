@@ -15,6 +15,7 @@ import {
   providersOfAgent,
   type AccessLevel,
   type AgentsSettings,
+  type AgentStatusService,
   type ModelCatalog,
   type SubscriptionUsage,
 } from "../agents/index.ts";
@@ -152,6 +153,8 @@ export interface ResourcesOptions {
   readonly installed?: ((agent: string) => boolean) | undefined;
   /** What the agents say of their models; without it they have no list of their own. */
   readonly models?: ModelCatalog | undefined;
+  /** Whether each agent is installed and logged in, and whether git is there. */
+  readonly agentStatus?: AgentStatusService | undefined;
   /** Reads the agents' subscription usage (the agents module's `readAgentUsage`). */
   readonly readUsage: () => Promise<readonly SubscriptionUsage[]>;
   readonly log: (message: string) => void;
@@ -1387,9 +1390,11 @@ function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Jso
   const queues = options.projects.flatMap((project) =>
     Object.values(project.projects.settings().queues),
   );
+  const git = options.agentStatus?.readGit();
   return {
     agents: options.agentNames.map((name) => {
       const settings = agentSettingsFor(options.agents, name);
+      const status = options.agentStatus?.read(name, settings.model);
       return {
         name,
         sessions: UNUSED_AGENT_SESSIONS,
@@ -1398,8 +1403,26 @@ function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Jso
         ...optional("model", settings.model),
         ...optional("modelDisplayName", catalogModelName(options.models, name, settings.model)),
         usage: providersOfAgent(name, settings.model, queues),
+        ...(status === undefined
+          ? {}
+          : {
+              state: status.state,
+              installed: status.installed,
+              ...optional("loginCommand", status.loginCommand),
+              ...optional("loginCheck", status.loginCheck),
+              ...optional("installCommand", status.installCommand),
+              ...optional("installUrl", status.installUrl),
+            }),
       };
     }),
+    ...(git === undefined
+      ? {}
+      : {
+          git: {
+            installed: git.installed,
+            ...optional("installCommand", git.installCommand),
+          },
+        }),
   };
 }
 

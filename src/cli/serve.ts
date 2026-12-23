@@ -5,7 +5,7 @@
 
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { agentProgramFound, createModelCatalog, defaultAgentNames, readAgentUsage, readAgentsSettings, type ModelCatalog } from "../agents/index.ts";
+import { agentProgramFound, agentSettingsFor, createAgentStatusService, createModelCatalog, defaultAgentNames, readAgentUsage, readAgentsSettings, type AgentStatusService, type ModelCatalog } from "../agents/index.ts";
 import { allMcpSecretValues, changeBotInHome, onMcpSecretsWritten, openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
@@ -74,6 +74,8 @@ export interface ServeOptions {
   readonly clock?: (() => number) | Clock | undefined;
   /** Test injection: what the agents say of their models; production asks the agents' own programs in the background. */
   readonly models?: ModelCatalog | undefined;
+  // Test injection: the agents' installed and login states; production asks their own programs.
+  readonly agentStatus?: AgentStatusService | undefined;
   /** Test injection: the interfaces the listen addresses are checked against; production asks the machine. */
   readonly interfaces?: Interfaces | undefined;
   /** Test injection: starts the server's listeners; production uses Bun.serve. */
@@ -451,6 +453,12 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         return runner.currentAgentsSettings().agents;
       },
     };
+    const agentStatus = options.agentStatus ?? createAgentStatusService({
+      home,
+      clock: systemClock,
+      modelOf: (agent) => agentSettingsFor(runner.currentAgentsSettings(), agent).model,
+    });
+    undo.push(() => agentStatus.close());
     let runningTailnet: RunningTailnet | undefined;
     const tailnetControl: TailnetControl = {
       status: async () => await requireTailnet(runningTailnet).status(),
@@ -495,6 +503,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           agentNames: defaultAgentNames(agents.settings),
           installed: (agent: string) => agentProgramFound(agent, home),
           models: modelCatalog,
+          agentStatus,
           readUsage: () =>
             readAgentUsage({
               settings: runner.currentAgentsSettings(),

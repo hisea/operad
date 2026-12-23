@@ -4,6 +4,10 @@ Answers: every setting of `agents.json`: which agents run, their models and time
 
 In the lists, a name in angle brackets stands for a chosen one, and `[]` for each entry of a list.
 
+## The agents on this computer
+
+`GET /v1/settings/agents` answers, for each agent in use: whether its program is there, whether it is logged in, the command that logs in, and the command that installs it on macOS with the page of its maker's instructions. Its state is logged in, needs login, not installed, checking, or unknown when the agent's own program cannot tell. The login check names the status command of the agent when it has one; it is absent when the agent cannot say. No credential file or key is read. The same answer says whether a git that runs is there; on a Mac the command is `xcode-select --install`, and `/usr/bin/git` alone is not a working git. pi comes with operad and is never not installed. While an app follows the change stream, the states are checked again and a change sends an agents event.
+
 ## agents.json
 
 In the home (`~/.operad`). It is edited by hand, and a change counts at once for new sessions. A file with a mistake is not used, and `operad doctor` names the mistake.

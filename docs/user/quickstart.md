@@ -58,7 +58,7 @@ The result in `dist/desktop/` carries the server and Bun. The published download
 
 ## To a first task
 
-1. Open the desktop app. When no server runs on this computer, it asks once whether to keep operad running here.
+1. Open the desktop app. When no server runs on this computer, it asks once whether to keep operad running here. The app's first page lists the agents and whether git is there; it checks each agent's own login and keeps no password or key. A program installed or logged in after the server started is found without restarting it.
 2. Press the plus beside **Bots** in the sidebar, give a name, choose an agent and press **Create**.
 3. Ask the bot to add a repository. It proposes the folder, the test command and the agent. Nothing changes until the person chooses **Add**.
 4. Tell the bot which project and what should change. It opens the tasks.
