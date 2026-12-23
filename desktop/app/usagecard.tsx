@@ -18,7 +18,7 @@ function Row(props: { readonly id: string; readonly row: UsageWindowRow; readonl
       <Text testID={`usage-name:${props.id}`} class={`w-[calc(var(--u)*160)] min-w-0 shrink text-(length:--fs-ui-13) leading-[18px] line-clamp-1 ${props.old ? "text-weak" : "text-mid"}`}>
         {row.name}
       </Text>
-      <View testID={`usage-bar:${props.id}`} class="h-1.5 min-w-10 flex-1 overflow-hidden rounded-full bg-well" style={{ opacity: props.old ? 0.5 : 1 }}>
+      <View testID={`usage-bar:${props.id}`} class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-well" style={{ opacity: props.old ? 0.5 : 1, boxShadow: `inset 0 0 0 1px ${token("edge")}` }}>
         <View testID={`usage-fill:${props.id}`} style={{ width: `${row.share}%` }} class={`h-1.5 rounded-full ${FILL_OF[row.state]}`} />
       </View>
       <Text testID={`usage-share:${props.id}`} class={`w-[calc(var(--u)*96)] shrink-0 text-right text-(length:--fs-ui-13) leading-[18px] tabular-nums ${props.old && row.state === "plain" ? "text-weak" : SHARE[row.state]}`}>

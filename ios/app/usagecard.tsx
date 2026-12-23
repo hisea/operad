@@ -22,7 +22,7 @@ function Row(props: { readonly id: string; readonly row: UsageWindowRow; readonl
         </Text>
       </View>
       <View class="h-[18px] flex-row items-center gap-3">
-        <View testID={`usage-bar:${props.id}`} class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-well" style={{ opacity: props.old ? 0.5 : 1 }}>
+        <View testID={`usage-bar:${props.id}`} class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-well" style={{ opacity: props.old ? 0.5 : 1, boxShadow: `inset 0 0 0 1px ${token("edge")}` }}>
           <View testID={`usage-fill:${props.id}`} style={{ width: `${row.share}%` }} class={`h-1.5 rounded-full ${FILL_OF[row.state]}`} />
         </View>
         <Text class="w-28 shrink-0 text-right text-xs tabular-nums text-weak">{row.reset ?? ""}</Text>

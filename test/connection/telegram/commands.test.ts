@@ -266,13 +266,17 @@ describe("who is answered", () => {
   };
 
   test("the person's own chat is answered, and the command goes to no bot and is stored in no chat", async () => {
-    const { w, api, source } = await sourceWorld();
-    api.updates = [update(100, 42, 42, "/queues")];
+    const { w, api, asked, source } = await sourceWorld();
+    api.updates = [update(100, 42, 42, "/queues"), update(101, 42, 42, "/usage")];
     await source.poll();
-    expect(api.sent).toEqual([{ chatId: 42, text: "/queues\nanswered" }]);
+    expect(api.sent).toEqual([
+      { chatId: 42, text: "/queues\nanswered" },
+      { chatId: 42, text: "/usage\nanswered" },
+    ]);
+    expect(asked).toEqual(["queues", "usage"]);
     expect(await w.chats.get("bot-default")).toBeUndefined();
     await source.poll();
-    expect(api.sent).toHaveLength(1);
+    expect(api.sent).toHaveLength(2);
     w.close();
   });
 

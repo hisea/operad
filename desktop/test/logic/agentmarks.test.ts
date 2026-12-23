@@ -18,6 +18,10 @@ test("a mark is drawn in the color asked for; an agent without one has none", ()
   expect(agentMarkSource(undefined, "#112233ff")).toBeUndefined();
 });
 
+test("OpenCode Go has the mark of pi", () => {
+  expect(agentMarkSource("opencode-go", "#112233ff")).toBe(agentMarkSource("pi", "#112233ff"));
+});
+
 test("in the open list of agents the chosen one's mark is in ink, the others in mid", () => {
   expect(["claude", "codex", "pi"].map((agent) => listTone(agent, "codex"))).toEqual(["mid", "ink", "mid"]);
 });
