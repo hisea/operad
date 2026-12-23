@@ -36,6 +36,15 @@ export function packagedServer(root: string = OWN_ROOT): PackagedServer | undefi
   }
 }
 
+/**
+ * The version a server says it is, for a person: a packaged one the app version
+ * it was packaged with, a source checkout the first twelve letters of its
+ * commit, as `operad doctor` says it. Undefined when neither can be told.
+ */
+export function saidVersion(root: string, commit: string | undefined): string | undefined {
+  return packagedServer(root)?.version ?? commit?.slice(0, 12);
+}
+
 /** Negative, zero or positive as version `a` is below, equal to or above `b`. */
 export function compareServerVersions(a: string, b: string): number {
   const left = a.split(".").map(Number);
