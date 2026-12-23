@@ -18,6 +18,8 @@ import { tailnetManager } from "./node";
 export const SETTINGS_KEY = "settings";
 /** The storage key of the chosen theme's id. */
 export const THEME_KEY = "theme";
+/** The storage key of the chosen language (`system`, `en` or `zh-Hans`). */
+export const LANGUAGE_KEY = "language";
 /** The storage key of the chosen text size, a step in percent; absent while the app follows the iPhone. */
 export const SCALE_KEY = "scale";
 /** The keychain service of this app's tokens, one account for each server's address. */

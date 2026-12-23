@@ -225,3 +225,11 @@ with only this section, nor Dreaming:
 - **Dreaming** follows those rows: its switch, its line and "Dream now". A refusal stands under its own row.
 - **Not built:** the files, topics and backups of `BotMemory`, and the other rows of `BotSettings`; they are on the desktop
   or have no page yet.
+
+## Language in Settings (261223-2mba, 2026-12-23)
+
+No phone board draws the language choice. Settings gets a **Language** group above **Theme**, as on the desktop
+(Language, Theme, Fonts, Tailnet), with the desktop's words and order: Follow the system, English, 简体中文. It is a
+`well` of radius 20 with the same 52px rows and a hairline between them that starts at the texts, and the chosen row has
+the check of `now` that the desktop's Language board draws. The choice is kept on the phone; a missing or unknown value
+counts as following the system.
