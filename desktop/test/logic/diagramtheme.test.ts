@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { builtInThemes } from "../../src/logic/builtin-themes";
-import { ACTORS, blockFills, diagramStyle, PIE_SLICES, textOn, type DiagramGround, type DiagramStyle } from "../../src/logic/diagramtheme";
+import { blockFills, diagramStyle, textOn, type DiagramGround, type DiagramStyle } from "../../src/logic/diagramtheme";
 import { BUILT_IN_IDS, contrastRatio, loadThemes, over, parseColor, type ResolvedTheme, type Rgba } from "../../src/logic/theme";
 import { convertVsCodeTheme } from "../../src/logic/vscodetheme";
 
@@ -120,6 +120,7 @@ const PACKAGE = [
   "#merman .activeCritText0{fill:#040404!important;}",
   "#merman .doneCritText0{fill:#040404!important;}",
   "#merman .section-type-1{fill:#060606;}",
+  "#merman .task-type-1{fill:#060606;}",
 ].join("");
 
 const colorOn = (style: DiagramStyle, target: Element, own?: string): Rgba => rgb(fillOf(style.customCss + PACKAGE, target, own) ?? "no color");
@@ -131,9 +132,9 @@ function slice(at: number): Element {
   return label;
 }
 
-/** The text of a journey task of the section `at`, after the dots of `people`. */
-function journeyTask(at: number, people: number): Element {
-  let last = element("rect", `task task-type-${at}`);
+/** The text of a journey task, after its box and the dots of `people`. */
+function journeyTask(box: Element, people: number): Element {
+  let last = box;
   for (let dot = 0; dot < people; dot += 1) last = element("circle", "actor", { prev: last });
   return element("text", "task", { parent: element("g", "", { prev: last }) });
 }
@@ -177,7 +178,8 @@ describe("the colors of a picture", () => {
     const style = diagramStyle(theme, ground);
     const fills = blockFills(style.colors);
     const reads = (target: Element, fill: Rgba, own?: string): void => expect(contrastRatio(colorOn(style, target, own), fill)).toBeGreaterThanOrEqual(4.5);
-    for (let at = 0; at < PIE_SLICES; at += 1) reads(slice(at), percent(fills.categories[at % 12] ?? fills.active, rgb(style.colors.bg)));
+    // The fullest pie: 100 slices of one hundredth each.
+    for (let at = 0; at < 100; at += 1) reads(slice(at), percent(fills.categories[at % 12] ?? fills.active, rgb(style.colors.bg)));
     const bar = (state: string): Element => element("text", `taskText taskText0 ${state}`);
     reads(bar("activeText0"), fills.active);
     reads(bar("activeCritText0 critText0"), fills.active);
@@ -185,11 +187,33 @@ describe("the colors of a picture", () => {
     reads(bar("doneCritText0 critText0"), fills.done);
     reads(bar("critText0"), fills.critical);
     for (let at = 0; at < 8; at += 1) {
-      const fill = fills.categories[at] ?? fills.active;
       // A journey's texts have the theme's text color in a `style` attribute of their own.
-      reads(element("text", `journey-section section-type-${at}`), fill, style.colors.fg);
-      for (const people of [0, 1, 3, ACTORS]) reads(journeyTask(at, people), fill, style.colors.fg);
+      const heading = element("rect", `journey-section section-type-${at}`);
+      reads(element("text", `journey-section section-type-${at}`), colorOn(style, heading), style.colors.fg);
+      const box = element("rect", `task task-type-${at}`);
+      for (const people of [0, 1, 13, 60]) reads(journeyTask(box, people), colorOn(style, box), style.colors.fg);
     }
+  });
+
+  test.each(THEMES.map((theme) => [theme.id, theme] as const))("%s: a journey's box has the package's color, paler only where the text would not read on it", (_id, theme) => {
+    const style = diagramStyle(theme);
+    const text = colorOn(style, element("text", "task"), style.colors.fg);
+    const bg = rgb(style.colors.bg);
+    const far = (color: Rgba): number => Math.abs(color.r - bg.r) + Math.abs(color.g - bg.g) + Math.abs(color.b - bg.b);
+    blockFills(style.colors)
+      .categories.slice(0, 8)
+      .forEach((block, at) => {
+        // The package's own rule for the second section, in `PACKAGE`, is the less specific one.
+        const box = colorOn(style, element("rect", `task task-type-${at}`));
+        expect(colorOn(style, element("rect", `journey-section section-type-${at}`))).toEqual(box);
+        if (contrastRatio(text, block) >= 4.6) {
+          expect(box).toEqual(rgb(`#${[block.r, block.g, block.b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`));
+          return;
+        }
+        // Toward the ground, and no further than the text needs.
+        expect(far(box)).toBeLessThan(far(block));
+        expect(contrastRatio(text, box)).toBeLessThan(5.8);
+      });
   });
 
   test("the label beside a bar too narrow for it is the theme's text color, whatever the task's state", () => {

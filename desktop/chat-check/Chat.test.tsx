@@ -7,6 +7,7 @@ import { chat as fixtureChat, message, task as fixtureTask, taskDetail } from ".
 import type { ChainLink, Chat, ChatSkill, ChatTools, LinkProgress, Message, MessageToolItem, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { toTop } from "../test/to-top";
 import { blockFills, type DiagramColors } from "../src/logic/diagramtheme";
+import { contrastRatio, parseColor } from "../src/logic/theme";
 
 interface Call {
   readonly name: string;
@@ -588,7 +589,12 @@ test("the fills the text colors are chosen for are the package's own", async () 
     await app.waitUntil(() => w.svgs.length > before);
     const got = w.svgs.at(-1);
     if (got === undefined) throw new Error("no svg");
-    return { svg: got.svg.toLowerCase(), fills: blockFills(got.colors) };
+    return { svg: got.svg.toLowerCase(), fills: blockFills(got.colors), fg: got.colors.fg };
+  };
+  const rgb = (value: string) => {
+    const color = parseColor(value);
+    if (color === undefined) throw new Error(`not a color: ${value}`);
+    return color;
   };
   const hexOfFill = (fill: { r: number; g: number; b: number }): string => `#${[fill.r, fill.g, fill.b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`;
   for (const scheme of ["light", "dark"] as const) {
@@ -596,20 +602,27 @@ test("the fills the text colors are chosen for are the package's own", async () 
     const pie = await svgOf(["pie", ...Array.from({ length: 13 }, (_, at) => `  "n${at}" : 10`)].join("\n"));
     const slices = [...pie.svg.matchAll(/<path[^>]*fill="(#[0-9a-f]{6})"[^>]*class="piecircle"/g)].map((found) => found[1]);
     expect(slices).toEqual(Array.from({ length: 13 }, (_, at) => hexOfFill(pie.fills.categories[at % 12] ?? pie.fills.active)));
-    // Each label is one `text.slice` after another, which the CSS counts on.
-    expect(pie.svg).toMatch(/(<text[^>]*class="slice"[^>]*>[^<]*<\/text>){13}/);
+    // Each label is one `text.slice` after another, which the CSS counts on, and the fullest pie has 100 of them.
+    const full = await svgOf(["pie", ...Array.from({ length: 100 }, (_, at) => `  "n${at}" : 1`)].join("\n"));
+    expect(full.svg).toMatch(new RegExp(`(<text[^>]*class="slice"[^>]*>[^<]*</text>){100}`));
+    expect(full.svg.match(/class="slice"/g)?.length).toBe(100);
 
     const gantt = await svgOf("gantt\n  dateFormat YYYY-MM-DD\n  section A\n  one :done, 2026-01-01, 10d\n  two :active, 2026-01-11, 10d\n  three :crit, 2026-01-21, 10d");
     const barOf = (name: string): string | undefined => new RegExp(`\\.${name}0,[^{}]*\\{[^}]*?fill:(#[0-9a-f]{6})`).exec(gantt.svg)?.[1];
     expect([barOf("done"), barOf("active"), barOf("crit")]).toEqual([hexOfFill(gantt.fills.done), hexOfFill(gantt.fills.active), hexOfFill(gantt.fills.critical)]);
 
-    const journey = await svgOf(["journey", ...Array.from({ length: 8 }, (_, at) => `  section S${at}\n    Task ${at}: 3: Me`)].join("\n"));
-    // A task's text is in a group after its box and the dots of its people, which the CSS counts on.
-    expect(journey.svg).toMatch(/<rect[^>]*class="task task-type-0"\/><circle[^>]*>(<title>me<\/title><\/circle>)<g><text[^>]*class="task"/);
-    expect(journey.svg).toMatch(/<text[^>]*class="journey-section section-type-0" style="[^"]*fill:#/);
+    // A task of twenty people: a dot for each of them stands between its box and its text.
+    const crew = Array.from({ length: 20 }, (_, at) => `p${at}`).join(", ");
+    const journey = await svgOf(["journey", ...Array.from({ length: 8 }, (_, at) => `  section S${at}\n    Task ${at}: 3: ${crew}`)].join("\n"));
+    expect(journey.svg).toMatch(/<rect[^>]*class="task task-type-0"\/>(<circle[^>]*><title>p\d+<\/title><\/circle>){20}<g><text[^>]*class="task"/);
+    // The package writes the theme's text color on both kinds of text, in a `style` attribute, and the app leaves it.
+    const texts = [...journey.svg.matchAll(/<text[^>]*class="(?:journey-section section-type-\d|task)" style="[^"]*?fill:(#[0-9a-f]{6})/g)].map((found) => found[1]);
+    expect(texts).toEqual(Array.from({ length: 16 }, () => journey.fg));
     for (let at = 0; at < 8; at += 1) {
       const found = new RegExp(`\\.section-type-${at}\\{fill:(#[0-9a-f]{6})`).exec(journey.svg)?.[1];
       expect(found).toBe(hexOfFill(journey.fills.categories[at] ?? journey.fills.active));
+      const box = new RegExp(`#merman rect\\.section-type-${at},#merman rect\\.task-type-${at}\\{fill:(#[0-9a-f]{6})\\}`).exec(journey.svg)?.[1] ?? "no box color";
+      expect(contrastRatio(rgb(journey.fg), rgb(box))).toBeGreaterThanOrEqual(4.5);
     }
   }
 });

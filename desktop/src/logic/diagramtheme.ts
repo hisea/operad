@@ -2,8 +2,10 @@
 // and an imported theme go the same way. `nsh-mermaid` takes seven hex colors
 // and custom CSS. It gives blocks (pie slices, gantt bars, journey boxes)
 // colors of its own, derived from `accent`, and one text color for them all,
-// which cannot be read on some. The CSS here gives the text on each block the
-// theme's dark or light color, whichever reads.
+// which cannot be read on some. The CSS here gives the text on a pie slice and
+// a gantt bar the theme's dark or light color, whichever reads. A journey's
+// boxes keep the theme's text color instead, and a box it does not read on is
+// drawn paler: see `blockText`.
 //
 // To know what a block is filled with, this file repeats how nsh-mermaid
 // 0.8.0 derives it (src/theme/color.rs and src/theme/directive.rs there).
@@ -34,8 +36,8 @@ const BLACK: Rgba = { r: 0, g: 0, b: 0, a: 1 };
 const TEXT_CONTRAST = 4.5;
 /** How far above the minimum a color of the theme must be, for the last bit of the package's rounding. */
 const MARGIN = 0.1;
-/** The most slices of one pie that each get their own text color. */
-export const PIE_SLICES = 36;
+/** The most labels one pie has: the package draws no slice under one hundredth of the whole. */
+const PIE_SLICES = 100;
 /** The block colors the package derives from the accent. */
 const CATEGORIES = 12;
 
@@ -124,8 +126,14 @@ export function blockFills(colors: DiagramColors): {
   return { categories: blockColors(colors.accent, colors.bg), active: accent, done: mix(accent, bg, 0.55), critical: mix(colorOf("#e11d48"), bg, 0.8) };
 }
 
-/** The most people of one journey task whose text still gets its color: their dots stand between the box and the text. */
-export const ACTORS = 12;
+/** `block`, or if `text` does not read on it, the most of it over `bg` that `text` does read on. */
+function under(block: Rgba, bg: Rgba, text: Rgba): Rgba {
+  for (let twentieths = 20; twentieths > 0; twentieths -= 1) {
+    const fill = mix(block, bg, twentieths / 20);
+    if (contrastRatio(text, fill) >= TEXT_CONTRAST + MARGIN) return fill;
+  }
+  return bg;
+}
 
 /** The text on pie slices, gantt bars and journey boxes, and a gantt task's label beside its bar. */
 function blockText(colors: DiagramColors, own: readonly Rgba[]): string {
@@ -147,12 +155,12 @@ function blockText(colors: DiagramColors, own: readonly Rgba[]): string {
   rules.push(rule([...bars("activeText"), ...bars("activeCritText")], textOn(fills.active, own), true));
   rules.push(rule([...bars("doneText"), ...bars("doneCritText")], textOn(fills.done, own), true));
   rules.push(rule(bars("critText"), textOn(fills.critical, own), true));
-  // A journey's boxes are numbered by their section and filled with the block colors. A section's heading has the
-  // number itself; a task's text is in a group after its box and the dots of its people. Both have their fill in a
-  // `style` attribute, which only an `!important` rule replaces.
+  // A journey task's text is in a group after its box and one dot for each of its people, however many, so no selector
+  // here can tell which box it is on. The package's color for it and for the section headings stays, the theme's `ink`,
+  // and a box `ink` does not read on is drawn paler. The theme loader has checked that `ink` reads on the ground.
+  const ink = colorOf(colors.fg);
   for (let at = 0; at < 8; at += 1) {
-    const dots = Array.from({ length: ACTORS + 1 }, (_, people) => `rect.task-type-${at}${"+circle".repeat(people)}+g>text`);
-    rules.push(rule([`text.journey-section.section-type-${at}`, ...dots], textOn(block(at), own), true));
+    rules.push(rule([`rect.section-type-${at}`, `rect.task-type-${at}`], hex(under(block(at), bg, ink))));
   }
   return rules.join("");
 }
