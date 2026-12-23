@@ -1092,26 +1092,62 @@ test("a waiting update is a row of the sidebar above Settings, on every page and
   await app.clock?.runFor(UPDATE_CHECK_MS);
   await app.waitFor("id:nav:update");
   expect(app.shows("id:nav:update >> text:Restart to update")).toBe(true);
-  expect(app.shows("id:nav:update >> id:icon:arrow-down")).toBe(true);
+  expect(app.shows("id:nav:update >> id:icon:update")).toBe(true);
+  expect(app.shows("id:nav:update >> id:icon:arrow-down")).toBe(false);
   expect(labels(w.menus.at(-1) ?? [])).toContain("Restart to update");
+  // Open: the outlined button of the board, its label mixed from ok and ink, weight 500, its icon 16 in ok.
+  expect(app.layout("id:sidebar")?.width).toBe(196);
+  expect(app.layout("id:nav:update")?.height).toBe(30);
+  expect(app.layout("id:nav:update >> id:icon:update")).toMatchObject({ width: 16, height: 16 });
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#1d7a4b24");
+  expect(app.viewStyle("id:nav:update")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:nav:update:line")?.boxShadow).toEqual([
+    { x: 0, y: 0, blur: 0, spread: 1.5, color: "#1d7a4b8c", inset: true },
+  ]);
+  expect(app.viewStyle("id:nav:update:line")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.spanStyle("id:nav:update >> text:Restart to update")).toMatchObject({
+    color: "#1c583bff",
+    fontSize: 13,
+    fontWeight: 500,
+  });
+  // The same look from the tokens in a dark theme.
+  await app.setColorScheme("dark");
+  await app.waitUntil(() => app.spanStyle("id:nav:update >> text:Restart to update").color === "#93d4b5ff");
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#62c79524");
+  expect(app.viewStyle("id:nav:update:line")?.boxShadow).toEqual([
+    { x: 0, y: 0, blur: 0, spread: 1.5, color: "#62c7958c", inset: true },
+  ]);
+  await app.setColorScheme("light");
+  await app.waitUntil(() => app.spanStyle("id:nav:update >> text:Restart to update").color === "#1c583bff");
   const row = box(app, "id:nav:update");
   const settings = box(app, "id:nav:settings");
   const scroll = box(app, "id:sidebar-scroll");
   expect(row.y + row.height <= settings.y).toBe(true);
+  expect(settings.y - (row.y + row.height)).toBe(2);
   expect(scroll.y + scroll.height <= row.y).toBe(true);
   for (const page of ["tasks", "terminal", "wiki", "settings"]) {
     await app.press(`id:nav:${page}`);
     expect(app.shows("id:nav:update")).toBe(true);
   }
   await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
   expect(app.shows("id:nav:update >> text:Restart to update")).toBe(false);
   expect(app.accessibility("id:nav:update")?.label).toBe("Restart to update");
+  // Closed: the icon alone, 17 in ok, in a 40 by 34 row with the same fill and line.
+  expect(app.layout("id:nav:update")).toMatchObject({ width: 40, height: 34 });
+  expect(app.layout("id:nav:update >> id:icon:update")).toMatchObject({ width: 17, height: 17 });
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#1d7a4b24");
+  expect(app.viewStyle("id:nav:update")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:nav:update:line")?.boxShadow).toEqual([
+    { x: 0, y: 0, blur: 0, spread: 1.5, color: "#1d7a4b8c", inset: true },
+  ]);
   await app.hover("id:nav:update");
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#1d7a4b3d");
   await app.clock?.runFor(1_000);
   await app.waitFor("text:Restart to update");
   expect(w.restarts).toBe(0);
-  // It has not taken the focus. Tab reaches it: its focus ring shows, and Return presses it.
-  const ringed = (): boolean => (app.viewStyle("id:nav:update")?.boxShadow?.length ?? 0) > 0;
+  // It has not taken the focus. Tab reaches it: its focus ring shows in now like the other rows, and Return presses it.
+  const ringed = (): boolean => (app.viewStyle("id:nav:update")?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
   expect(ringed()).toBe(false);
   for (let tabs = 0; tabs < 60 && !ringed(); tabs += 1) await app.keyboard.press("Tab");
   expect(ringed()).toBe(true);
@@ -9726,6 +9762,44 @@ test("the menu of the bot's chat holds Tasks; New topic is not in it, and Start 
   await app.waitFor("id:bot-menu:b1:tasks");
   expect(app.shows("id:bot-menu:b1:new")).toBe(false);
   expect(app.texts()).not.toContain("Start a new chat");
+});
+
+test("a server that does not know a bot's page gives the chat alone with New topic, a missing bot keeps its error, and the page comes back after a reconnect", async () => {
+  const w = topicWorld();
+  w.chats.set("chat-b1", chat({ id: "chat-b1", messages: [message("m1", "Hello", { from: "agent", time: 1 })] }));
+  w.botPage = () => ({ status: 404, body: { message: "there is nothing at this address" } });
+  w.changeStreams = [
+    { body: "", parts: [{ delay: 10_000, body: changeFrame(1, taskChange("t9", { type: "project", id: "p2" })) }] },
+    { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
+  ];
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:bot-chat:b1 >> id:message:m1");
+  expect(app.shows("id:bot-column")).toBe(false);
+  expect(app.shows("id:load-error")).toBe(false);
+  expect(app.shows("id:retry-load")).toBe(false);
+  const sheet = box(app, "id:sheet");
+  const detail = box(app, "id:detail");
+  expect(detail.x - sheet.x).toBe(1);
+  expect(sheet.x + sheet.width - (detail.x + detail.width)).toBe(1);
+  await app.press("id:bot-menu:b1");
+  await app.waitFor("id:bot-menu:b1:new");
+  expect(app.texts()).toContain("New topic");
+  expect(app.shows("id:bot-menu:b1:tasks")).toBe(true);
+  await app.keyboard.press("escape");
+  // The server is updated and has the read: a reconnect brings the column without a press.
+  w.botPage = undefined;
+  await app.clock?.runFor(10_000);
+  await app.clock?.runFor(1_000);
+  await app.waitFor("id:bot-column >> id:bot-row:main");
+
+  // A bot that is gone keeps its error and Retry.
+  const gone = topicWorld();
+  gone.botPage = () => ({ status: 404, body: { message: 'there is no bot "b1"' } });
+  const missing = await openOn("bot:b1", gone);
+  await missing.waitFor("id:load-error");
+  expect(missing.texts()).toContain('there is no bot "b1"');
+  expect(missing.shows("id:retry-load >> text:Try again")).toBe(true);
+  expect(missing.shows("id:bot-column")).toBe(true);
 });
 
 test("a change of the open bot's topics is read again at once", async () => {

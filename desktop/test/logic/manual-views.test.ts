@@ -91,7 +91,7 @@ describe("what the manual names in the apps", () => {
 
   test("the desktop's sidebar has the manual's entries in its order, the server at its foot", () => {
     const app = readFileSync(`${ROOT}desktop/app/App.tsx`, "utf8");
-    const items = [...app.matchAll(/<SidebarItem label=\{WORDS\.(\w+)\} testID="nav:|\{GROUP_ORDER\.map|testID="nav:server"/gu)].map((match) => {
+    const items = [...app.matchAll(/<(?:SidebarItem|UpdateRow) label=\{WORDS\.(\w+)\} testID="nav:|\{GROUP_ORDER\.map|testID="nav:server"/gu)].map((match) => {
       const word = match[1] === undefined ? undefined : WORD_TABLES.en[match[1] as "inbox"];
       return word ?? (match[0].includes("GROUP_ORDER") ? WORDS.bots : WORDS.thisComputer);
     });
