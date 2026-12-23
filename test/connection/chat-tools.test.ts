@@ -55,7 +55,7 @@ describe("the skills of a bot's chat", () => {
 
   test("an agent that takes no skills or no tool servers has none", async () => {
     const f = await httpFixture();
-    const { chat, own } = await botOf(f, "codex", { mcpServers: [{ name: "files", command: "files-server", args: [], envNames: [] }] });
+    const { chat, own } = await botOf(f, "radian", { mcpServers: [{ name: "files", command: "files-server", args: [], envNames: [] }] });
     writeSkill(own, "pdf", "Reads PDF files.");
     expect(await f.api.readChatTools(chat)).toEqual({ skills: [], toolServers: [] });
     await f.stop();

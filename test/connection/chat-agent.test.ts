@@ -366,9 +366,13 @@ describe("the agent of one bot's chat", () => {
     const skill = join(root, "tea");
     mkdirSync(skill);
     writeFileSync(join(skill, "SKILL.md"), "---\nname: tea\ndescription: Tea.\n---\n");
-    const { f, chat } = await world({ access: "full", skillPaths: [skill] });
+    const { f, claude, codex, agy, installed, chat } = await world({ access: "full", skillPaths: [skill] });
     expect((await f.api.readChatTools(chat)).skills.map((one) => one.name)).toEqual(["tea"]);
     await f.api.changeChatSettings(chat, { agent: "codex" });
+    expect((await f.api.readChatTools(chat)).skills.map((one) => one.name)).toEqual(["tea"]);
+    f.chats.setAdapters([claude, codex, agy, new AwaitedAdapter("radian")]);
+    installed.add("radian");
+    await f.api.changeChatSettings(chat, { agent: "radian" });
     expect((await f.api.readChatTools(chat)).skills).toEqual([]);
     await f.stop();
   });
