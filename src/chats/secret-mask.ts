@@ -74,6 +74,8 @@ export class SecretMask {
   private build(): void {
     const found = new Set<string>(this.present);
     for (const values of this.sessions.values()) for (const value of values) found.add(value);
+    // The same array while the values are the same: a reply being written looks at all of itself again for a new one.
+    if (found.size === this.all.length && this.all.every((value) => found.has(value))) return;
     this.all = [...found];
   }
 }

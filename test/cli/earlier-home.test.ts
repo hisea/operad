@@ -65,7 +65,7 @@ describe("the earlier operad's home", () => {
         userHome: "/nowhere",
         run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
         write: () => undefined,
-        remove: () => undefined,
+        remove: () => undefined, read: () => undefined, list: () => [],
         exists: () => false,
       },
       service: { platform: "linux", label: "l", program: ["bun", "x"], home: old, port: 0, path: "" },

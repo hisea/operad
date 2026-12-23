@@ -21,7 +21,13 @@
  *  - what three tasks store from opening to merge, each asked for in 5,400
  *    characters and answered in 1,800, the owner's averages on 2026-12-22.
  *
+ * With `--long-used` it measures a home used for long instead (`made-store.ts`),
+ * at two sizes side by side: an idle minute, a scheduling round with nothing
+ * due, opening and ending a task, what a person's app reads over HTTP, and the
+ * live output of long replies with secrets set and without.
+ *
  * Run: bun scripts/measure/running.ts [--tasks 1000] [--seconds 10] [--profile <folder>]
+ *      bun scripts/measure/running.ts --long-used [--idle 60] [--profile <folder>]
  * It takes about a minute. With `--profile` only the server with ended tasks
  * is measured, with a CPU profile (`profile.ts` reads it) and a heap profile of
  * its whole run in the folder; its CPU numbers then hold the profiler's cost.
@@ -30,6 +36,10 @@
 import { Database } from "bun:sqlite";
 import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { FakeAdapter } from "../../src/agents/fake.ts";
+import { openChats } from "../../src/chats/chats.ts";
+import type { BotApi } from "../../src/connection/telegram/api.ts";
+import { TelegramSource } from "../../src/connection/telegram/source.ts";
 import { createClientToken, createSessionToken } from "../../src/connection/tokens.ts";
 import { openProjects } from "../../src/index.ts";
 import {
@@ -40,6 +50,7 @@ import {
   toldId,
   type JsonObject,
   type ObjectWrite,
+  type Store,
 } from "../../src/store/index.ts";
 import { TASK_OBJECT_TYPE } from "../../src/tasks/persistence.ts";
 import {
@@ -58,6 +69,7 @@ import {
   waitForServe,
   type ServeChild,
 } from "./lib.ts";
+import { SIZES, askOpenQuestions, makeStore, type MadeStore, type Size } from "./made-store.ts";
 
 const MIB = 1024 * 1024;
 const STREAMING = 5;
@@ -523,6 +535,197 @@ async function measure(running: Running, ms: number): Promise<Record<string, unk
   }
 }
 
+const PIECE_CHARS = 100;
+const SECRETS = 20;
+
+/** The time one reply of `chars` takes from its first piece until it is stored, in a chats module of its own. */
+async function liveOutput(chars: number, secrets: number): Promise<number> {
+  const folder = makeTempRoot("operad-measure-live-");
+  const store = openStore({ path: join(folder, "store.sqlite") });
+  try {
+    const adapter = new FakeAdapter();
+    const chats = openChats({
+      store,
+      adapters: [adapter],
+      secrets: Array.from({ length: secrets }, (_, index) => `made-up-secret-value-${index}-${"x".repeat(index)}`),
+    });
+    const chat = chats.open({ agent: "fake", folder });
+    let shown = 0;
+    chats.watchOutput(chat.id, (output) => {
+      shown = output.from + output.text.length;
+    });
+    const sent = chats.sendMessage(chat.id, { text: "go" });
+    while (adapter.lastSession === undefined) await sleep(1);
+    const session = adapter.lastSession;
+    const started = performance.now();
+    for (let at = 0; at * PIECE_CHARS < chars; at += 1) {
+      session.text(filler(PIECE_CHARS, at));
+      if (at % 50 === 49) await new Promise((resolve) => setImmediate(resolve));
+    }
+    session.end();
+    await sent;
+    const ms = performance.now() - started;
+    if (shown < chars - 1_000) throw new Error(`only ${shown} of ${chars} characters were sent live`);
+    return round(ms, 0);
+  } finally {
+    store.close();
+  }
+}
+
+/** The median time of `times` runs, in milliseconds. */
+async function timed(times: number, work: () => unknown): Promise<number> {
+  const taken: number[] = [];
+  for (let at = 0; at < times; at += 1) {
+    const started = performance.now();
+    await work();
+    taken.push(performance.now() - started);
+  }
+  return round(median(taken), 2);
+}
+
+async function send(port: number, token: string, path: string, body: unknown): Promise<Record<string, unknown>> {
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const answer: unknown = await response.json();
+  if (!response.ok || !isRecord(answer)) throw new Error(`${path}: ${response.status} ${JSON.stringify(answer)}`);
+  return answer;
+}
+
+/**
+ * What a start of Telegram does before it first asks for updates, on the made
+ * store: its time, the queries it makes and the facts it is handed.
+ */
+async function telegramStart(made: MadeStore): Promise<Record<string, number>> {
+  let queries = 0;
+  let facts = 0;
+  const store = openStore({ path: join(made.home, "store.sqlite"), onQuery: () => void (queries += 1) });
+  const counting: Store = Object.assign(Object.create(store) as Store, {
+    readSync: (options: Parameters<Store["readSync"]>[0]) => {
+      const read = store.readSync(options);
+      facts += read.length;
+      return read;
+    },
+    read: async function* (options: Parameters<Store["read"]>[0]) {
+      for await (const fact of store.read(options)) {
+        facts += 1;
+        yield fact;
+      }
+    },
+  });
+  const chats = openChats({ store: counting, adapters: [new FakeAdapter("codex")] });
+  // What opening the chats does is done before the count begins.
+  await chats.latestMessage(made.longChat);
+  queries = 0;
+  facts = 0;
+  let polled = (): void => undefined;
+  const first = new Promise<void>((resolve) => (polled = resolve));
+  // The first ask for updates is never answered: the start is over by then.
+  const api = {
+    getUpdates: () => {
+      polled();
+      return new Promise<never>(() => undefined);
+    },
+  } as unknown as BotApi;
+  const started = performance.now();
+  new TelegramSource({ api, store: counting, chats, home: made.home, allowed: [42], defaultBot: made.bot }).start();
+  await first;
+  const taken = { telegramStartMs: round(performance.now() - started, 1), telegramStartQueries: queries, telegramStartFacts: facts };
+  store.close();
+  return taken;
+}
+
+/** A scheduling round with nothing due, and the open questions alone, asked of the modules on the store. */
+async function inProcess(made: MadeStore): Promise<Record<string, unknown>> {
+  const store = openStore({ path: join(made.home, "store.sqlite") });
+  try {
+    const project = openProjects({ store, projectPath: made.repo, projectId: "p", home: made.home });
+    const chats = openChats({ store, adapters: [new FakeAdapter("codex")] });
+    askOpenQuestions(made.home, made.longChat, 2);
+    // The first round reads the store into memory and writes what each repeating task waits for.
+    project.tasks.tick();
+    return {
+      roundMs: await timed(5, () => project.tasks.tick()),
+      openQuestionsMs: await timed(5, () => chats.openQuestions()),
+      longChatOpenQuestionsMs: await timed(5, () => chats.openQuestions(made.longChat)),
+    };
+  } finally {
+    store.close();
+  }
+}
+
+/** Requests of each route: the median of a few is that of a server that has only just woken. */
+const HTTP_ASKS = 31;
+
+/** One made home used for long: its server idle, then asked what a person's app asks. */
+async function longUsed(root: string, size: Size, made: MadeStore, idleMs: number, profile: string | undefined): Promise<Record<string, unknown>> {
+  const bunArgs = profile === undefined ? [] : ["--cpu-prof", `--cpu-prof-dir=${profile}/${size.tasks}`];
+  const port = await freePort();
+  const started = performance.now();
+  const path = `${join(root, "programs")}:${process.env["PATH"] ?? ""}`;
+  const serve = spawnServe(made.home, port, join(root, "user-home"), { PATH: path }, bunArgs);
+  try {
+    const answersMs = await waitForServe(serve, port, 120_000);
+    while (!SWEPT.test(serve.stderrText())) {
+      if (serve.finished || performance.now() - started > 180_000) throw new Error(`the start did not end: ${serve.stderrText()}`);
+      await sleep(100);
+    }
+    const sweptMs = performance.now() - started;
+    const before = sampleProcess(serve.pid);
+    await sleep(idleMs);
+    const after = sampleProcess(serve.pid);
+    askOpenQuestions(made.home, made.longChat, 2);
+    const get = (asked: string): Promise<number> => timed(HTTP_ASKS, () => read(port, made.client, asked));
+    const opened: string[] = [];
+    const http = {
+      openTaskMs: await timed(HTTP_ASKS, async () => {
+        const task = await send(port, made.client, "/v1/projects/p/tasks", {
+          title: "measured",
+          text: "measured",
+          start: { kind: "at", at: Date.now() + 86_400_000 },
+        });
+        opened.push(String(task["id"]));
+      }),
+      endTaskMs: await timed(HTTP_ASKS, async () => await send(port, made.client, `/v1/tasks/${opened.pop() ?? ""}/close`, {})),
+      inboxMs: await get("/v1/inbox"),
+      tasksMs: await get("/v1/tasks"),
+      scheduledMs: await get("/v1/scheduled"),
+      chatsMs: await get(`/v1/bots/${made.bot}/topics`),
+      longChatMs: await get(`/v1/chats/${made.longChat}`),
+    };
+    await serve.stop(20_000);
+    return {
+      ...size,
+      storeMiB: round(statSync(join(made.home, "store.sqlite")).size / MIB, 0),
+      answersMs: round(answersMs, 0),
+      sweptMs: round(sweptMs, 0),
+      idle: {
+        seconds: round(idleMs / 1000, 0),
+        cpuSeconds: round(after.cpuSeconds - before.cpuSeconds),
+        rssMiB: round(after.rssBytes / MIB, 0),
+      },
+      ...http,
+      ...(await telegramStart(made)),
+      ...(await inProcess(made)),
+    };
+  } finally {
+    await serve.stop(20_000);
+  }
+}
+
+async function measureLongUsed(root: string, idleMs: number, profile: string | undefined): Promise<Record<string, unknown>> {
+  const homes = SIZES.map((size) => ({ size, made: makeStore(join(root, `long-${size.tasks}`), size) }));
+  // Side by side, so that the idle minute is waited for once.
+  const runs = await Promise.all(homes.map(async ({ size, made }) => await longUsed(root, size, made, idleMs, profile)));
+  const live: Record<string, number> = {};
+  for (const secrets of [0, SECRETS]) {
+    for (const kib of [200, 1024]) live[`${kib}KiB_${secrets}secretsMs`] = await liveOutput(kib * 1024, secrets);
+  }
+  return { bun: process.versions.bun, runs, liveOutput: { pieceChars: PIECE_CHARS, ...live } };
+}
+
 await runMeasurement("running", async () => {
   const count = wholeNumber("--tasks", 1_000);
   const ms = wholeNumber("--seconds", 10) * 1000;
@@ -533,6 +736,11 @@ await runMeasurement("running", async () => {
   const codex = join(root, "programs", "codex");
   writeFileSync(codex, `#!/bin/sh\nexec "${BUN}" "${join(import.meta.dir, "stand-in-codex.ts")}" "$@"\n`);
   chmodSync(codex, 0o755);
+  if (process.argv.includes("--long-used")) {
+    const idleMs = wholeNumber("--idle", 60) * 1000;
+    process.stdout.write(`${JSON.stringify(await measureLongUsed(root, idleMs, profile), undefined, 2)}\n`);
+    return;
+  }
   const sizes = profile === undefined ? [0, count] : [count];
   const homes = sizes.map((size) => ({ size, made: seed(join(root, `home-${size}`), size) }));
   // Both servers go side by side: CPU time and memory are read for each process, and neither is near a core.

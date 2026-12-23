@@ -225,9 +225,7 @@ describe("chats and their messages", () => {
       ["person", "again"],
       ["agent", "second reply"],
     ]);
-    const stored = await f.chats.list();
-    expect(stored).toHaveLength(1);
-    expect(stored[0]?.messages).toHaveLength(4);
+    expect(f.chats.ids()).toEqual([chat.id]);
   });
 
   test("a failed round keeps the session it asked for, and a failed first round stores its own", async () => {
@@ -1251,7 +1249,7 @@ describe("review regressions", () => {
       "q-crash",
     ]);
     await f.chats.messages(chat.id);
-    await f.chats.list();
+    await f.chats.unanswered(chat.id);
     expect(f.store.lastSeq()).toBe(before);
 
     const restarted = openChats({
@@ -1355,6 +1353,7 @@ describe("review regressions", () => {
         remove: (type, id, cause) => store.remove(type, id, cause),
         putMany: (writes, cause) => store.putMany(writes, cause),
         versions: (type) => store.versions(type),
+        changedIds: (type, after) => store.changedIds(type, after),
         latestSeqs: (type, after) => store.latestSeqs(type, after),
         changeStamp: (type) => store.changeStamp(type),
         snapshot: (work) => store.snapshot(work),

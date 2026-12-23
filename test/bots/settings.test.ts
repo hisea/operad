@@ -26,7 +26,7 @@ function doctorOf(home: string): Promise<readonly DoctorLine[]> {
     userHome: "/nowhere",
     run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
     write: () => undefined,
-    remove: () => undefined,
+    remove: () => undefined, read: () => undefined, list: () => [],
     exists: () => false,
   };
   const service: ServiceSpec = { platform: "linux", label: "l", program: ["bun", "x"], home, port: 8766, path: "" };

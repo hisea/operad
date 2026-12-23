@@ -18,7 +18,7 @@ const host = (running: boolean, installed = true): ServiceHost => ({
   userHome: "/nowhere",
   run: () => Promise.resolve({ code: running ? 0 : 3, out: running ? "active\n" : "inactive\n" }),
   write: () => undefined,
-  remove: () => undefined,
+  remove: () => undefined, read: () => undefined, list: () => [],
   exists: () => installed,
 });
 

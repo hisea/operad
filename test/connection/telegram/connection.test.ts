@@ -72,7 +72,7 @@ describe("a Telegram chat message and its reply", () => {
     ];
     const source = telegramSource(w, api, { allowed: [555], log: () => undefined });
     await source.poll();
-    expect(await w.chats.list()).toEqual([]);
+    expect(w.chats.ids()).toEqual([]);
     expect(w.adapter.sessions).toHaveLength(0);
     expect(api.sent).toHaveLength(0);
     expect(w.store.list("chat").objects).toHaveLength(0);
@@ -91,7 +91,7 @@ describe("a Telegram chat message and its reply", () => {
     ];
     const source = telegramSource(w, api);
     await source.poll();
-    expect(await w.chats.list()).toEqual([]);
+    expect(w.chats.ids()).toEqual([]);
     expect(w.adapter.sessions).toHaveLength(0);
     expect(api.sent).toHaveLength(0);
     w.close();
@@ -134,7 +134,7 @@ describe("a Telegram chat message and its reply", () => {
     api.updates = [update(100, 42, 900, "group writes", "group")];
     const source = telegramSource(w, api);
     await source.poll();
-    expect(await w.chats.list()).toEqual([]);
+    expect(w.chats.ids()).toEqual([]);
     expect(api.sent).toHaveLength(0);
     w.close();
   });

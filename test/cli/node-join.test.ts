@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main } from "../../src/cli/main.ts";
+import { EARLIER_NODE_SERVICE_LABEL } from "../../src/cli/earlier-names.ts";
 import { nodeMain, NODE_SERVICE_LABEL } from "../../src/cli/node.ts";
 import { BACKOFF_MAX_MS, OPEN_TIMEOUT_MS, runDaemon } from "../../src/cli/node-daemon.ts";
 import { realServiceHost } from "../../src/cli/service.ts";
@@ -306,5 +307,47 @@ describe("the daemon's backoff", () => {
     expect(lines[1]).toBe("trying again in 1s");
     stop.abort();
     expect(await ended).toEqual({ kind: "stopped" });
+  });
+});
+
+describe("a node that has the service of the earlier name", () => {
+  async function joined() {
+    const s = await server();
+    const tools = await fakeTools();
+    const dir = join(await tempRoot("operad-node-"), "node");
+    const units = await tempRoot("operad-units-");
+    const env = { PATH: tools.path, OPERAD_SERVICE_DIR: units, USER: "tester" };
+    const host = realServiceHost("linux", env);
+    const old = join(units, `${EARLIER_NODE_SERVICE_LABEL}.service`);
+    const unit = `[Service]\nExecStart=bun operad.ts node run --dir ${dir}\n`;
+    writeFileSync(old, unit);
+    const { code } = createJoinCode(s.store, "linux", s.now);
+    const args = ["join", s.url, "--code", code, "--fingerprint", s.key.fingerprint, "--dir", dir];
+    expect(await nodeMain(args, env, { io: collector().io, platform: "linux", host, agentVersions })).toBe(0);
+    return { s, tools, dir, env, host, old, unit };
+  }
+
+  test("join removes it before the new one is installed", async () => {
+    const at = await joined();
+    expect(existsSync(at.old)).toBe(false);
+    expect(at.tools.calls()).toContain(`systemctl --user disable --now ${EARLIER_NODE_SERVICE_LABEL}.service`);
+    await at.s.stop();
+  });
+
+  test("the daemon it runs moves to the new one and ends", async () => {
+    const at = await joined();
+    writeFileSync(at.old, at.unit);
+    const said = collector();
+    const status = await nodeMain(["run", "--dir", at.dir], at.env, {
+      io: said.io,
+      platform: "linux",
+      host: at.host,
+      agentVersions,
+      serviceLabel: () => EARLIER_NODE_SERVICE_LABEL,
+    });
+    expect(status).toBe(0);
+    expect(said.out()).toContain(`moving from the service ${EARLIER_NODE_SERVICE_LABEL} to ${NODE_SERVICE_LABEL}`);
+    expect(at.tools.calls().at(-1)).toBe(`systemctl --user start --no-block ${NODE_SERVICE_LABEL}.service`);
+    await at.s.stop();
   });
 });

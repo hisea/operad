@@ -1,6 +1,6 @@
 {
   "name": "operad",
-  "id": "io.operad.ios.next",
+  "id": "io.operad.ios",
   "version": "0.1.0",
   "build": 1,
   "icon": "icons/dark.png",

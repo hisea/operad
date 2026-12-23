@@ -60,6 +60,22 @@ export function catalogModelName(catalog: ModelCatalog | undefined, agent: strin
   return catalog === undefined || agent === undefined ? undefined : modelDisplayNameOf(catalog.read(agent), value);
 }
 
+/**
+ * The catalog as one answer to many tasks reads it: each agent is asked for once, since a read looks its
+ * program up on this computer. Made for one answer and dropped with it.
+ */
+export function readOnce(catalog: ModelCatalog | undefined): ModelCatalog | undefined {
+  if (catalog === undefined) return undefined;
+  const answers = new Map<string, ModelAnswer>();
+  return {
+    read: (agent) => {
+      const answer = answers.get(agent) ?? catalog.read(agent);
+      answers.set(agent, answer);
+      return answer;
+    },
+  };
+}
+
 /** The model option of an agent's answer by value, or undefined when it does not list it. */
 export function modelOptionOf(answer: ModelAnswer, value: string | undefined): ModelOption | undefined {
   if (value === undefined || answer.kind !== "listed") return undefined;

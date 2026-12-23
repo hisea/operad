@@ -7,7 +7,7 @@
 
 import type { Chats } from "../chats/types.ts";
 import { messageOf } from "../platform/support.ts";
-import { cleanupEndedTask, sweepCleanup, type RemovalResult } from "../projects/cleanup.ts";
+import { cleanupEndedTask, nothingLeftIn, sweepCleanup, type NothingLeft, type RemovalResult } from "../projects/cleanup.ts";
 import { git } from "../projects/git.ts";
 import type { Store } from "../store/index.ts";
 import type { Tasks } from "./types.ts";
@@ -32,33 +32,35 @@ export class EndedTrees {
   sweepEnded(): Promise<void> {
     if (this.isClosed()) return Promise.resolve();
     if (this.cleanupSweep !== undefined) return this.cleanupSweep;
-    const projects = new Set<string>();
+    // What git says of each project, asked at its first ended task.
+    const projects = new Map<string, NothingLeft | undefined>();
     this.cleanupSweep = sweepCleanup(
       this.tasks.list(),
       async (task) => {
         if (this.isClosed() || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
         const project = this.projects.byId.get(task.owner.id);
-        if (project !== undefined) projects.add(project.projects.projectPath);
-        return this.cleanupTask(task.id, false);
+        const path = project?.projects.projectPath;
+        if (path !== undefined && !projects.has(path)) projects.set(path, nothingLeftIn(path));
+        return this.cleanupTask(task.id, false, path === undefined ? undefined : projects.get(path));
       },
-      () => { for (const project of projects) git(project, ["worktree", "prune"]); },
+      () => { for (const project of projects.keys()) git(project, ["worktree", "prune"]); },
       this.log,
     );
     return this.cleanupSweep;
   }
 
-  cleanupTask(id: string, prune = true): RemovalResult | "wait" | "nothing" {
+  cleanupTask(id: string, prune = true, nothingLeft?: NothingLeft): RemovalResult | "wait" | "nothing" {
     if (this.isClosed() || this.cleanupTried.has(id)) return "nothing";
     const task = this.tasks.get(id);
     if (task === undefined || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
     if (task.treeOf !== undefined) return "nothing";
-    if (this.tasks.list({ owner: task.owner }).some((child) => child.treeOf === task.id && (child.state !== "done" && child.state !== "closed" || this.drives(child.id)))) return "wait";
+    if (this.tasks.view().namersOf(task.id).some((child) => child.treeOf === task.id && (child.state !== "done" && child.state !== "closed" || this.drives(child.id)))) return "wait";
     const served = this.projects.of(task);
     if (served === undefined) return "nothing";
     try {
       const result = cleanupEndedTask({
         task, tasks: this.tasks, project: served.projects, store: this.store, chats: this.chats,
-        inUse: (candidate) => this.drives(candidate), log: this.log,
+        inUse: (candidate) => this.drives(candidate), log: this.log, nothingLeft,
       });
       if (result !== "wait") {
         this.cleanupTried.add(id);

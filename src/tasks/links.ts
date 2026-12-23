@@ -3,6 +3,7 @@
  * it. Pure functions over a task record: no I/O and no service fields.
  */
 
+import type { TaskView } from "./task-index.ts";
 import { openingChain, type ChainLink } from "./chain.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
@@ -546,18 +547,18 @@ export function chainForNewTask(
 
 /** The working records whose open link a server restart stops and replaces. */
 export function restartedTaskLinks(
-  tasks: ReadonlyMap<string, Task>,
+  tasks: TaskView,
   clock: () => number,
 ): readonly Task[] {
   const now = clock();
   const changed: Task[] = [];
-  for (const task of tasks.values()) {
-    if (!hasTaskLinks(task) || task.state !== "working") continue;
+  for (const task of tasks.inState("working")) {
+    if (!hasTaskLinks(task)) continue;
     if (task.step === "work" && startsWithoutPlace(task)) continue;
     if (task.step !== "work" && task.step !== "check" && task.step !== "review") continue;
     if (keepsReviewLink(task) || keepsExecLink(task)) continue;
     const review =
-      task.step === "review" ? latestAutomaticReviewOf(tasks.values(), task.id) : undefined;
+      task.step === "review" ? latestAutomaticReviewOf(tasks.namersOf(task.id), task.id) : undefined;
     const next = restartLinks(task, now, review?.id, review?.review?.commit);
     if (next !== task) changed.push(next);
   }

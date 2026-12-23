@@ -12,6 +12,7 @@ import { beginStepLink, preparedReadOnly, startsWithoutPlace, usedWorkTree } fro
 import { personLinkAt, waitForPerson } from "./person-link.ts";
 import { saveTask, taskMap } from "./persistence.ts";
 import { assertName, isStartDue, startDueAt } from "./rules.ts";
+import type { TaskView } from "./task-index.ts";
 import type { StartDecision, StartOptions, Task, TaskOwner } from "./types.ts";
 import { changeTask, listTasks, requireTask } from "./task-record.ts";
 import {
@@ -61,7 +62,7 @@ export class QueueStart {
 
   startDecision(
     task: Task,
-    map: ReadonlyMap<string, Task>,
+    map: TaskView,
     now: number,
   ): StartDecision {
     if (task.state !== "queued") {

@@ -8,7 +8,7 @@ import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
 import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 import type { TaskDetail } from "../../desktop/src/api/operad-api";
 
-const SERVICE = "io.operad.ios.next";
+const SERVICE = "io.operad.ios";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
 const WIDTH = 390;

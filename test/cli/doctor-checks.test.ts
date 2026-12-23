@@ -26,6 +26,8 @@ function hostWith(over: Partial<ServiceHost> = {}): ServiceHost {
     userHome: "/nowhere",
     run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
     write: () => undefined,
+    read: () => undefined,
+    list: () => [],
     remove: () => undefined,
     exists: () => false,
     ...over,

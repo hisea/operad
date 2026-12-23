@@ -515,7 +515,7 @@ describe("doctor shows the expanded chain with the project's own kind names", ()
       userHome: "/nowhere",
       run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
       write: () => undefined,
-      remove: () => undefined,
+      remove: () => undefined, read: () => undefined, list: () => [],
       exists: () => false,
     };
     const lines = await runDoctor({

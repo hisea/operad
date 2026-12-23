@@ -59,6 +59,7 @@ import { readHomeProjects } from "./home-projects.ts";
 import { earlierHomeRefusal, lockPath, readRunFile, runFilePath, storePath, type RunFile } from "./home.ts";
 export { readRunFile, type RunFile } from "./home.ts";
 import { realServiceHost, serviceSpecFor, type ServiceHost, type ServiceSpec } from "./service.ts";
+import { EARLIER_SERVICE_LABEL } from "./earlier-names.ts";
 import { noteStartStep, startTotalLine, timeStartStep } from "./start-time.ts";
 import { repeatWithClock } from "../platform/watch.ts";
 
@@ -477,7 +478,9 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         log,
         startedAt: options.startedAt ?? begun,
         version: options.version ?? commit,
-        service: options.serviceSpec ?? serviceSpecFor({ home, port: options.port }, process.env, process.platform),
+        service:
+          options.serviceSpec ??
+          serviceSpecFor({ home, port: options.port }, process.env, process.platform, EARLIER_SERVICE_LABEL),
         serviceHost: options.serviceHost ?? realServiceHost(),
         doctorPath: options.doctorPath ?? process.env.PATH,
         resources: {
