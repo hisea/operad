@@ -324,11 +324,7 @@ class SqliteStore implements Store {
   readSync(options: ReadOptions = {}): readonly Fact[] {
     this.assertReadOptions(options);
     this.assertOpen();
-    const rows =
-      options.last === undefined
-        ? this.selectFacts(options.after ?? 0, options.object, options.kinds)
-        : this.selectNewest(options.last, options);
-    return rows.map((row) => factOfRow(row, this.paths));
+    return this.selectFacts(options).map((row) => factOfRow(row, this.paths));
   }
 
   watch(listener: (fact: Fact) => void, options: WatchOptions = {}): () => void {
@@ -765,7 +761,7 @@ class SqliteStore implements Store {
 
   private async *readRows(options: ReadOptions): AsyncGenerator<Fact> {
     this.assertOpen();
-    const rows = this.selectFacts(options.after ?? 0, options.object, options.kinds);
+    const rows = this.selectFacts(options);
     for (const row of rows) yield factOfRow(row, this.paths);
   }
 
@@ -837,13 +833,11 @@ class SqliteStore implements Store {
       }
       for (const kind of options.kinds) assertName(kind, "read kind");
     }
+    if (options.newest !== undefined) assertPosition(options.newest, "newest");
+    if (options.before !== undefined) assertPosition(options.before, "before");
   }
 
-  private selectFacts(
-    after: number,
-    object: ObjectRef | undefined,
-    kinds: readonly string[] | undefined,
-  ): FactRow[] {
+  private selectFacts({ after = 0, object, kinds, newest, before }: ReadOptions): FactRow[] {
     const where = ["seq > ?"];
     const params: (string | number)[] = [after];
     if (object !== undefined) {
@@ -855,35 +849,19 @@ class SqliteStore implements Store {
       where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
       params.push(...kinds);
     }
-    const sql =
-      "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts WHERE " +
-      where.join(" AND ") +
-      " ORDER BY seq";
-    this.onQuery?.(sql);
-    return this.database.query<FactRow, (string | number)[]>(sql).all(...params);
-  }
-
-  /** The newest facts of one object, read from the end of its facts, so the earlier ones are not. */
-  private selectNewest(last: number, { object, kinds, after, before }: ReadOptions): FactRow[] {
-    assertPosition(last, "last");
-    if (object === undefined) throw new InvalidPayloadError("the newest facts are read of one object");
-    const where = ["object_type = ?", "object_id = ?", "seq > ?"];
-    const params: (string | number)[] = [object.type, object.id, after ?? 0];
     if (before !== undefined) {
       where.push("seq < ?");
       params.push(before);
     }
-    if (kinds !== undefined) {
-      if (kinds.length === 0) return [];
-      where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
-      params.push(...kinds);
-    }
+    if (newest !== undefined) params.push(newest);
+    // Left to choose, SQLite reads one kind of one object by the kind: every object's facts of that kind, up to this one's.
+    const table = object === undefined ? "facts" : "facts INDEXED BY facts_by_object";
     const sql =
-      "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts INDEXED BY facts_by_object WHERE " +
+      `SELECT seq, kind, object_type, object_id, payload, cause, time FROM ${table} WHERE ` +
       where.join(" AND ") +
-      " ORDER BY seq DESC LIMIT ?";
+      (newest === undefined ? " ORDER BY seq" : " ORDER BY seq DESC LIMIT ?");
     this.onQuery?.(sql);
-    return this.database.query<FactRow, (string | number)[]>(sql).all(...params, last).reverse();
+    return this.database.query<FactRow, (string | number)[]>(sql).all(...params);
   }
 
   private selectFactsBetween(after: number, maxSeq: number): FactRow[] {

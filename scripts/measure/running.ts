@@ -617,7 +617,7 @@ async function telegramStart(made: MadeStore): Promise<Record<string, number>> {
   });
   const chats = openChats({ store: counting, adapters: [new FakeAdapter("codex")] });
   // What opening the chats does is done before the count begins.
-  await chats.brief(made.longChat);
+  await chats.latestMessage(made.longChat);
   queries = 0;
   facts = 0;
   let polled = (): void => undefined;

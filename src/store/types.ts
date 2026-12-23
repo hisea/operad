@@ -79,9 +79,9 @@ export interface ReadOptions {
   readonly object?: ObjectRef | undefined;
   /** Only facts of these kinds. */
   readonly kinds?: readonly string[] | undefined;
-  /** Only this many of the newest matching facts, still in order; for `readSync` with an `object`. */
-  readonly last?: number | undefined;
-  /** Only facts before this place; for `readSync` with `last`. */
+  /** Only the last this many of them, given newest first, so the end of a long history is read without the rest. */
+  readonly newest?: number | undefined;
+  /** Only facts with a sequence below this one: the page before the one `newest` gave. */
   readonly before?: number | undefined;
 }
 

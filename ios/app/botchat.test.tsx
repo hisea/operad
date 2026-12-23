@@ -41,6 +41,7 @@ async function openBot(w: StandIn, options: Options = {}): Promise<App> {
   await app.press("id:go:bots");
   await app.waitFor("id:owner:bot:b1");
   await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
   await app.waitFor("id:draft");
   return app;
 }
@@ -331,8 +332,10 @@ test("what is written and the files picked stay when the page is left and opened
   await app.waitUntil(() => app.texts().includes("4 B"));
   await app.type("id:draft", "later");
   await app.press("id:back");
+  await app.press("id:back");
   await app.waitFor("id:owner:bot:b1");
   await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
   await app.waitFor("id:draft");
   expect(app.value("id:draft")).toBe("later");
   expect(app.shows("id:chip:file-1")).toBe(true);
@@ -367,9 +370,11 @@ test("the field is emptied on sending: a refused message comes back in front of 
     refuse = !taken;
     await app.press("id:send");
     await app.press("id:back");
+    await app.press("id:back");
     await app.waitFor("id:owner:bot:b1");
     await clockOf(app).runFor(1_000);
     await app.press("id:owner:bot:b1");
+    await app.press("id:topic-row:main");
     await app.waitFor("id:draft");
     expect(app.value("id:draft")).toBe(taken ? "" : "with a file\n\nmore");
     expect(app.shows("id:chip:file-1")).toBe(!taken);
@@ -657,9 +662,11 @@ test("leaving a bot's chat while its turn runs and coming back keeps the turn's 
   await clockOf(app).runFor(5_000);
   await app.waitFor("id:working-line >> text:5s");
   await app.press("id:back");
+  await app.press("id:back");
   await app.waitFor("id:owner:bot:b1");
   await clockOf(app).runFor(3_000);
   await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
   await app.waitFor("id:working-line >> text:8s");
 });
 
@@ -751,6 +758,7 @@ test("in a bot's chat an open question keeps its card in the dock while messages
   await app.waitFor("id:inbox");
   await app.press("id:go:bots");
   await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
   await app.waitFor("id:question-card:q1");
   await clockOf(app).runFor(1_000);
   await app.waitFor("id:message:m2");

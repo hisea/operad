@@ -34,12 +34,23 @@ Besides its agent's own tools:
 
 It cannot accept a task, answer a question for the person, or change its own settings.
 
+## A bot's page
+
+The list on a bot's page has, from the top:
+
+- **Main**: the bot's own chat.
+- **Tasks**: the open tasks that do not repeat. Three show, those waiting for you first; a row under them says how many more there are and shows them.
+- **Topics**: the open topics, and **All topics**. What a topic is, is said under Topics below.
+- **Scheduled**: each [repeating task](scheduled.md), with its next time or **Paused** and how it went last. Its runs are on its own page; a run that waits for you is said on its row.
+
+On the computer the list stands beside what is open. In a narrow window, press the bot's name in the toolbar to open it. **Tasks** in the `⋯` menu of the bot's chat lists every task of the bot, done ones too.
+
 ## Topics
 
 A topic is another chat of the same bot. It has the bot's memory, but not what was said in its other chats.
 
-- **New topic**, the plus beside the open bot in the sidebar, or `/new` in the message field, opens one. **Rename** gives it a title.
-- **All topics**, under the bot in the sidebar, lists the open and the closed ones; the sidebar shows the three used last. On the iPhone the bot's page lists them, with the closed ones under **Closed**.
+- **New topic**, the plus beside **Topics** (on the iPhone, the plus at the top), or `/new` in the message field, opens one. **Rename** gives it a title.
+- **All topics** lists the open and the closed ones. On the iPhone the closed ones are under **Closed** at the foot of the bot's page.
 - **Close topic** puts one away and keeps what was said. **Open again** brings it back.
 
 A topic made in [Telegram](telegram.md) is a topic here too.

@@ -93,7 +93,17 @@ describe("what is read of the chats grows with what is asked for, not with their
   const ASKED: readonly (readonly [string, (chats: Chats) => Promise<unknown>])[] = [
     ["the open questions of every chat", (chats) => chats.openQuestions()],
     ["the open questions of a chat with none", (chats) => chats.openQuestions("long")],
-    ["the brief of a chat", (chats) => chats.brief("long")],
+    ["the last thing said of a chat", (chats) => chats.latestMessage("long")],
+    ["a message stored in a chat", (chats) => chats.post("long", { text: "more" })],
+    ["a message offered to a reply that does not run", async (chats) => expect(await chats.deliver("long", "more")).toBe(false)],
+    ["a message put to wait when no reply runs", async (chats) => expect(await chats.enqueue("long", { text: "more" })).toBeUndefined()],
+    ["what waits in a chat", (chats) => chats.waiting("long")],
+    ["what was chosen for a chat", (chats) => chats.chosen("long")],
+    ["the open questions of a chat, by itself", async (chats) => expect(await chats.pending("long")).toEqual([])],
+    ["a question the server asks", (chats) => {
+      chats.addServerQuestions({ owns: () => true, answer: () => false, settle: () => undefined });
+      return chats.ask("long", { id: "asked-now", prompt: "may it?" });
+    }],
   ];
 
   test.each(ASKED)("%s", async (_name, ask) => {
@@ -154,7 +164,7 @@ describe("the answer is the store's", () => {
     store.purge([object("one")], "test:purge");
     expect(await questions(chats)).toEqual([]);
     expect(await questions(chats, "one")).toEqual([]);
-    expect(await chats.brief("one")).toBeUndefined();
+    expect(await chats.latestMessage("one")).toBeUndefined();
     open("one");
     expect(await questions(chats)).toEqual([]);
     store.append([asked("one", "b")]);
@@ -195,6 +205,23 @@ describe("the answer is the store's", () => {
     store.close();
   });
 
+  test("a reply about to start counts as running, however many notes follow the message it is for", async () => {
+    const path = join(await tempRoot(), "store.sqlite");
+    const store = openStore({ path });
+    const adapter = new FakeAdapter();
+    const chats = openChats({ store, adapters: [adapter] });
+    chats.open({ id: "one", agent: "fake", folder: "/tmp" });
+    await chats.post("one", { text: "go" });
+    store.append(Array.from({ length: 20 }, (_, at) => said("one", at, "note")));
+    const run = chats.run("one");
+    expect(await chats.running("one")).toBe(true);
+    while (adapter.lastSession === undefined) await new Promise((resolve) => setImmediate(resolve));
+    adapter.lastSession.end();
+    await run;
+    expect(await chats.running("one")).toBe(false);
+    store.close();
+  });
+
   test("what is unanswered, read from the end, is what reading the whole chat gives", async () => {
     const { store, chats, open } = await setup();
     // A made history: rounds that answer all that waits, messages that come while one is written, and notes.
@@ -229,11 +256,11 @@ describe("the answer is the store's", () => {
   test("the last thing said of a chat is the newest message that is not a note, however many notes follow", async () => {
     const { store, chats, open } = await setup();
     open("one");
-    expect((await chats.brief("one"))?.said).toBeUndefined();
+    expect(await chats.latestMessage("one")).toBeUndefined();
     for (const notes of [0, 1, 8, 9, 40]) {
       store.append([said("one", notes * 100), ...Array.from({ length: notes }, (_, at) => said("one", notes * 100 + at + 1, "note"))]);
       const whole = (await chats.get("one"))?.messages.findLast((message) => message.role !== "note");
-      expect((await chats.brief("one"))?.said).toEqual(whole);
+      expect(await chats.latestMessage("one")).toEqual(whole);
     }
     store.close();
   });

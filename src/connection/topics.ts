@@ -8,7 +8,7 @@
  */
 
 import { botChatInput, botOfChat, syncBotChat, type Bot } from "../bots/index.ts";
-import { CHAT_OBJECT_TYPE, type Chat, type ChatBrief } from "../chats/index.ts";
+import { CHAT_OBJECT_TYPE, type Chat, type ChatHead } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { HttpRefusal, type ResourcesOptions } from "./resources.ts";
 import { topicOfChatId, type TelegramTarget } from "./telegram/bindings.ts";
@@ -36,7 +36,7 @@ function topicPrefix(botId: string): string {
 }
 
 /** The ids of every chat beside a bot's own, in id order. */
-function topicIds(options: ResourcesOptions, botId: string): string[] {
+export function topicIds(options: ResourcesOptions, botId: string): string[] {
   const prefix = topicPrefix(botId);
   const ids: string[] = [];
   let cursor: string | undefined;
@@ -49,31 +49,41 @@ function topicIds(options: ResourcesOptions, botId: string): string[] {
 }
 
 /** Whether a topic came from Telegram: opened by a Telegram topic, not made in an app. */
-export function fromTelegram(chat: Chat): boolean {
+export function fromTelegram(chat: Pick<Chat, "id" | "origin">): boolean {
   return chat.origin !== APP_ORIGIN && topicOfChatId(chat.id) !== undefined;
 }
 
+/** The first line of something said, as a row says it; undefined when it is blank. */
+export function lastLineOf(text: string): string | undefined {
+  const line = text.trim().split(/\r?\n/, 1)[0]?.trim() ?? "";
+  return line.length === 0 ? undefined : line.slice(0, LAST_LINE_MAX);
+}
+
 /** The last thing said in a topic, person's or bot's, and when; the topic's own time when nothing was. */
-function lastOf({ chat, said }: ChatBrief): { readonly line?: string; readonly at: number } {
-  if (said === undefined) return { at: chat.createdAt };
-  const line = said.text.trim().split(/\r?\n/, 1)[0]?.trim() ?? "";
-  return { ...(line.length === 0 ? {} : { line: line.slice(0, LAST_LINE_MAX) }), at: said.time };
+function lastOf(chat: Chat): { readonly line?: string; readonly at: number } {
+  for (let at = chat.messages.length - 1; at >= 0; at -= 1) {
+    const message = chat.messages[at];
+    if (message === undefined || message.role === "note") continue;
+    const line = lastLineOf(message.text);
+    return { ...(line === undefined ? {} : { line }), at: message.time };
+  }
+  return { at: chat.createdAt };
 }
 
 /** One topic as the HTTP interface gives it. */
 export function topicJson(chat: Chat, botId: string): Record<string, unknown> {
-  return topicOf({ chat, said: chat.messages.findLast((message) => message.role !== "note") }, botId);
+  const last = lastOf(chat);
+  return topicFields(chat, botId, last.line, last.at);
 }
 
-function topicOf(brief: ChatBrief, botId: string): Record<string, unknown> {
-  const { chat } = brief;
-  const last = lastOf(brief);
+/** The same from a chat without its history and its last words. */
+export function topicFields(chat: ChatHead, botId: string, lastLine: string | undefined, lastAt: number): Record<string, unknown> {
   return {
     chat: chat.id,
     bot: botId,
     ...(chat.title === undefined ? {} : { title: chat.title }),
-    ...(last.line === undefined ? {} : { lastLine: last.line }),
-    lastAt: last.at,
+    ...(lastLine === undefined ? {} : { lastLine }),
+    lastAt,
     fromTelegram: fromTelegram(chat),
     closed: chat.closedAt !== undefined,
   };
@@ -81,16 +91,16 @@ function topicOf(brief: ChatBrief, botId: string): Record<string, unknown> {
 
 /** Every topic of a bot, open and closed, the most recently used first. */
 export async function listTopics(options: ResourcesOptions, bot: Bot): Promise<Record<string, unknown>> {
-  const briefs: ChatBrief[] = [];
+  const shown: { readonly at: number; readonly chat: string; readonly json: Record<string, unknown> }[] = [];
   for (const id of topicIds(options, bot.id)) {
-    const brief = await options.chats.brief(id);
-    if (brief !== undefined) briefs.push(brief);
+    const said = await options.chats.latestMessage(id);
+    const head = options.chats.head(id);
+    if (head === undefined) continue;
+    const at = said?.time ?? head.createdAt;
+    shown.push({ at, chat: id, json: topicFields(head, bot.id, said === undefined ? undefined : lastLineOf(said.text), at) });
   }
-  const shown = briefs
-    .map((brief) => ({ brief, at: lastOf(brief).at }))
-    .sort((left, right) => right.at - left.at || (left.brief.chat.id < right.brief.chat.id ? 1 : -1))
-    .map(({ brief }) => topicOf(brief, bot.id));
-  return { topics: shown };
+  shown.sort((left, right) => right.at - left.at || (left.chat < right.chat ? 1 : -1));
+  return { topics: shown.map((topic) => topic.json) };
 }
 
 /** The next free `bot-<bot>.topic-<n>`. */

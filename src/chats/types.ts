@@ -240,6 +240,9 @@ export interface Chat {
   readonly updatedAt: number;
 }
 
+/** A chat without its history: what a list shows of it. */
+export type ChatHead = Pick<Chat, "id" | "title" | "origin" | "closedAt" | "createdAt">;
+
 /** The agent, model, effort and access a person chose for one chat, over the defaults of its owner. */
 export interface ChatChoice {
   /** The agent of the chat's later rounds; the model, effort and access beside it are chosen for this agent. */
@@ -504,14 +507,7 @@ export interface ServerQuestions {
 }
 
 /** The chats module on one store. */
-/** A chat without its history, for a list: its own fields, and the last thing said in it, not a note. */
-export interface ChatBrief {
-  readonly chat: Chat;
-  readonly said?: ChatMessage | undefined;
-}
-
 export interface Chats {
-  brief(id: string): Promise<ChatBrief | undefined>;
   open(input: OpenChatInput): Chat;
   /** Deletes the files attached to a chat's messages. */
   removeFiles(id: string): Promise<void>;
@@ -520,7 +516,10 @@ export interface Chats {
   /** Drops what is held of a chat that was purged from the store (ADR 0002 D7). */
   forget(id: string): void;
   get(id: string): Promise<Chat | undefined>;
-  /** Every chat, each with all its messages: it reads every chat's whole history. */
+  /** What a list needs of a chat without its history. */
+  head(id: string): ChatHead | undefined;
+  /** The last thing a person or an agent said in a chat (not a note of the server's), without reading the history before it. */
+  latestMessage(id: string): Promise<ChatMessage | undefined>;
   /**
    * The chat's person messages no reply answers yet, oldest first, read from
    * the end of the chat as far back as the last reply reaches.
@@ -528,6 +527,11 @@ export interface Chats {
   unanswered(id: string): Promise<readonly ChatMessage[]>;
   /** The id of every chat, in id order, without reading any chat's messages. */
   ids(): readonly string[];
+  /**
+   * The chats with a question still open, in id order, of every chat or of the one named; from the question
+   * facts alone, without reading any chat.
+   */
+  askingChats(chat?: string): Promise<readonly string[]>;
   /**
    * The questions still open, by chat in chat id order, of every chat or of the one named; a chat with none, or
    * one that does not exist, is left out. Reads only the chats that have one.
