@@ -2347,8 +2347,9 @@ export interface OperadClient {
   uploadFile(chat: string, bytes: Blob, query?: { readonly name?: string }, signal?: AbortSignal): Promise<Upload>;
   /**
    * The stream the settings agents page holds while it is visible, as server-sent events.
-   * While it is open the agents' statuses are asked again; an event says an agent's state
-   * changed. Closing it stops the checks.
+   * While it is open the agents' statuses are asked again; an event is sent once when it opens
+   * and when an agent's state changed. Closing it, or revoking the client's token, stops the
+   * checks.
    */
   watchAgentStatus(signal?: AbortSignal): Promise<Response>;
   /**
