@@ -143,8 +143,6 @@ interface QuestionClaim {
   readonly answer: AgentAnswer;
 }
 
-/** How many messages are read at once to find the last one that was said. */
-
 class EventStream implements ChatEventStream {
   private readonly queue: ChatEvent[] = [];
   private readonly waiters: ((result: IteratorResult<ChatEvent>) => void)[] = [];
