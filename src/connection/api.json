@@ -256,6 +256,16 @@
         }
       }
     },
+    "/v1/doctor": {
+      "get": {
+        "operationId": "readDoctor",
+        "summary": "The same checks as `operad doctor`, from the same functions, with the server's own knowledge of its port and that it runs. Each check has a stable code, its state (ok, off or failed), the line the command prints, its English detail and its values as fields for the apps' languages. Includes the version that runs and since when, and the disk taken by the store, the logs and kept work trees, with the free space. Checks that start a program have a time limit and run side by side; the last answer is kept for a short time and says ageMs; two requests at once share one run. Never carries a token, key, account address or settings content; paths under the person's home are shown with ~.",
+        "responses": {
+          "200": { "description": "The checks.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DoctorAnswer" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/tasks": {
       "get": {
         "operationId": "listTasks",
@@ -2510,6 +2520,53 @@
           "projects": { "type": "array", "items": { "$ref": "#/components/schemas/TodayProject" } }
         },
         "required": ["projects"],
+        "additionalProperties": false
+      },
+      "DoctorState": { "type": "string", "enum": ["ok", "off", "failed"] },
+      "DoctorCheck": {
+        "type": "object",
+        "description": "One check of the server: its stable code, state, the command's check label and English detail, the whole line the command prints, and its values as fields for an app to word it in the person's language.",
+        "properties": {
+          "code": { "type": "string", "description": "A stable code such as home, store, tasks, agents-settings, projects-settings, listen-settings, tailnet, bots-settings, telegram, bot, agent, project, project-brief, project-logs, port, service, server or disk." },
+          "state": { "$ref": "#/components/schemas/DoctorState" },
+          "check": { "type": "string", "description": "The check's label, as the command prints it." },
+          "text": { "type": "string", "description": "The check's English detail, as the command prints it after the label." },
+          "line": { "type": "string", "description": "The whole line the command prints." },
+          "path": { "type": "string", "description": "A path of the check, with the person's home shown as ~." },
+          "name": { "type": "string" },
+          "bot": { "type": "string" },
+          "agent": { "type": "string" },
+          "project": { "type": "string" },
+          "program": { "type": "string" },
+          "address": { "type": "string" },
+          "port": { "type": "integer" },
+          "pid": { "type": "integer" },
+          "version": { "type": "string" },
+          "since": { "type": "integer", "description": "When the running server started, in milliseconds." },
+          "uptimeMs": { "type": "integer" },
+          "running": { "type": "boolean" },
+          "installed": { "type": "boolean" },
+          "on": { "type": "boolean" },
+          "connected": { "type": "boolean" },
+          "schemaVersion": { "type": "integer" },
+          "expectedVersion": { "type": "integer" },
+          "storeBytes": { "type": "integer" },
+          "logsBytes": { "type": "integer" },
+          "workTreesBytes": { "type": "integer" },
+          "usedBytes": { "type": "integer" },
+          "freeBytes": { "type": "integer" }
+        },
+        "required": ["code", "state", "check", "text", "line"],
+        "additionalProperties": false
+      },
+      "DoctorAnswer": {
+        "type": "object",
+        "properties": {
+          "checkedAt": { "type": "integer", "description": "When the checks ran, in milliseconds." },
+          "ageMs": { "type": "integer", "description": "How old the answer is now, in milliseconds." },
+          "checks": { "type": "array", "items": { "$ref": "#/components/schemas/DoctorCheck" } }
+        },
+        "required": ["checkedAt", "ageMs", "checks"],
         "additionalProperties": false
       },
       "WorkerNode": {

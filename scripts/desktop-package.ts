@@ -179,6 +179,10 @@ export function stageCommit(repo: string, sha: string, build: string): void {
     const tree = join(fresh, "tree");
     mkdirSync(tree);
     mustRun(["tar", "-xf", archive, "-C", tree]);
+    // A test is no part of the app, and may import from a folder that is not staged.
+    for (const file of sourceFiles(tree)) {
+      if (TEST_FILE.test(file)) rmSync(file);
+    }
     mkdirSync(build, { recursive: true });
     mustRun(["rsync", "-a", "--delete", "--exclude", ".nsh/", "--exclude", "target/", `${tree}/`, `${build}/`]);
   } finally {
@@ -187,6 +191,7 @@ export function stageCommit(repo: string, sha: string, build: string): void {
 }
 
 const SOURCE_FILE = /\.(ts|tsx)$/;
+const TEST_FILE = /\.test\.tsx?$/;
 const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*"(\.{1,2}\/[^"]+)"/g;
 const RESOLVED_ENDINGS: readonly string[] = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 

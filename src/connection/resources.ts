@@ -83,6 +83,7 @@ import {
 } from "./shapes.ts";
 export { BOT_CHAT_PREFIX, PROJECT_CHAT_PREFIX, botChatId, projectChatId } from "./shapes.ts";
 import { inboxRead } from "./inbox.ts";
+import type { DoctorAnswer } from "./doctor.ts";
 import { queueStatus } from "./queues.ts";
 import { TodayError, todayStatus } from "./today.ts";
 import { localZone, readStart } from "../tasks/schedule.ts";
@@ -177,6 +178,8 @@ export interface ResourcesOptions {
   readonly reviews?: Pick<BotReviews, "start"> | undefined;
   /** Dreaming (bot-dreaming.ts); without it a start of it is refused. */
   readonly dreaming?: Pick<BotDreaming, "request"> | undefined;
+  /** The server's doctor answer, shared with the doctor tool and kept for a short time. */
+  readonly doctor?: (() => Promise<DoctorAnswer>) | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -1350,6 +1353,10 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   deleteBot: async (input, options) => botJson(await removeBotFromHome(botContext(options), param(input, "bot")), options.models),
   listProjects: (_input, options) => ({ projects: options.projects.map(projectJson) }),
   readProject: (input, options) => projectJson(projectNamed(options, param(input, "project"))),
+  readDoctor: async (_input, options) => {
+    if (options.doctor === undefined) throw new HttpRefusal(503, "this server cannot check itself");
+    return await options.doctor();
+  },
   listQueues: (input, options) => {
     const only = input.query.get("project");
     const served = only === null ? options.projects : [projectNamed(options, only)];

@@ -23,10 +23,8 @@ import {
   RunProcessGuard,
   TEST_TIMEOUT_MS,
   leftoverEntries,
-  patternMatchesHeavyTest,
   removeScratch,
   reportLeftovers,
-  withHeavyLock,
 } from "./check.ts";
 
 /** The status `run-tests.sh` and the check use when a test left temporary entries. */
@@ -66,10 +64,6 @@ export interface RerunOptions {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly writeError?: ((text: string) => void) | undefined;
-  readonly log?: ((line: string) => void) | undefined;
-  readonly lockPath?: string | undefined;
-  readonly lockClock?: (() => number) | undefined;
-  readonly lockWait?: ((ms: number) => Promise<void>) | undefined;
 }
 
 /** Runs the tests `pattern` matches and returns the exit status for the rerun. */
@@ -167,17 +161,7 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
       removeScratch(scratch);
     }
   };
-  if (!patternMatchesHeavyTest(options.cwd, pattern, options.env)) return await run();
-  const log = options.log ?? ((line: string) => console.log(line));
-  return await withHeavyLock(async () => {
-    log(`rerun-test: running ${pattern}`);
-    return await run();
-  }, {
-    ...(options.lockPath === undefined ? {} : { lockPath: options.lockPath }),
-    ...(options.lockClock === undefined ? {} : { clock: options.lockClock }),
-    ...(options.lockWait === undefined ? {} : { wait: options.lockWait }),
-    log,
-  });
+  return await run();
 }
 
 if (import.meta.main) {

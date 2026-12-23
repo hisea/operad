@@ -29,6 +29,14 @@ import { originOf } from "./listen.ts";
 import { isLocalRequest } from "./terminals.ts";
 import { isNodePath, type NodeLink } from "./node-link.ts";
 import type { ServedProject } from "./tools.ts";
+import {
+  createServerDoctorService,
+  type DoctorAnswer,
+  type DoctorService,
+  type DoctorSizes,
+} from "./doctor.ts";
+import type { ServiceHost, ServiceSpec } from "../platform/service.ts";
+import type { Clock } from "../platform/process-group.ts";
 
 export const MCP_PATH = "/mcp";
 
@@ -92,6 +100,22 @@ export interface McpServerOptions {
   readonly nodeLink?: NodeLink | undefined;
   /** The apps' resources; without them only MCP is served. */
   readonly resources?: Omit<ResourcesOptions, "store" | "chats" | "projects" | "log"> | undefined;
+  /** When the server started, for its doctor answer; defaults to now. */
+  readonly startedAt?: number | undefined;
+  /** The version (commit) the server runs, for its doctor answer. */
+  readonly version?: string | undefined;
+  /** The service this server reads for the doctor's service check; defaults to this home's. */
+  readonly service?: ServiceSpec | undefined;
+  /** The service host the doctor reads; defaults to the machine's. */
+  readonly serviceHost?: ServiceHost | undefined;
+  /** The PATH the doctor checks agent programs on. */
+  readonly doctorPath?: string | undefined;
+  /** The clock the doctor's timers use; a test injects its own. */
+  readonly doctorClock?: Clock | undefined;
+  /** How long the doctor keeps its last answer. */
+  readonly doctorCacheMs?: number | undefined;
+  /** Replaces the doctor's disk size reads, for a test. */
+  readonly doctorSizes?: DoctorSizes | undefined;
 }
 
 export interface McpServer {
@@ -123,6 +147,29 @@ function modelsOf(options: McpServerOptions): ModelCatalog | undefined {
 export function startMcpServer(options: McpServerOptions): McpServer {
   const { store, chats, projects } = options;
   const log = options.log ?? ((message: string) => void process.stderr.write(`${message}\n`));
+  const doctorNow = options.now ?? options.resources?.now;
+  const startedAt = options.startedAt ?? (doctorNow === undefined ? Date.now() : doctorNow());
+  let listeningPort = options.port ?? 0;
+  let doctorService: DoctorService | undefined;
+  const doctorAnswer = async (): Promise<DoctorAnswer> => {
+    const home = homeOf(options);
+    if (home === undefined) throw new Error("this server has no home folder");
+    doctorService ??= createServerDoctorService({
+      home,
+      port: listeningPort,
+      startedAt,
+      ...(options.version === undefined ? {} : { version: options.version }),
+      ...(options.service === undefined ? {} : { service: options.service }),
+      ...(options.serviceHost === undefined ? {} : { host: options.serviceHost }),
+      ...(options.doctorPath === undefined ? {} : { path: options.doctorPath }),
+      ...(doctorNow === undefined ? {} : { now: doctorNow }),
+      ...(options.doctorClock === undefined ? {} : { clock: options.doctorClock }),
+      ...(options.doctorCacheMs === undefined ? {} : { cacheMs: options.doctorCacheMs }),
+      ...(options.doctorSizes === undefined ? {} : { sizes: options.doctorSizes }),
+      ...(options.resources?.userHome === undefined ? {} : { userHome: options.resources.userHome }),
+    });
+    return await doctorService.answer();
+  };
   /** One stream for each session: a newer one replaces the older. */
   const streams = new Map<string, Stream>();
   const nowOf = options.now ?? options.resources?.now;
@@ -137,6 +184,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
           chats,
           projects,
           log,
+          doctor: doctorAnswer,
         });
 
   const events = (token: string, grant: SessionGrant): Response => {
@@ -256,6 +304,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       ...(options.resources?.workerNodes === undefined
         ? {}
         : { workerNodes: options.resources.workerNodes }),
+      doctor: doctorAnswer,
     });
     return response === undefined ? new Response(null, { status: 202 }) : Response.json(response);
   };
@@ -272,6 +321,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     });
     servers.push(first);
     port = first.port ?? 0;
+    listeningPort = port;
     for (const address of options.alsoListenOn ?? []) {
       servers.push(listen({ hostname: address, port, fetch: fetchOne }));
     }

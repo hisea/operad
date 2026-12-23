@@ -93,7 +93,7 @@ export function issueBotTools(
   // The session of a review or of Dreaming is its own: it reads and proposes, and never writes memory.
   const apart = chat !== undefined && botOfApartChat(chat) === bot;
   const session = apart ? chat : botSessionId(bot, chat);
-  const { token } = createSessionToken(options.store, { session, projects: [], bot }, options.clock);
+  const { token } = createSessionToken(options.store, { session, projects: [], bot, ...(apart || chat === undefined || botOfChat(chat) === bot ? {} : { task: true }) }, options.clock);
   mkdirSync(options.directory, { recursive: true, mode: 0o700 });
   const file = join(options.directory, `${randomUUID()}.token`);
   try {
@@ -103,11 +103,17 @@ export function issueBotTools(
     throw error;
   }
   const bridge = options.bridge ?? { command: process.execPath, args: [OPERAD_PROGRAM] };
+  const ownChat = chat === undefined || botOfChat(chat) === bot;
+  const tools = apart
+    ? REVIEW_TOOL_NAMES
+    : ownChat
+      ? BOT_TOOL_NAMES
+      : BOT_TOOL_NAMES.filter((name) => name !== "doctor");
   return {
     operad: {
       command: bridge.command,
       args: [...bridge.args, "mcp", "--url", url, "--token-file", file],
-      tools: apart ? REVIEW_TOOL_NAMES : BOT_TOOL_NAMES,
+      tools,
     },
     // Only this session's own token: a newer session of the bot has its own.
     end: () => {

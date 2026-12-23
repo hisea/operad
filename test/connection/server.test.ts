@@ -87,6 +87,7 @@ describe("the protocol", () => {
       "list_tasks",
       "queue_status",
       "today",
+      "doctor",
       "read_task",
       "open_task",
       "open_review",

@@ -4,13 +4,10 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   DESKTOP_COMMAND,
-  DESKTOP_PACKAGE_COMMAND,
   HEAVY_LOCK_WAIT_LINE,
   LOCK_WAIT_LINE_MS,
-  PACKAGE_TEST_ENV,
   PHONE_COMMAND,
   REQUIRE_TOOLS_FLAG,
-  SERVER_COMMAND,
   SHORT_LOCK_WAIT_LINE,
   classifyChanges,
   planForClassification,
@@ -66,37 +63,14 @@ const HEAVY_ROWS: {
   readonly files: readonly string[];
   readonly side?: "server" | "apps" | undefined;
   readonly all?: boolean | undefined;
-  readonly env?: Readonly<Record<string, string>> | undefined;
   readonly heavy: readonly string[];
 }[] = [
   { name: "documents", files: ["docs/a.md"], heavy: [] },
   { name: "server", files: ["src/a.ts"], heavy: [] },
   { name: "server side forced", files: ["src/a.ts"], side: "server", all: true, heavy: [] },
-  { name: "server side packaging", files: ["scripts/check.ts"], side: "server", heavy: [] },
+  { name: "packaging script", files: ["scripts/desktop-package.ts"], heavy: [] },
   { name: "desktop", files: ["desktop/src/a.ts"], heavy: [DESKTOP_COMMAND] },
   { name: "phone", files: ["ios/app/App.tsx"], heavy: [PHONE_COMMAND] },
-  {
-    name: "desktop packaging input",
-    files: ["desktop/native/README.md"],
-    heavy: [DESKTOP_PACKAGE_COMMAND],
-  },
-  {
-    name: "desktop packaging input off",
-    files: ["desktop/native/README.md"],
-    env: { [PACKAGE_TEST_ENV]: "0" },
-    heavy: [],
-  },
-  {
-    name: "packaging script",
-    files: ["scripts/check.ts"],
-    heavy: [SERVER_COMMAND],
-  },
-  {
-    name: "packaging script off",
-    files: ["scripts/check.ts"],
-    env: { [PACKAGE_TEST_ENV]: "0" },
-    heavy: [],
-  },
   { name: "apps server only", files: ["src/a.ts"], side: "apps", heavy: [] },
   {
     name: "apps forced",
@@ -104,7 +78,6 @@ const HEAVY_ROWS: {
     side: "apps",
     all: true,
     heavy: [
-      SERVER_COMMAND,
       `${DESKTOP_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
       `${PHONE_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
     ],
@@ -114,11 +87,10 @@ const HEAVY_ROWS: {
 describe("the machine lock of the check", () => {
   test.each(HEAVY_ROWS)(
     "the plan names the heavy commands: $name",
-    ({ files, side, all, env, heavy }) => {
+    ({ files, side, all, heavy }) => {
       const plan = planForClassification(classifyChanges(files), {
         ...(side === undefined ? {} : { side }),
         ...(all === true ? { all: true, allReason: "forced" } : {}),
-        env: env ?? { [PACKAGE_TEST_ENV]: "1" },
       });
       expect(plan.commands.filter((entry) => entry.heavy).map((entry) => entry.command)).toEqual([
         ...heavy,

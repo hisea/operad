@@ -14,7 +14,7 @@ The server keeps the bots, tasks and chats and runs the agents. The apps only sh
 
 ## Other commands
 
-- `operad doctor` says why the server does not start or answer.
+- `operad doctor` says why the server does not start or answer. `/doctor` in a chat asks the running server for the same checks.
 - `operad pair` shows the code for a phone: see [Pair a phone or another computer](pairing.md).
 - `operad serve token` makes a token for an agent session, and `operad mcp` connects one that cannot use MCP over HTTP: see [Lead tasks from an agent session](lead.md).
 - `operad serve join-code` and `operad node` are for [worker nodes](worker-nodes.md).
@@ -36,4 +36,6 @@ A backup is a copy of the whole folder, made while the server is stopped. A `~/.
 
 ## doctor
 
-`operad doctor` prints one line for each thing it looks at, `ok` or `FAIL`, and exits 1 when one fails. It changes nothing, and works whether the server runs or not. It looks at the home and its data, each settings file, the Tailnet node, Telegram, each bot's folder and memory, each agent's program, each project's folder, settings, steps and brief, the port and the service. What to do about a line is in [When something does not work](troubleshooting.md).
+`operad doctor` prints one line for each thing it looks at, `ok` or `FAIL`, and exits 1 when one fails. It changes nothing, and works whether the server runs or not. It looks at the home and its data, each settings file, the Tailnet node, Telegram, each bot's folder and memory, each agent's program, each project's folder, settings, steps and brief, the port and the service, the version that runs and since when, and the disk taken by the store, the logs and kept work trees with the free space of that disk. Paths under the home are shown with `~`. What to do about a line is in [When something does not work](troubleshooting.md).
+
+`GET /v1/doctor` gives the same checks from the same functions, and the read-only tool `doctor` gives bots and sessions that lead tasks the same answer (a task's agent has no `doctor` tool). Each check has a stable code, its state (`ok`, `off` or `failed`), the line the command prints, its English detail and its values as fields, so an app can word it in the person's language. Inside the running server the port and that a server runs are answered by the server itself. Checks that start a program have a time limit and run side by side, the last answer is kept for a short time and says `ageMs`, and two requests at once make one run. Sizes are kept for a short time, so a request does not walk big folders each time. No check asks a model or spends allowance, and an answer or log never holds a token, a key, an account's address or the content of a settings file.

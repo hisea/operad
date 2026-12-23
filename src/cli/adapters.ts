@@ -12,17 +12,7 @@ import {
   type AgentsSettings,
 } from "../agents/index.ts";
 import { ScriptedFakeAdapter } from "./fake-agent.ts";
-
-/** The program an agent starts; undefined for one that runs inside the server. */
-export const AGENT_PROGRAMS: Readonly<Record<string, string | undefined>> = {
-  claude: "claude",
-  codex: "codex",
-  grok: "grok",
-  agy: "agy",
-  radian: "radian",
-  pi: undefined,
-  fake: undefined,
-};
+export { AGENT_PROGRAMS } from "../agents/programs.ts";
 
 /** What the home's settings configure for one agent's adapter. */
 export interface AdapterConfig {

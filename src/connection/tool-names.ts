@@ -34,6 +34,7 @@ export const BOT_TOOL_NAMES: readonly string[] = [
   "list_tasks",
   "queue_status",
   "today",
+  "doctor",
   "read_task",
   "open_task",
   "reply_to_task",

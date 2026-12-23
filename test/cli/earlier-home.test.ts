@@ -70,7 +70,9 @@ describe("the earlier operad's home", () => {
       },
       service: { platform: "linux", label: "l", program: ["bun", "x"], home: old, port: 0, path: "" },
     });
-    expect(lines).toEqual([{ ok: false, check: "home", detail: earlierHomeRefusal(old) ?? "" }]);
+    expect(lines).toEqual([
+      { ok: false, check: "home", detail: (earlierHomeRefusal(old) ?? "").replace(old, "~") },
+    ]);
     expect(readdirSync(old).sort()).toEqual(before);
   });
 
