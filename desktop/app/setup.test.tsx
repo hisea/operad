@@ -81,7 +81,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/terminals`]: () => ({ body: { terminals: w.terminals } }),
     [`POST ${origin}/v1/terminals`]: (request) => {
       w.started.push(request.body ?? "");
-      const made = { id: "x1", folder: HOME, command: "codex login", cols: 80, rows: 24, state: "running", startedAt: 2 };
+      const made = { id: "x1", folder: HOME, command: (JSON.parse(request.body ?? "{}") as { command: string }).command, cols: 80, rows: 24, state: "running", startedAt: 2 };
       w.terminals = [{ ...made, id: "x0", command: "", startedAt: 1 }, made];
       return { status: 201, body: made };
     },
@@ -230,6 +230,29 @@ test("Log in runs the agent's own command on the Terminal page, and the row chan
   await app.waitUntil(() => app.enabled("id:setup-new-bot"));
   expect(app.shows("id:agent:codex:log-in")).toBe(false);
   expect(app.texts()).toContain("Logged in");
+});
+
+const PI_LOGIN = "/a/bun /a/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js auth login anthropic";
+const OWN_PI = [{ ...agent("pi", "needs-login"), loginCommand: PI_LOGIN }];
+
+test("the login of operad's own pi is shown short under its name and on its tab, and runs whole", async () => {
+  const w = world(OWN_PI);
+  const app = await shown(w);
+  expect(app.texts()).toContain("pi auth login anthropic");
+  expect(app.texts().join("\n")).not.toContain("pi-coding-agent");
+  await app.press("id:agent:pi:log-in");
+  await app.waitFor("id:tab:x1");
+  expect(w.started.map((body) => (JSON.parse(body) as { command: string }).command)).toEqual([PI_LOGIN]);
+  expect(app.texts()).toContain("pi auth login anthropic · Home folder");
+  expect(app.texts().join("\n")).not.toContain("pi-coding-agent");
+});
+
+test("a command the person copies to run themselves stays whole", async () => {
+  const w = world(OWN_PI);
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, address: REMOTE }));
+  const app = await shown(w);
+  await app.press("id:agent:pi:run:copy");
+  expect(app.clipboard()).toBe(PI_LOGIN);
 });
 
 test("on a computer connected to a server elsewhere there is no Log in: the command is copied and run there", async () => {

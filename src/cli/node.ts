@@ -196,6 +196,16 @@ async function join_(args: readonly string[], env: Env, io: NodeIo, options: Nod
   return 0;
 }
 
+/** Whether systemd or launchd started this process, though not necessarily under one of the node's services. */
+function startedByService(platform: NodeJS.Platform, env: Env): boolean {
+  if (platform === "linux") return (env.INVOCATION_ID ?? "").length > 0;
+  if (platform === "darwin") {
+    const name = env.XPC_SERVICE_NAME;
+    return name !== undefined && name.length > 0 && name !== "0";
+  }
+  return false;
+}
+
 async function run(args: readonly string[], env: Env, io: NodeIo, options: NodeMainOptions): Promise<number> {
   const dir = nodeDirOf(args, env);
   const { config, privatePem } = readNodeFolder(dir);
@@ -209,6 +219,11 @@ async function run(args: readonly string[], env: Env, io: NodeIo, options: NodeM
   const platform = options.platform ?? process.platform;
   const log = (line: string): void => io.error(`${new Date().toISOString()} ${line}\n`);
   const running = (options.serviceLabel ?? (() => runningService(platform, env)))();
+  if (running === undefined && startedByService(platform, env)) {
+    log(
+      `the service that runs this daemon is not ${NODE_SERVICE_LABEL} or ${EARLIER_NODE_SERVICE_LABEL}; it stays on its service`,
+    );
+  }
   try {
     const ended = await runDaemon({
       dir,

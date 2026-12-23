@@ -264,9 +264,9 @@ test("the list follows the server: a change of the bot's topics reads them again
   await app.waitFor("text:Renamed in Telegram");
 });
 
-test("a server that cannot say what a bot holds gives the bot's chat, without the tab bar", async () => {
+test("a server that does not know a bot's page gives the bot's chat, without the tab bar", async () => {
   const w = world();
-  w.pageHook = () => ({ status: 404, body: { message: "no such call" } });
+  w.pageHook = () => ({ status: 404, body: { message: "there is nothing at this address" } });
   const app = await openBot(w);
   await app.waitFor("id:message:m2");
   expect(app.shows("id:topic-row:main")).toBe(false);
@@ -275,6 +275,29 @@ test("a server that cannot say what a bot holds gives the bot's chat, without th
   await app.press("id:more");
   await app.press("id:choice:new");
   await app.waitFor("id:topic-empty");
+});
+
+test("a bot that is gone keeps its error and Try again, not the chat", async () => {
+  const w = world();
+  w.pageHook = () => ({ status: 404, body: { message: 'there is no bot "b1"' } });
+  const app = await openBot(w);
+  await app.waitFor("id:topics-failed");
+  expect(app.texts()).toContain('there is no bot "b1"');
+  expect(app.shows("id:retry-topics >> text:Try again")).toBe(true);
+  expect(app.shows("id:draft")).toBe(false);
+});
+
+test("a server that later gives the page brings the bot's list after a reconnect without a press", async () => {
+  const w = world();
+  w.pageHook = () => ({ status: 404, body: { message: "there is nothing at this address" } });
+  const app = await openBot(w);
+  await app.waitFor("id:message:m2");
+  w.pageHook = undefined;
+  await app.setNetworkState({ kind: "none" });
+  await app.setNetworkState({ kind: "wifi" });
+  await app.waitFor("id:topic-row:main");
+  expect(app.shows("id:draft")).toBe(false);
+  expect(app.shows("id:tab-bar")).toBe(true);
 });
 
 const work = (id: string, state: TaskState, minutes: number): TaskSummary => ({

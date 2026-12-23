@@ -18,6 +18,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { compareServerVersions, isServerVersion, packagedServer, processCommands } from "../platform/packaged.ts";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
+import { cloneTree } from "../platform/clone.ts";
 import { isAlive } from "../platform/file-lock.ts";
 import { messageOf } from "../platform/support.ts";
 import { EARLIER_SERVICE_LABEL } from "./earlier-names.ts";
@@ -90,6 +91,8 @@ function partialName(into: string, what: string): string {
 }
 
 export interface CopyHooks {
+  /** How the folder is cloned; a test makes it fail. */
+  readonly clone?: ((from: string, to: string) => boolean) | undefined;
   /** Runs when the copy is written and not yet named: a test kills the process here. */
   readonly beforeRename?: ((partial: string) => void) | undefined;
 }
@@ -100,7 +103,11 @@ export function installCopy(from: string, into: string, version: string, hooks: 
   mkdirSync(into, { recursive: true });
   const partial = partialName(into, version);
   rmSync(partial, { recursive: true, force: true });
-  cpSync(from, partial, { recursive: true, verbatimSymlinks: true });
+  // A clone takes a fraction of a second and no space; where there is none, every file is copied.
+  if (!(hooks.clone ?? cloneTree)(from, partial)) {
+    rmSync(partial, { recursive: true, force: true });
+    cpSync(from, partial, { recursive: true, verbatimSymlinks: true });
+  }
   // The system marks what a download unpacked; a copy the app made of its own files is not a download.
   if (process.platform === "darwin") Bun.spawnSync({ cmd: ["/usr/bin/xattr", "-dr", "com.apple.quarantine", partial], stdout: "ignore", stderr: "ignore" });
   hooks.beforeRename?.(partial);
