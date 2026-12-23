@@ -11,10 +11,11 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { agentCapabilities, modelOptionOf, modelValues, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog, type ModelOption } from "../agents/index.ts";
 import { homePaths } from "../platform/home-paths.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
+import { OWN_ROOT } from "../platform/packaged.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import { BOT_ACCESS_LEVELS, botFolder, botFolders, botsFolder, DEFAULT_BOT_ACCESS, isBotAccess, isSharedFolder, type Bot, type Bots } from "./bots.ts";
 import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
@@ -82,6 +83,9 @@ export const RESERVED_BOT_IDS: ReadonlySet<string> = new Set(["options"]);
 
 /** The folder of skills the options list, under the person's home. */
 export const SKILLS_FOLDER = join(".agents", "skills");
+
+/** The skill that ships with the server, which a new bot has unless the request says otherwise. */
+export const START_PROJECT_SKILL = join(OWN_ROOT, "skills", "start-project");
 
 const NAME_LINE = "a name is 1 to 60 characters on one line";
 
@@ -416,7 +420,7 @@ export function createBotInHome(ctx: BotManageContext, input: NewBot): Promise<B
     const model = input.model === undefined ? undefined : checkModel(input.model);
     const effort = input.effort === undefined ? undefined : checkEffort(agent, input.effort);
     const access = checkAccess(agent, input.access ?? DEFAULT_BOT_ACCESS);
-    const skillPaths = input.skillPaths === undefined ? [] : checkSkillPaths(ctx, input.skillPaths);
+    const skillPaths = checkSkillPaths(ctx, input.skillPaths ?? [START_PROJECT_SKILL]);
     const taken = (id: string): boolean =>
       RESERVED_BOT_IDS.has(id) ||
       id in state.entries ||
@@ -595,6 +599,8 @@ export interface SkillOption {
   readonly name: string;
   readonly description: string;
   readonly path: string;
+  /** True for a skill the form of a new bot starts with ticked. */
+  readonly newBots?: boolean;
 }
 
 /** What a form needs to make or change a bot. */
@@ -651,17 +657,26 @@ export function listSkills(root: string): SkillOption[] {
       continue;
     }
     if (!isInside(rootReal, real)) continue;
-    const text = readSkillFile(real);
-    if (text === undefined) continue;
-    const head = frontMatter(text);
-    const first = (head["description"] ?? "").split("\n")[0]?.trim() ?? "";
-    skills.push({
-      name: head["name"] !== undefined && head["name"].length > 0 ? head["name"] : entry,
-      description: first,
-      path: join(root, entry),
-    });
+    const skill = skillOption(real, join(root, entry));
+    if (skill !== undefined) skills.push(skill);
   }
   return skills;
+}
+
+/** The skill in `folder` as a form lists it, by the path `path`; undefined when the folder holds none. */
+function skillOption(folder: string, path: string): SkillOption | undefined {
+  const text = readSkillFile(folder);
+  if (text === undefined) return undefined;
+  const head = frontMatter(text);
+  const first = (head["description"] ?? "").split("\n")[0]?.trim() ?? "";
+  return { name: head["name"] !== undefined && head["name"].length > 0 ? head["name"] : basename(path), description: first, path };
+}
+
+/** The shipped skill, then the person's own. */
+function offeredSkills(userHome: string): SkillOption[] {
+  const shipped = skillOption(START_PROJECT_SKILL, START_PROJECT_SKILL);
+  const own = listSkills(join(userHome, SKILLS_FOLDER));
+  return shipped === undefined ? own : [{ ...shipped, newBots: true }, ...own];
 }
 
 /** What one agent carries and what a model may be chosen from. */
@@ -719,6 +734,6 @@ export function botOptions(input: {
       return { name, ...choices, skills: agentCapabilities(name).skills };
     }),
     folder: botsFolder(input.home),
-    skills: listSkills(join(input.userHome ?? homedir(), SKILLS_FOLDER)),
+    skills: offeredSkills(input.userHome ?? homedir()),
   };
 }

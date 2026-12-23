@@ -217,6 +217,8 @@ export interface SkillOption {
   /** The first line of the skill's description. */
   readonly description: string;
   readonly path: string;
+  /** True for a skill the New bot form starts with ticked. Absent from older servers. */
+  readonly newBots?: boolean;
 }
 
 export interface BotOptions {

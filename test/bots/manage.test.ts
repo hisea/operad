@@ -1,7 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { entryOf } from "../../src/bots/manage.ts";
+import { entryOf, START_PROJECT_SKILL } from "../../src/bots/manage.ts";
+import { botSkillList } from "../../src/bots/chat.ts";
+import { listedSkills, MAX_PROMPT_DESCRIPTION_CHARS, readGivenSkills, skillDescription } from "../../src/agents/worker/skills.ts";
+import { homePaths } from "../../src/platform/home-paths.ts";
 import { DEFAULT_MEMORY_CAPS } from "../../src/bots/memory.ts";
 import {
   botOptions,
@@ -246,6 +249,7 @@ describe("making a bot", () => {
       model: "opus",
       effort: "high",
       access: "plan",
+      skillPaths: [],
     });
     const file = w.file();
     expect(file).toEqual({
@@ -268,7 +272,7 @@ describe("making a bot", () => {
   test("an access of nothing is edits, and a folder named is used as it is", async () => {
     const w = await world();
     const folder = join(w.root, "mine");
-    const made = await createBotInHome(w.ctx, { name: "Mine", agent: "claude", folder });
+    const made = await createBotInHome(w.ctx, { name: "Mine", agent: "claude", folder, skillPaths: [] });
     expect(made).toMatchObject({ folder });
     expect((made.access ?? "edits")).toBe("edits");
     expect(existsSync(join(folder, "memory"))).toBe(true);
@@ -503,7 +507,7 @@ describe("refusals, each with the field it is about", () => {
 describe("changing a bot", () => {
   test("any of the fields; null clears a model and an effort; a rename keeps the id and the folder", async () => {
     const w = await world();
-    const made = await createBotInHome(w.ctx, { name: "Writer", agent: "claude", model: "opus", effort: "high" });
+    const made = await createBotInHome(w.ctx, { name: "Writer", agent: "claude", model: "opus", effort: "high", skillPaths: [] });
     const renamed = await changeBotInHome(w.ctx, made.id, { name: "写作助手" });
     expect(renamed).toMatchObject({ id: "writer", name: "写作助手", folder: made.folder });
     const cleared = await changeBotInHome(w.ctx, made.id, { model: null, effort: null, access: "plan" });
@@ -721,7 +725,7 @@ describe("what a form needs", () => {
     mkdirSync(join(root, "leak"));
     symlinkSync(secret, join(root, "leak", "SKILL.md"));
     const options = botOptions({ home: w.home, agentNames: [], settings: { agents: {} }, userHome: w.userHome });
-    expect(options.skills).toEqual([
+    expect(options.skills.filter((skill) => skill.newBots !== true)).toEqual([
       { name: "alias", description: "real one", path: join(root, "alias") },
       { name: "bare", description: "", path: join(root, "bare") },
       { name: "folded", description: "Folded first line", path: join(root, "folded") },
@@ -733,9 +737,57 @@ describe("what a form needs", () => {
     w.close();
   });
 
-  test("no skills folder is no skills", async () => {
+  test("no skills folder of the person's leaves only the shipped skill, ticked for a new bot", async () => {
     const w = await world();
-    expect(botOptions({ home: w.home, agentNames: [], settings: { agents: {} }, userHome: w.userHome }).skills).toEqual([]);
+    const skills = botOptions({ home: w.home, agentNames: [], settings: { agents: {} }, userHome: w.userHome }).skills;
+    expect(skills).toEqual([{ name: "start-project", description: expect.stringContaining("make something"), path: START_PROJECT_SKILL, newBots: true }]);
     w.close();
+  });
+});
+
+describe("the skill that ships for a new bot", () => {
+  const STORED = "operad:skills/start-project";
+
+  test("it reads as a skill whose description a list shows whole", () => {
+    expect(readGivenSkills([START_PROJECT_SKILL])).toEqual({ skills: [{ path: START_PROJECT_SKILL, name: "start-project" }], skipped: [] });
+    const text = readFileSync(join(START_PROJECT_SKILL, "SKILL.md"), "utf8");
+    expect((skillDescription(text) ?? "").length).toBeLessThanOrEqual(MAX_PROMPT_DESCRIPTION_CHARS);
+    expect(listedSkills([START_PROJECT_SKILL])[0]?.description).toBe(skillDescription(text));
+  });
+
+  test("a new bot that names no skills has it, stored by a name that holds no folder of this version; one that names none of them has none", async () => {
+    const w = await world();
+    const made = await createBotInHome(w.ctx, { name: "Ada", agent: "claude" });
+    expect(made.skillPaths).toEqual([START_PROJECT_SKILL]);
+    expect(botSkillList(made).map((skill) => skill.name)).toEqual(["start-project"]);
+    const none = await createBotInHome(w.ctx, { name: "Bea", agent: "claude", skillPaths: [] });
+    expect(none.skillPaths).toEqual([]);
+    expect(w.file()).toMatchObject({ bots: { ada: { skillPaths: [STORED] } } });
+    expect(w.file()).not.toHaveProperty("bots.bea.skillPaths");
+    const read = await readHomeBots(w.home);
+    expect(read.ok && read.bots.map((bot) => bot.skillPaths)).toEqual([[START_PROJECT_SKILL], []]);
+    w.close();
+  });
+
+  test("a bot that exists is left as it is, can tick it, and can untick it", async () => {
+    const w = await world(JSON.stringify({ bots: { ada: { agent: "fake" } } }));
+    expect((await changeBotInHome(w.ctx, "ada", { name: "Ada" })).skillPaths).toEqual([]);
+    expect((await changeBotInHome(w.ctx, "ada", { skillPaths: [START_PROJECT_SKILL] })).skillPaths).toEqual([START_PROJECT_SKILL]);
+    expect(w.file()).toMatchObject({ bots: { ada: { skillPaths: [STORED] } } });
+    expect((await changeBotInHome(w.ctx, "ada", { skillPaths: [] })).skillPaths).toEqual([]);
+    expect(JSON.stringify(w.file())).not.toContain("start-project");
+    w.close();
+  });
+
+  test("what one version stored is found in the folder of another, and a name that leads out of the skills stays text", () => {
+    const before = homePaths("/h/.operad", "/app/server/1.0.0");
+    const after = homePaths("/h/.operad", "/app/server/2.0.0");
+    const stored = before.stored("/app/server/1.0.0/skills/start-project");
+    expect(stored).toBe(STORED);
+    expect(after.read(stored)).toBe("/app/server/2.0.0/skills/start-project");
+    // The database's rows go the same way.
+    const row = JSON.stringify(before.storedFields({ skillPaths: ["/app/server/1.0.0/skills/start-project"] }));
+    expect(after.parse(row)).toEqual({ skillPaths: ["/app/server/2.0.0/skills/start-project"] });
+    expect(after.read("operad:skills/../../x")).toBe("operad:skills/../../x");
   });
 });

@@ -1078,7 +1078,8 @@
         "properties": {
           "name": { "type": "string" },
           "description": { "type": "string", "description": "The first line of the skill's description." },
-          "path": { "type": "string" }
+          "path": { "type": "string" },
+          "newBots": { "type": "boolean", "description": "True for a skill a new bot starts with: the form of one ticks it, and a request to make a bot that names no skills gives it. Absent otherwise, and from older servers." }
         },
         "required": ["name", "description", "path"],
         "additionalProperties": false

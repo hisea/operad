@@ -241,7 +241,7 @@ describe("a bot's effort and skills go with each session it starts or resumes", 
 
   test("a bot with no effort and no skills sends none", async () => {
     const h = await openHome();
-    const made = await createBotInHome(h.ctx, { name: "Plain", agent: "claude" });
+    const made = await createBotInHome(h.ctx, { name: "Plain", agent: "claude", skillPaths: [] });
     await say(h, made, "claude", "one");
     const start = h.adapters["claude"]?.starts[0];
     expect(start?.effort).toBeUndefined();
@@ -294,7 +294,7 @@ describe("a skills change", () => {
 
   test("a skill the bot's own folder gained starts a new session as well", async () => {
     const h = await openHome();
-    const made = await createBotInHome(h.ctx, { name: "Learner", agent: "claude" });
+    const made = await createBotInHome(h.ctx, { name: "Learner", agent: "claude", skillPaths: [] });
     await say(h, made, "claude", "one");
     const own = ownSkill(made, "learned");
     await say(h, made, "claude", "two");
@@ -344,7 +344,7 @@ function forgetSessionStart(h: Home, chat: string, alsoSessionId = false): void 
 describe("a chat stored without a session start", () => {
   test("goes on in its old session when nothing changed", async () => {
     const h = await openHome();
-    const made = await createBotInHome(h.ctx, { name: "Old", agent: "claude" });
+    const made = await createBotInHome(h.ctx, { name: "Old", agent: "claude", skillPaths: [] });
     await say(h, made, "claude", "one");
     forgetSessionStart(h, `bot-${made.id}`);
     await say(h, made, "claude", "two");
@@ -368,7 +368,7 @@ describe("a chat stored without a session start", () => {
 
   test("with its session only in its messages, goes on when nothing changed and starts a new one when the agent changed", async () => {
     const h = await openHome();
-    const made = await createBotInHome(h.ctx, { name: "Historic", agent: "claude" });
+    const made = await createBotInHome(h.ctx, { name: "Historic", agent: "claude", skillPaths: [] });
     await say(h, made, "claude", "one");
     forgetSessionStart(h, `bot-${made.id}`, true);
     await say(h, made, "claude", "two");
@@ -380,7 +380,7 @@ describe("a chat stored without a session start", () => {
     expect(h.adapters["pi"]?.resumes).toHaveLength(0);
     expect(h.adapters["pi"]?.starts).toHaveLength(1);
     // The same for skills: a chat of history only, and a skill the chat never had.
-    const other = await createBotInHome(h.ctx, { name: "Historic two", agent: "claude" });
+    const other = await createBotInHome(h.ctx, { name: "Historic two", agent: "claude", skillPaths: [] });
     await say(h, other, "claude", "one");
     forgetSessionStart(h, `bot-${other.id}`, true);
     ownSkill(other, "later");
@@ -391,7 +391,7 @@ describe("a chat stored without a session start", () => {
 
   test("starts a new session when the bot's skills differ from the none the chat had", async () => {
     const h = await openHome();
-    const made = await createBotInHome(h.ctx, { name: "Oldskill", agent: "claude" });
+    const made = await createBotInHome(h.ctx, { name: "Oldskill", agent: "claude", skillPaths: [] });
     await say(h, made, "claude", "one");
     forgetSessionStart(h, `bot-${made.id}`);
     const own = ownSkill(made, "later");
@@ -510,7 +510,7 @@ describe("a bot's access level", () => {
 describe("the line about skills an agent cannot take", () => {
   test("counts the skills of the bot's own folder too, also one added later, once", async () => {
     const h = await openHome(["radian"]);
-    const made = await createBotInHome(h.ctx, { name: "Quiet", agent: "radian", access: "full" });
+    const made = await createBotInHome(h.ctx, { name: "Quiet", agent: "radian", access: "full", skillPaths: [] });
     await say(h, made, "radian", "one");
     const mentions = (): string[] => h.logged.filter((line) => line.includes("cannot take skills"));
     expect(mentions()).toEqual([]);
