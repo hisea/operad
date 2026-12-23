@@ -209,12 +209,14 @@ export interface Prepared extends ServerProgram {
 const UNLOAD_TRIES = 50;
 const UNLOAD_GAP_MS = 100;
 
-/** Waits until the manager holds `name` no longer. */
-async function unloaded(options: PrepareOptions, name: string): Promise<void> {
+/** Waits until the manager holds `name` no longer, and says whether it let go in time. */
+async function unloaded(options: PrepareOptions, name: string): Promise<boolean> {
   const wait = options.wait ?? (async (ms: number) => Bun.sleep(ms));
-  for (let attempt = 0; attempt < UNLOAD_TRIES && (await options.host.run(["launchctl", "print", name])).code === 0; attempt += 1) {
+  for (let attempt = 0; attempt < UNLOAD_TRIES; attempt += 1) {
+    if ((await options.host.run(["launchctl", "print", name])).code !== 0) return true;
     await wait(UNLOAD_GAP_MS);
   }
+  return (await options.host.run(["launchctl", "print", name])).code !== 0;
 }
 
 async function load(options: PrepareOptions, plist: string): Promise<void> {
@@ -259,8 +261,9 @@ async function moveEarlier(options: PrepareOptions, plist: string, bundled: stri
     writeFileAtomicSync(waiting, pointedAt(text, options.into, service.version, version));
   }
   if (existsSync(earlier)) {
-    await options.host.run(["launchctl", "bootout", name]);
-    await unloaded(options, name);
+    const out = await options.host.run(["launchctl", "bootout", name]);
+    // Booting out what is not loaded fails too: what counts is whether it is still there.
+    if (!(await unloaded(options, name))) throw new Error(`launchctl bootout ${name} failed: ${out.out.trim()}`);
     rmSync(earlier, { force: true });
   }
   if (replaced) return undefined;

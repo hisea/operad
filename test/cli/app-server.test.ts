@@ -308,6 +308,19 @@ describe("a service installed under the earlier label", () => {
     expect(host.commands).toContain("bootstrap");
   });
 
+  test("that stays loaded keeps its file, and the new one is neither written nor loaded", async () => {
+    const { at, old } = await earlier((at) => {
+      const copy = programOf(writeServer(join(at.into, "1.0.0"), "1.0.0"));
+      return [copy.bun, copy.script];
+    });
+    const before = readFileSync(old, "utf8");
+    const host = launchd({ loaded: true, lingers: Number.POSITIVE_INFINITY });
+    await expect(prepareServer({ ...options(at, host), replaces: OLD })).rejects.toThrow("launchctl bootout gui/501/io.operad.test.old failed");
+    expect(readFileSync(old, "utf8")).toBe(before);
+    expect(existsSync(at.plist)).toBe(false);
+    expect(host.commands).not.toContain("bootstrap");
+  });
+
   test("from a source checkout is left as it is", async () => {
     const { at, old } = await earlier(() => ["/opt/bun", "/src/operad/bin/operad.ts"]);
     const before = readFileSync(old, "utf8");

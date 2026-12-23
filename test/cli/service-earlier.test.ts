@@ -207,7 +207,8 @@ function move(
   log: string[] = [],
   dir: string = DIR,
 ): NodeMove {
-  return { spec: spec(platform), host: at.host, dir, server: "https://mac.example.ts.net", running, log: (line) => void log.push(line) };
+  const stopping = () => false;
+  return { spec: spec(platform), host: at.host, dir, server: "https://mac.example.ts.net", running, log: (line) => void log.push(line), stopping };
 }
 
 describe("a worker node's own way over", () => {
@@ -277,6 +278,27 @@ describe("a worker node's own way over", () => {
       expect(at.up.has(OLD)).toBe(true);
       expect(log.at(-1)).toContain("could not move");
       expect(log.at(-1)).toContain(`node join https://mac.example.ts.net --dir ${DIR}`);
+    }
+  });
+
+  test("launchd: an old agent that cannot be booted out leaves it alone, with the new one unloaded and gone", async () => {
+    const at = withEarlier("darwin", { refuses: `launchctl bootout gui/501/${OLD}` });
+    const log: string[] = [];
+    expect(await moveNodeService(move(at, "darwin", OLD, log))).toBe("go");
+    expect([...at.up]).toEqual([OLD]);
+    expect(files(at)).toEqual([`${AGENTS}/${OLD}.plist`]);
+    expect(log.at(-1)).toContain("could not move");
+  });
+
+  test("a command that fails while the daemon is being stopped undoes nothing", async () => {
+    for (const [platform, refuses] of [
+      ["darwin", `launchctl bootout gui/501/${OLD}`],
+      ["linux", "systemctl --user start"],
+    ] as const) {
+      const at = withEarlier(platform, { refuses });
+      expect(await moveNodeService({ ...move(at, platform, OLD), stopping: () => true })).toBe("moved");
+      expect(at.files.has(platform === "darwin" ? `${AGENTS}/${NEW}.plist` : `${UNITS}/${NEW}.service`)).toBe(true);
+      expect(at.up.has(NEW)).toBe(true);
     }
   });
 

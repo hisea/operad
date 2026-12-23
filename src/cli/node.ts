@@ -225,6 +225,7 @@ async function run(args: readonly string[], env: Env, io: NodeIo, options: NodeM
           server: config.server,
           running,
           log,
+          stopping: () => signal.aborted,
         }),
     });
     return ended.kind === "update" ? RESTART_EXIT_CODE : 0;

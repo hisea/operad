@@ -56,6 +56,8 @@ export interface NodeMove {
   /** What `runningService` found. */
   readonly running: string | undefined;
   readonly log: (line: string) => void;
+  /** Whether the daemon was told to stop: the manager is then ending the earlier service. */
+  readonly stopping: () => boolean;
 }
 
 async function must(host: ServiceHost, command: readonly string[]): Promise<void> {
@@ -86,8 +88,17 @@ async function goOver(move: NodeMove, earlier: string): Promise<void> {
       host.remove(path);
       throw error;
     }
-    // This ends the daemon; the new service's starts once the folder's lock is free.
-    await must(host, ["launchctl", "bootout", `${domain}/${earlier}`]);
+    try {
+      // This ends the daemon; the new service's starts once the folder's lock is free.
+      await must(host, ["launchctl", "bootout", `${domain}/${earlier}`]);
+    } catch (error) {
+      // The command may be ended with the daemon it was asked to end: the move is under way then.
+      if (move.stopping()) return;
+      // Two must not stay loaded on one folder: the new one goes again.
+      await host.run(["launchctl", "bootout", `${domain}/${spec.label}`]);
+      host.remove(path);
+      throw error;
+    }
     return;
   }
   copyDropIns(spec, host);
@@ -100,6 +111,7 @@ async function goOver(move: NodeMove, earlier: string): Promise<void> {
     // The new unit conflicts with the earlier one, so the manager ends this daemon first.
     await must(host, ["systemctl", "--user", "start", "--no-block", unitName(spec.label)]);
   } catch (error) {
+    if (move.stopping()) return;
     await host.run(["systemctl", "--user", "enable", unitName(earlier)]);
     await host.run(["systemctl", "--user", "disable", unitName(spec.label)]);
     throw error;
