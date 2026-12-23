@@ -273,6 +273,20 @@ describe("the New bot form", () => {
     expect(form.problems).toEqual({ fields: {}, form: "no such folder" });
   });
 
+  test("the skills the server marks for a new bot are ticked, go with Create, and unticked stay off when the options are read again", async () => {
+    const marked = { name: "start-project", description: "Start", path: "/srv/skills/start-project", newBots: true };
+    const options = { ...OPTIONS, skills: [marked, ...OPTIONS.skills] };
+    const { form, made } = newForm({ readBotOptions: () => Promise.resolve(options) });
+    await form.load();
+    expect(form.draft?.skillPaths).toEqual([marked.path]);
+    form.choose({ name: "Scout" });
+    expect(newBotBody(form.draft ?? draftOfClaude()).skillPaths).toEqual([marked.path]);
+    form.choose({ skillPaths: toggledSkill(form.draft?.skillPaths ?? [], marked.path) });
+    await form.load();
+    await form.create();
+    expect(made[0]?.skillPaths).toEqual([]);
+  });
+
   test("what is typed stays when the options are read again", async () => {
     const { form } = newForm();
     await form.load();

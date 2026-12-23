@@ -693,6 +693,21 @@ test("skills: name and one line, none ticked first, filtered by the name typed, 
   expect(w.made[0]).toMatchObject({ skillPaths: [`${HOME}/.agents/skills/writing`, `${HOME}/.agents/skills/better-colors`] });
 });
 
+test("skills: the one the server marks for a new bot is ticked, and unticked it is not sent", async () => {
+  const w = world();
+  const path = "/Applications/operad/skills/start-project";
+  w.options = { ...OPTIONS, skills: [{ name: "start-project", description: "Starts a project", path, newBots: true }, ...OPTIONS.skills] };
+  const app = await newBotPage(w);
+  expect(app.accessibility("id:skill:start-project")?.checked).toBe("true");
+  expect(app.accessibility("id:skill:writing")?.checked).toBe("false");
+  await app.press("id:skill:start-project");
+  expect(app.accessibility("id:skill:start-project")?.checked).toBe("false");
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  await app.waitUntil(() => w.made.length === 1);
+  expect(w.made[0]).toMatchObject({ skillPaths: [] });
+});
+
 test("Add a folder… asks for a path in a field, the system file chooser is not used", async () => {
   const w = world();
   const app = await newBotPage(w);

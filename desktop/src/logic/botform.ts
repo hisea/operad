@@ -74,12 +74,12 @@ export interface NewBotStart {
 
 /**
  * The form of a new bot: the first agent the server lists (or the one asked for) on its default model and effort, the
- * default access, no skills.
+ * default access, the skills the server marks for a new bot.
  */
 export function startingDraft(options: BotOptions, start?: NewBotStart): BotDraft | undefined {
   const agent = (start === undefined ? undefined : agentOf(options, start.agent)) ?? options.agents[0];
   if (agent === undefined) return undefined;
-  return { name: start?.name ?? "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: [], autoReview: false, dreaming: false };
+  return { name: start?.name ?? "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: options.skills.filter((skill) => skill.newBots === true).map((skill) => skill.path), autoReview: false, dreaming: false };
 }
 
 /** The form of a bot that is made already. */

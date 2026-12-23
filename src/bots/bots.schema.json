@@ -96,7 +96,7 @@
           "skillPaths": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 },
-            "description": "Extra skill directories given to the bot, besides its own skills folder. $OPERAD_HOME/ at the start of one means under the home."
+            "description": "Extra skill directories given to the bot, besides its own skills folder. $OPERAD_HOME/ at the start of one means under the home, and operad:skills/ means a skill that ships with operad, found wherever this version of operad is."
           },
           "skills": {
             "type": "array",
