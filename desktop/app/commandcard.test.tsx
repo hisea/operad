@@ -3,7 +3,7 @@
 // that nothing of it is sent.
 import { expect, open, test } from "nsh/test";
 
-async function page(options: { kind?: "bot" | "project"; example?: string; without?: string[]; messages?: number; language?: "en-US" | "zh-CN"; height?: number; width?: number; node?: string; theme?: "light" | "dark" } = {}) {
+async function page(options: { kind?: "bot" | "project"; example?: string; without?: string[]; messages?: number; language?: "en-US" | "zh-CN"; height?: number; width?: number; node?: string; parts?: boolean; theme?: "light" | "dark" } = {}) {
   return open("./commandcard-check.tsx", {
     platform: "macos",
     width: options.width ?? 900,
@@ -17,6 +17,7 @@ async function page(options: { kind?: "bot" | "project"; example?: string; witho
         ...(options.without === undefined ? {} : { without: options.without }),
         ...(options.messages === undefined ? {} : { messages: options.messages }),
         ...(options.node === undefined ? {} : { node: options.node }),
+        ...(options.parts === true ? { parts: "yes" } : {}),
       },
     },
     localeSettings: { languages: [options.language ?? "en-US"] },
@@ -319,4 +320,29 @@ test("the card speaks Chinese in Chinese, and draws in the dark theme", async ()
   await command(app, "/queues");
   await app.waitFor("id:queue:operad/claude");
   expect(app.texts()).toContain("只有你能看到");
+});
+
+test("in a chat that shows only its newest messages \"/\" and the card work, and older ones read in above move nothing", async () => {
+  const app = await page({ kind: "project", messages: 100, height: 700, parts: true });
+  await app.waitFor("id:message:m99");
+  expect(has(app, "read:newest")).toBe(true);
+  await command(app, "/today");
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => has(app, "read:m60"));
+  const before = app.layout("id:message:m60")?.y;
+  expect(before).toBeDefined();
+  expect(app.shows("id:message:m59")).toBe(false);
+  await app.press("id:ctl:older");
+  await app.wait(1_000);
+  expect(app.layout("id:message:m60")?.y).toBe(before);
+  await app.scroll("id:messages", -300);
+  await app.waitFor("id:message:m59");
+  // The card is still the last thing in the chat, and there is one.
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:command-card");
+  await app.waitFor("id:message:m99");
+  const card = app.layout("id:command-card");
+  const last = app.layout("id:message:m99");
+  expect(card?.y ?? 0).toBeGreaterThanOrEqual((last?.y ?? 0) + (last?.height ?? 0));
+  expect(app.texts().filter((text) => text === "Only you see this")).toHaveLength(1);
 });

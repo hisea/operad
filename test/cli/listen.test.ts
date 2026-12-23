@@ -4,7 +4,7 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { main, type CliIo } from "../../src/cli/main.ts";
 import { startServe, type RunningServe } from "../../src/cli/serve.ts";
-import { createClientToken, lanAddresses, listenSettingsPath } from "../../src/connection/index.ts";
+import { createClientToken, lanAddresses, listenSettingsPath, sourceCommit } from "../../src/connection/index.ts";
 import { writeServeStopRequest } from "../../src/platform/serve-presence.ts";
 import { openStore } from "../../src/store/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -102,6 +102,9 @@ describe("serve and the addresses it listens on", () => {
       const url = `http://127.0.0.1:${serve.port}/v1/projects`;
       expect((await fetch(url, { headers: { ...host, authorization: `Bearer ${token}` } })).status).toBe(200);
       expect((await fetch(url, { headers: host })).status).toBe(401);
+      // A server from a source checkout says the short commit it runs.
+      const said = await fetch(`http://127.0.0.1:${serve.port}/v1/version`, { headers: { ...host, authorization: `Bearer ${token}` } });
+      expect(await said.json()).toEqual({ version: sourceCommit()?.slice(0, 12) });
       const refused = await fetch(`http://127.0.0.1:${serve.port}/v1/terminals`, {
         method: "POST",
         headers: { ...host, authorization: `Bearer ${token}`, "content-type": "application/json" },

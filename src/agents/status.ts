@@ -13,6 +13,7 @@ import { homedir, tmpdir } from "node:os";
 import { findOnPath, findProgram, isCommandPath, runLine, systemClock, type Clock, type CommandProgram } from "../platform/index.ts";
 import { findGit } from "../platform/git-program.ts";
 import { DEFAULT_PI_COMMAND, findPi, signInCommandFor, type PiInstall } from "./pi/pi-install.ts";
+import { DEFAULT_AGENT_NAMES, type AgentsSettings } from "./settings.ts";
 import { AGENT_PROGRAMS, agentSearchPath, findAgentProgram } from "./programs.ts";
 
 // What an agent's status is now.
@@ -28,6 +29,22 @@ export interface AgentStatus {
   readonly loginCheck?: string | undefined;
   readonly installCommand?: string | undefined;
   readonly installUrl?: string | undefined;
+}
+
+// What may be done with an agent: `use` it, `wait` for its first login check, or `leave` it, being not installed
+// or not logged in. Only an agent that is there by default is ever left or waited for.
+export type DefaultAgentUse = "use" | "wait" | "leave";
+
+export function defaultAgentUse(settings: AgentsSettings, agent: string, state: (agent: string) => AgentState): DefaultAgentUse {
+  if (settings.noFile !== true || !DEFAULT_AGENT_NAMES.includes(agent)) return "use";
+  const now = state(agent);
+  if (now === "checking") return "wait";
+  return now === "not-installed" || now === "needs-login" ? "leave" : "use";
+}
+
+// The default agent a project's chat takes: the first that is not left, else the first whose program is here.
+export function nextDefaultAgent(use: (agent: string) => DefaultAgentUse, installed: (agent: string) => boolean): string | undefined {
+  return DEFAULT_AGENT_NAMES.find((agent) => use(agent) !== "leave") ?? DEFAULT_AGENT_NAMES.find(installed) ?? DEFAULT_AGENT_NAMES[0];
 }
 
 // Whether a git that runs is there, and on a Mac how to install one.

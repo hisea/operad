@@ -38,6 +38,7 @@ import { chooseLanguage, languageChoice } from "./language";
 import { notificationPermission, notificationsListed, notificationsOn, readNotificationPermission, turnNotifications } from "./notifications";
 import { BackButton, isNarrow } from "./pages";
 import { CHOICE_ITEM_CLASS } from "./choiceitem";
+import { chooseEditor, chooseOtherEditor, editorListed, editors, readEditors } from "./editor";
 import { shadow } from "./raised";
 import { chooseFontFamily, chooseFontSize, chooseFontWeight, chooseScale, fontChoice, interfaceScale, useThemeFonts } from "./fontchoice";
 import { appliedFonts, chooseTheme, currentTheme, importTheme, removeTheme, themeFiles, themeNotice, themeRow, themeSwatches } from "./theme";
@@ -46,6 +47,8 @@ import { nudgedTransparency } from "../src/logic/sidebarglass";
 import { chooseTransparency, transparency } from "./transparency";
 import { codeStyle, readStyle } from "./typeface";
 import { Button, Icon, Sheet, Toolbar, closeOnReset } from "./ui";
+import type { VersionLine } from "../src/logic/versions";
+import { shownVersions, VersionsButton } from "./versions";
 
 /** The 680px column of a section. */
 function SectionColumn(props: { readonly children?: JSX.Element }) {
@@ -751,6 +754,54 @@ function AgentsSection(props: { readonly list: AgentList; readonly rows: () => r
   );
 }
 
+/**
+ * The Editor section (boards SettingsEditor, SettingsEditorNone): the editors found on this Mac and the chosen other
+ * app, one chosen at most, and "Other app…", which opens the system's panel. The list is read when the section opens
+ * and when the app is in front again: an editor may have been installed or removed.
+ */
+function EditorSection() {
+  effect(() => {
+    if (lifecycle() === "active") untracked(readEditors);
+  });
+  return (
+    <View testID="section:editor">
+      <Heading text={WORDS.editor} />
+      <Text class="mx-[calc(var(--u)*4)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.editorLine}</Text>
+      {() =>
+        editors().listed.length === 0 ? null : (
+          <View
+            role="radiogroup"
+            accessibilityLabel={WORDS.editor}
+            testID="editor-rows"
+            style={{ boxShadow: shadow("card") }}
+            class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]"
+          >
+            {editors().listed.map((editor, at) => {
+              const on = editors().chosen?.id === editor.id;
+              return (
+                <BaseButton
+                  testID={`editor-row:${editor.id}`}
+                  role="radio"
+                  accessibilityState={{ checked: on }}
+                  accessibilityLabel={editor.name}
+                  onPress={() => chooseEditor(editor)}
+                  class={`min-h-11 w-full flex-row items-center gap-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : "border-t border-ink/9"}`}
+                >
+                  <Text class="flex-1 text-(length:--fs-ui-14) leading-5 text-ink line-clamp-1">{editor.name}</Text>
+                  {on ? <Icon name="check" color={token("now")} /> : null}
+                </BaseButton>
+              );
+            })}
+          </View>
+        )
+      }
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*12)] flex-row">
+        <Button label={WORDS.otherApp} kind="fill" testID="editor-other" onPress={chooseOtherEditor} />
+      </View>
+    </View>
+  );
+}
+
 function SectionBody(props: { readonly section: Section; readonly tailnet: () => JSX.Element; readonly agents: () => JSX.Element; readonly nodes: () => JSX.Element }) {
   return (
     <SectionColumn>
@@ -768,6 +819,8 @@ function SectionBody(props: { readonly section: Section; readonly tailnet: () =>
         props.agents()
       ) : props.section === "nodes" ? (
         props.nodes()
+      ) : props.section === "editor" ? (
+        <EditorSection />
       ) : (
         <LanguageSection />
       )}
@@ -779,7 +832,7 @@ function SectionBody(props: { readonly section: Section; readonly tailnet: () =>
  * The list of sections: the chosen one is a raised pill. Its words stand under the header's "Settings" on the 32 edge:
  * 20 at the list's left and 12 inside a row.
  */
-function SectionList(props: { readonly sections: () => readonly Section[]; readonly chosen: () => Section | undefined; readonly onChoose: (section: Section) => void }) {
+function SectionList(props: { readonly sections: () => readonly Section[]; readonly chosen: () => Section | undefined; readonly onChoose: (section: Section) => void; readonly versions: () => readonly VersionLine[] }) {
   return (
     <View
       testID="settings-list"
@@ -801,6 +854,10 @@ function SectionList(props: { readonly sections: () => readonly Section[]; reado
           </BaseButton>
         );
       })}
+      <View class="flex-1" />
+      <View class="pb-[calc(var(--u)*12)]">
+        <VersionsButton lines={props.versions} />
+      </View>
     </View>
   );
 }
@@ -808,13 +865,17 @@ function SectionList(props: { readonly sections: () => readonly Section[]; reado
 export function SettingsPage(props: {
   readonly client: OperadClient;
   readonly computer: () => string;
+  /** Whether the app is connected to the server now. */
+  readonly connected: () => boolean;
   /** Where the server's commands run: only this computer's can be logged in to from here. */
   readonly place: () => ServerPlace;
   /** Runs an agent's login command on the Terminal page. */
   readonly onLogIn: (command: string) => void;
   readonly reset?: () => number;
+  /** The section the page opens at; Theme without one. */
+  readonly section?: Section;
 }) {
-  const chosenSection = signal<Section>("theme");
+  const chosenSection = signal<Section>(props.section ?? "theme");
   const view = signal<TailnetView>({ available: false, setting: undefined, busy: false, refusal: undefined });
   // Whether the section is listed is a signal of its own, so that the page is made again only when that changes, not at each answer of the server.
   const available = signal(false);
@@ -849,7 +910,7 @@ export function SettingsPage(props: {
   cleanup(changes.subscribe((change) => {
     if (change.reconnected) void agentList.read();
   }));
-  const sections = (): readonly Section[] => listedSections(available(), nodesListed(), notificationsListed, appIconListed, agentsListed());
+  const sections = (): readonly Section[] => listedSections(available(), nodesListed(), notificationsListed, appIconListed, agentsListed(), editorListed);
   // The section shown: Tailnet is not shown once the server cannot give it, nor Worker nodes once none is left.
   const chosen = (): Section => {
     const wanted = chosenSection();
@@ -861,7 +922,8 @@ export function SettingsPage(props: {
   const tailnet = (): JSX.Element => <TailnetSection node={node} view={view} computer={props.computer} />;
   const workerNodes = (): JSX.Element => <NodesSection nodes={nodes} view={nodesView} />;
   const agentsSection = (): JSX.Element => <AgentsSection list={agentList} rows={agents} onLogIn={props.onLogIn} />;
-  const opened = signal(false);
+  const versions = shownVersions({ client: props.client, connected: props.connected, computer: props.computer });
+  const opened = signal(props.section !== undefined);
   closeOnReset(props.reset, () => opened.set(false));
   return (
     <Sheet>
@@ -873,7 +935,7 @@ export function SettingsPage(props: {
                 <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
               </Toolbar>
               <View class="min-h-0 flex-1 flex-row">
-                <SectionList sections={sections} chosen={chosen} onChoose={(section) => chosenSection.set(section)} />
+                <SectionList sections={sections} chosen={chosen} onChoose={(section) => chosenSection.set(section)} versions={versions} />
                 <SectionBody section={chosen()} tailnet={tailnet} agents={agentsSection} nodes={workerNodes} />
               </View>
             </View>
@@ -888,6 +950,7 @@ export function SettingsPage(props: {
               <SectionList
                 sections={sections}
                 chosen={() => undefined}
+                versions={versions}
                 onChoose={(section) => {
                   chosenSection.set(section);
                   opened.set(true);

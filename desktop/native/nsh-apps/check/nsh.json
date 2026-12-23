@@ -1,0 +1,11 @@
+{
+  "name": "nsh-apps-check",
+  "id": "io.operad.nsh-apps-check",
+  "version": "0.1.0",
+  "build": 1,
+  "dependencies": {
+    "nsh-apps": {
+      "path": ".."
+    }
+  }
+}

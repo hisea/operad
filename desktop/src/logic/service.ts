@@ -16,6 +16,8 @@ export const LOCAL_CLIENT = "operad desktop";
 /** How often, and how far apart, a started server is asked whether it answers: 10 seconds in all. */
 export const START_TRIES = 200;
 export const START_GAP_MS = 50;
+/** The longest a yes is waited on: more than the limit of the install itself (`OPERAD_TIMEOUT_MS`) and the tries after it. */
+export const START_LIMIT_MS = 150_000;
 
 /** The origin the home's running server answers on, from its `serve.json`. */
 export function runFileOrigin(text: string | undefined): string | undefined {
@@ -57,8 +59,6 @@ export interface ServicePorts {
   readonly operad: (args: readonly string[]) => Promise<CommandResult | undefined>;
   /** Asks the person whether to register the server here; true for yes. */
   readonly ask: () => Promise<boolean>;
-  /** The person said yes: the server is being registered and waited for. */
-  readonly starting?: () => void;
   readonly keychain: Keychain;
   readonly fetch: Fetch;
   /** Waits `ms` on the app's clock. */
@@ -105,49 +105,17 @@ async function takes(url: string, token: string, fetchImpl: Fetch): Promise<bool
   }
 }
 
-/**
- * This computer's server with the app's token. When none answers: asks the
- * person when `ask` is true (else counts it as declined), registers the
- * service with `operad serve install` and waits for an answer. Then reads the
- * app's token from the keychain, or makes one with
- * `operad serve token --client` and keeps it once the server takes it.
- */
-export async function ensureService(ports: ServicePorts, options: { readonly ask: boolean; readonly keep?: KeepToken }): Promise<LocalResult> {
-  const here = await ports.bundled?.();
-  let url = await answeringServer(ports);
-  // A service just started on a newer server is given the time a new one gets.
-  for (let attempt = 0; here?.restarted === true && attempt < START_TRIES && url === undefined; attempt += 1) {
-    await ports.wait(START_GAP_MS);
-    url = await answeringServer(ports);
-  }
-  if (url === undefined) {
-    // A service that runs from somewhere else is never replaced by the app's.
-    if (here?.service === "other" || !options.ask) return { state: "declined" };
-    // The system checks a new program the first time it runs, which takes most of a second: the copy's Bun is run
-    // once beside the question, with a command line that only says how it is used.
-    if (here !== undefined) void ports.operad([]).catch(() => undefined);
-    if (!(await ports.ask())) return { state: "declined" };
-    ports.starting?.();
-    let installed: CommandResult | undefined;
-    try {
-      installed = await ports.operad(["serve", "install"]);
-    } catch (error) {
-      return { state: "failed", message: `the server could not start: ${messageOf(error)}` };
-    }
-    if (installed === undefined) {
-      return { state: "failed", message: "operad is not installed on this computer, and no server answers" };
-    }
-    if (installed.code !== 0) {
-      const tail = lastLines(installed.stderr);
-      return { state: "failed", message: `the server could not start${tail === "" ? "" : `: ${tail}`}` };
-    }
-    for (let attempt = 0; attempt < START_TRIES && url === undefined; attempt += 1) {
-      await ports.wait(START_GAP_MS);
-      url = await answeringServer(ports);
-    }
-    if (url === undefined) return { state: "failed", message: "the server started but does not answer" };
-  }
+/** Where a start stands, and so what is said when it takes too long. */
+type Stage = "install" | "answer" | "token";
 
+const TOO_LONG: Readonly<Record<Stage, string>> = {
+  install: "the server could not start",
+  answer: "the server started but does not answer",
+  token: "the app's token could not be made: no token",
+};
+
+/** The app's token for the server at `url`: the one in the keychain, or one made now and kept once the server takes it. */
+async function withToken(ports: ServicePorts, url: string, keep: KeepToken | undefined): Promise<LocalResult> {
   const kept = await ports.keychain.get(url).catch(() => null);
   if (kept !== null && (await takes(url, kept, ports.fetch))) return { state: "running", url, token: kept };
 
@@ -168,11 +136,67 @@ export async function ensureService(ports: ServicePorts, options: { readonly ask
     return { state: "failed", message: "the app's token could not be made: the server refused it" };
   }
   try {
-    await (options.keep ?? ((server, made) => ports.keychain.set(server, made)))(url, token);
+    await (keep ?? ((server, made) => ports.keychain.set(server, made)))(url, token);
   } catch (error) {
     return { state: "failed", message: messageOf(error) };
   }
   return { state: "running", url, token };
+}
+
+/** Registers the service, waits until it answers and takes the app's token; `at` is told how far it is. */
+async function register(ports: ServicePorts, keep: KeepToken | undefined, at: (stage: Stage) => void): Promise<LocalResult> {
+  let installed: CommandResult | undefined;
+  try {
+    installed = await ports.operad(["serve", "install"]);
+  } catch (error) {
+    return { state: "failed", message: `the server could not start: ${messageOf(error)}` };
+  }
+  if (installed === undefined) {
+    return { state: "failed", message: "operad is not installed on this computer, and no server answers" };
+  }
+  if (installed.code !== 0) {
+    const tail = lastLines(installed.stderr);
+    return { state: "failed", message: `the server could not start${tail === "" ? "" : `: ${tail}`}` };
+  }
+  at("answer");
+  let url: string | undefined;
+  for (let attempt = 0; attempt < START_TRIES && url === undefined; attempt += 1) {
+    await ports.wait(START_GAP_MS);
+    url = await answeringServer(ports);
+  }
+  if (url === undefined) return { state: "failed", message: TOO_LONG.answer };
+  at("token");
+  return withToken(ports, url, keep);
+}
+
+/**
+ * This computer's server with the app's token. When none answers: asks the
+ * person when `ask` is true (else counts it as declined), registers the
+ * service with `operad serve install` and waits for an answer, no longer than
+ * `START_LIMIT_MS` from the yes. Then reads the app's token from the keychain,
+ * or makes one with `operad serve token --client` and keeps it once the server
+ * takes it.
+ */
+export async function ensureService(ports: ServicePorts, options: { readonly ask: boolean; readonly keep?: KeepToken }): Promise<LocalResult> {
+  const here = await ports.bundled?.();
+  let url = await answeringServer(ports);
+  // A service just started on a newer server is given the time a new one gets.
+  for (let attempt = 0; here?.restarted === true && attempt < START_TRIES && url === undefined; attempt += 1) {
+    await ports.wait(START_GAP_MS);
+    url = await answeringServer(ports);
+  }
+  if (url !== undefined) return withToken(ports, url, options.keep);
+  // A service that runs from somewhere else is never replaced by the app's.
+  if (here?.service === "other" || !options.ask) return { state: "declined" };
+  // The system checks a new program the first time it runs, which takes most of a second: the copy's Bun is run
+  // once beside the question, with a command line that only says how it is used.
+  if (here !== undefined) void ports.operad([]).catch(() => undefined);
+  if (!(await ports.ask())) return { state: "declined" };
+  let stage: Stage = "install";
+  return Promise.race([
+    register(ports, options.keep, (next) => (stage = next)),
+    ports.wait(START_LIMIT_MS).then((): LocalResult => ({ state: "failed", message: TOO_LONG[stage] })),
+  ]);
 }
 
 /** The server's home, as `operad` finds it: `OPERAD_HOME`, else `.operad` in the person's home folder. */

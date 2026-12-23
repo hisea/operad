@@ -313,6 +313,12 @@ export async function endEnvCarriers(name: string, value: string, timeoutMs = 40
 }
 
 /**
+ * Settings for the home of a real `operad serve`: its one agent has no way to
+ * say its models, so the server asks no program of this computer at its start.
+ */
+export const NO_QUESTION_AGENTS = JSON.stringify({ agents: { radian: {} } });
+
+/**
  * Kills, by group and with KILL, every process whose command names `folder`,
  * with all that shares its group: a shell that traps TERM leaves no child. For
  * a test's cleanup, so it works when the test failed before reading a pid.

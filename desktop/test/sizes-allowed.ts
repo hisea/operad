@@ -17,6 +17,7 @@ const ICON = "an icon's offset";
 export const EXCEPTIONS: readonly Allowed[] = [
   allow("pages.tsx", "marginLeft: -6", TOOLBAR),
   allow("pages.tsx", "marginRight: -10", TOOLBAR),
+  allow("editor.tsx", "marginRight: -10", TOOLBAR),
   allow("topics.tsx", "marginRight: -10", TOOLBAR),
   allow("pages.tsx", u("ml", -13), `${TOOLBAR} (narrow window)`),
 
@@ -35,7 +36,9 @@ export const EXCEPTIONS: readonly Allowed[] = [
   allow("sidebargroup.tsx", u("mt", 1), BRANCH),
   allow("chat.tsx", "-ml-px", BRANCH),
 
-  allow("setup.tsx", u("pt", 40), "the Setup board: the first run's page starts 40 under the sheet's top"),
+  allow("keeprunning.tsx", u("mt", 22), "the FirstOpen boards: the dialog's buttons stand 22 under its words"),
+
+  allow("setup.tsx", u("pt", 40),"the Setup board: the first run's page starts 40 under the sheet's top"),
   allow("agentcard.tsx", u("ml", 44), `${ICON}: the SetupNarrow board: a row's state starts under its name, after the 32 mark and the 12 gap`),
 
   allow("App.tsx", u("ml", -4), `${ICON}: the operad mark's drawing starts 4 inside its box`),
@@ -59,6 +62,7 @@ const ASKED = "not on a board: asked in the result";
 export const PENDING: readonly Allowed[] = [
 
   allow("botform.tsx", u("mt", 30), "board BotSettingsEnd: 30 above the Remove card"),
+  allow("commands.tsx", u("py", 7), "board CommandsWiki: 7 above and below a note found"),
   allow("terminal.tsx", u("px", 26), "board Terminal: 26 beside the screen"),
   allow("terminal.tsx", "gap-px", "board Terminal: 1 between the places of a new terminal"),
   allow("App.tsx", "gap-px", "board SidebarTree: 1 between sidebar items", 2),

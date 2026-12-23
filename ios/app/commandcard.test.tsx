@@ -539,3 +539,33 @@ test("a card opened while the person reads above the end moves nothing they read
   await app.wait(1_000);
   expect(app.layout(`text:${seen ?? ""}`)?.y).toBe(before);
 });
+
+test("in a chat that shows only its newest messages \"/\" and the card work, and older ones read in above move nothing", async () => {
+  const w = world();
+  const many = Array.from({ length: 100 }, (_, at) => message(`m${at}`, `message number ${at}`, { from: "person", time: NOW - (100 - at) * MINUTE }));
+  const inHand = w.chats["chat-t"];
+  if (inHand !== undefined) w.chats["chat-t"] = { ...inHand, messages: many };
+  const app = await openChat(w);
+  await app.waitFor("id:message:m99");
+  const reads = w.chatReads;
+  await command(app, "/today");
+  // The older ones come later on the page's clock, so that the place can be read before they do.
+  w.chatDelay = 5_000;
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => w.chatReads === reads + 1);
+  const before = app.layout("id:message:m60")?.y;
+  expect(before).toBeDefined();
+  expect(app.shows("id:message:m59")).toBe(false);
+  await app.wait(5_000);
+  expect(app.layout("id:message:m60")?.y).toBe(before);
+  await app.scroll("id:messages", -300);
+  await app.waitFor("id:message:m59");
+  // The card is still the last thing in the chat, and there is one.
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:command-card");
+  await app.waitFor("id:message:m99");
+  const card = app.layout("id:command-card");
+  const last = app.layout("id:message:m99");
+  expect(card?.y ?? 0).toBeGreaterThanOrEqual((last?.y ?? 0) + (last?.height ?? 0));
+  expect(app.texts().filter((text) => text === "Only you see this")).toHaveLength(1);
+});

@@ -4,6 +4,7 @@
 import type { StubRequest, StubResponse } from "nsh/test";
 import type { Bot, Chat, Project, TaskSummary, Topic } from "../../desktop/src/api/operad-api";
 import { bot } from "../../desktop/test/fixtures";
+import { partOf } from "../../desktop/test/partof";
 
 export const SERVER = "http://stand-in.local:8766";
 /** A second stand-in, for a test that changes server. */
@@ -78,8 +79,12 @@ export interface StandIn {
   posts: { path: string; body: string }[];
   /** Every call of a person's action with its method and query, in order (the body of a file is not read). */
   calls: { method: string; path: string; search: string }[];
+  /** How often the options of a bot's form were read. */
+  optionsReads: number;
   /** How a call is answered, by path; a path without an answer is refused as unknown. */
   answers: Record<string, (body: string) => Answer>;
+  /** What `GET /v1/version` says; without it the server is one that has no such route. */
+  version?: string;
   /** What each next open of the change stream sends, in order, and what follows it after a time; the stream then stays open. */
   streams: { body: string; parts?: { body: string; delay: number }[]; end?: boolean }[];
   /** The `Last-Event-ID` of each open of the stream. */
@@ -140,6 +145,7 @@ export function makeStandIn(): StandIn {
     cardReads: [],
     posts: [],
     calls: [],
+    optionsReads: 0,
     answers: {},
     streams: [],
     opened: [],
@@ -204,7 +210,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       return w.pageHook?.() ?? { body: botPageOf(w, id) };
     }),
     [`GET ${server}/v1/bots/*/topics`]: guard((request) => w.topicsHook?.() ?? { body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
-    [`GET ${server}/v1/bots/options`]: guard(() => ({ body: { agents: [{ name: "claude", models: [], typed: false, efforts: [], access: ["edits"], skills: true }], skills: [], folder: "" } })),
+    [`GET ${server}/v1/bots/options`]: guard(() => ((w.optionsReads += 1), { body: { agents: [{ name: "claude", models: [], typed: false, efforts: [], access: ["edits"], skills: true }], skills: [], folder: "" } })),
     [`GET ${server}/v1/bots/*`]: guard((request) => {
       const bot = w.bots.find((one) => one.id === request.url.split("/").at(-1));
       return bot === undefined ? { status: 404, body: { message: "no such bot" } } : { body: bot };
@@ -216,6 +222,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       w.inboxReads += 1;
       return w.inbox();
     }),
+    [`GET ${server}/v1/version`]: guard(() => (w.version === undefined ? { status: 404, body: { message: "no such call" } } : { body: { version: w.version } })),
     [`GET ${server}/v1/events`]: guard((request) => {
       w.opened.push(request.headers["last-event-id"] ?? "");
       const next = w.streams.shift();
@@ -229,12 +236,13 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       return { body: next?.body ?? "", ...(next?.parts === undefined ? {} : { parts: next.parts }), open: next?.end !== true };
     }),
     [`GET ${server}/v1/chats/*/tools`]: guard(() => (w.skills === undefined ? { status: 404, body: { message: "no such call" } } : { body: { skills: w.skills, toolServers: [] } })),
-    [`GET ${server}/v1/chats/*`]: guard((request) => {
-      const id = request.url.split("/").at(-1) ?? "";
+    // The read of a chat, whole or a part of it (`?limit=`).
+    ...Object.fromEntries(["*", "*?*"].map((path) => [`GET ${server}/v1/chats/${path}`, guard((request) => {
+      const id = new URL(request.url).pathname.split("/").at(-1) ?? "";
       const chat = w.chats[id];
       w.chatReads += 1;
-      return chat === undefined ? { status: 404, body: { message: "no such chat" } } : { delay: w.chatDelay, body: chat };
-    }),
+      return chat === undefined ? { status: 404, body: { message: "no such chat" } } : { delay: w.chatDelay, ...partOf(chat, request) };
+    })])),
     [`POST ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`PATCH ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`DELETE ${server}/v1/chats/*`]: guard((request) => called(w, request)),

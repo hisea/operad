@@ -75,6 +75,7 @@ export function BotSettingsPage(props: { readonly connection: Connection; readon
   const tick = signal(0);
   const form = new BotSettingsForm(clientOf(props.connection), props.bot, () => tick.update((count) => count + 1), props.onBack);
   cleanup(() => form.dispose());
+  cleanup(props.connection.changes.subscribe((change) => form.changed(change)));
   void form.load();
   const read = <T,>(get: () => T): (() => T) =>
     computed(() => {

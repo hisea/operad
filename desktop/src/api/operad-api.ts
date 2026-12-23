@@ -692,6 +692,13 @@ export interface TaskDetail {
    * link of commands.
    */
   readonly mayAccept?: boolean;
+  /**
+   * The absolute path of the task's worktree on the server's machine, for an app on that
+   * machine to open. Absent for a request from another machine, when the folder is not there
+   * (not made yet, or removed after the task ended), when the task's agent works on a worker
+   * node, for a bot's task, and from older servers.
+   */
+  readonly folder?: string;
   readonly reports: readonly Report[];
   readonly result?: string;
   readonly check?: CheckResult;
@@ -1084,6 +1091,11 @@ export interface Chat {
   readonly newSession?: boolean;
   readonly topic?: Topic;
   readonly messages: readonly Message[];
+  /**
+   * True when messages older than the first of these were left out: read them with before.
+   * Absent when there are none, and from older servers, which give the whole chat.
+   */
+  readonly earlier?: boolean;
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];
   /** The questions that ended without an answer. Absent from older servers. */
@@ -1435,7 +1447,10 @@ export interface QueuesChange {
   readonly type: "queues";
 }
 
-/** An agent's state or whether git is there changed: read the agents' settings again. */
+/**
+ * An agent's state or whether git is there changed, or an agent's list of models arrived:
+ * read the agents' settings, or a form's or a chat's choices, again.
+ */
 export interface AgentsChange {
   readonly type: "agents";
 }
@@ -1829,6 +1844,10 @@ export interface WorkerNode {
   readonly lastSeenAt?: number;
 }
 
+export interface RunningVersion {
+  readonly version?: string;
+}
+
 export interface WorkerNodeList {
   readonly nodes: readonly WorkerNode[];
 }
@@ -2146,9 +2165,9 @@ export interface OperadClient {
   readBotPage(bot: string, signal?: AbortSignal): Promise<BotPage>;
   /**
    * One chat of a project, a bot or a task: its messages and questions, and the event id to
-   * follow it from.
+   * follow it from. With no limit and no before it is the whole chat.
    */
-  readChat(chat: string, signal?: AbortSignal): Promise<Chat>;
+  readChat(chat: string, query?: { readonly limit?: string; readonly before?: string }, signal?: AbortSignal): Promise<Chat>;
   /**
    * The skills and the tool servers the sessions of a bot's chat have, read when asked: a
    * skill added or removed shows at once. Skills are the ones ticked in the bot's settings and
@@ -2205,6 +2224,12 @@ export interface OperadClient {
    * that commit, and a file larger than 10 MiB.
    */
   readTaskFile(task: string, query?: { readonly commit?: string; readonly path?: string }, signal?: AbortSignal): Promise<TaskFile>;
+  /**
+   * Which version this server runs: a packaged one says the app version it was packaged with
+   * (major.minor.build), a source checkout the first twelve letters of its commit. Absent when
+   * the server cannot tell.
+   */
+  readVersion(signal?: AbortSignal): Promise<RunningVersion>;
   /**
    * One note of the knowledge base: its title (the frontmatter's title, its first heading or
    * its file name), its tags, its Markdown after the frontmatter, the links it writes and the
@@ -2343,8 +2368,9 @@ export interface OperadClient {
   uploadFile(chat: string, bytes: Blob, query?: { readonly name?: string }, signal?: AbortSignal): Promise<Upload>;
   /**
    * The stream the settings agents page holds while it is visible, as server-sent events.
-   * While it is open the agents' statuses are asked again; an event says an agent's state
-   * changed. Closing it stops the checks.
+   * While it is open the agents' statuses are asked again; an event is sent once when it opens
+   * and when an agent's state changed. Closing it, or revoking the client's token, stops the
+   * checks.
    */
   watchAgentStatus(signal?: AbortSignal): Promise<Response>;
   /**
@@ -2482,8 +2508,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<BotOptions>(send("GET", "/v1/bots/options", undefined, {}, signal)),
     readBotPage: (bot, signal) =>
       json<BotPage>(send("GET", `/v1/bots/${segment(bot)}/page`, undefined, {}, signal)),
-    readChat: (chat, signal) =>
-      json<Chat>(send("GET", `/v1/chats/${segment(chat)}`, undefined, {}, signal)),
+    readChat: (chat, query, signal) =>
+      json<Chat>(send("GET", `/v1/chats/${segment(chat)}` + search(query), undefined, {}, signal)),
     readChatTools: (chat, signal) =>
       json<ChatTools>(send("GET", `/v1/chats/${segment(chat)}/tools`, undefined, {}, signal)),
     readDoctor: (signal) =>
@@ -2504,6 +2530,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskDetail>(send("GET", `/v1/tasks/${segment(task)}`, undefined, {}, signal)),
     readTaskFile: (task, query, signal) =>
       json<TaskFile>(send("GET", `/v1/tasks/${segment(task)}/file` + search(query), undefined, {}, signal)),
+    readVersion: (signal) =>
+      json<RunningVersion>(send("GET", "/v1/version", undefined, {}, signal)),
     readWikiNote: (query, signal) =>
       json<WikiNote>(send("GET", "/v1/wiki/note" + search(query), undefined, {}, signal)),
     removeUpload: (chat, upload, signal) =>

@@ -4,13 +4,14 @@
 // the person (a dialog) and time. The logic in ../src/logic takes these as
 // ports; the tests stand in for the modules themselves.
 import { AppBundle } from "nsh-appicon";
-import process from "process";
+import { Apps } from "nsh-apps";
+import process, { run } from "process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
-import { AlertDialog } from "nsh/base";
 import { Keychain as NativeKeychain } from "nsh-keychain";
 import type { AppIconLook } from "../src/logic/appicon";
 import type { Choice } from "../src/logic/host";
+import type { Editor, EditorCalls } from "../src/logic/editor";
 import type { FontChoice, Scale } from "../src/logic/fonts";
 import type { LanguageChoice } from "../src/logic/language";
 import { ensureService, serverHome, type CommandResult, type Keychain, type KeepToken, type LocalResult } from "../src/logic/service";
@@ -19,6 +20,8 @@ import { listWidthOf, withListWidth } from "../src/logic/listwidth";
 import type { GroupKey, GroupsOpen } from "../src/logic/sidegroups";
 import {
   appIconOf,
+  editorOf,
+  withEditor,
   askedOf,
   choiceOf,
   fontChoiceOf,
@@ -44,8 +47,8 @@ import {
   withThemeChoice,
   withTransparency,
 } from "../src/logic/settings";
-import { WORDS } from "../src/logic/words";
-import { findResourcesWith, prepareServer, runOperad } from "./operad";
+import { keepRunning } from "./keeprunning";
+import { findResourcesWith,prepareServer, runOperad } from "./operad";
 
 findResourcesWith(() => AppBundle.resources());
 
@@ -102,26 +105,6 @@ export async function prepareBundledServer(): Promise<void> {
   await prepareServer(await home());
 }
 
-/** The one question about this computer's server (the FirstOpen board). */
-async function askToRegister(): Promise<boolean> {
-  const answer = await AlertDialog.show({
-    title: WORDS.keepRunning,
-    description: WORDS.keepRunningDetail,
-    actions: [
-      { id: "no", label: WORDS.no, role: "cancel" },
-      { id: "yes", label: WORDS.yes, role: "default" },
-    ],
-  });
-  return answer.action === "yes";
-}
-
-let serverStarting: () => void = () => {};
-
-/** Says who is told when the person has said yes and this computer's server is being started. */
-export function onServerStarting(tell: () => void): void {
-  serverStarting = tell;
-}
-
 /** The keychain service the earlier app kept its tokens under. */
 const KEYCHAIN_SERVICE = "io.operad.desktop";
 
@@ -144,9 +127,8 @@ async function local(ask: boolean, keep: KeepToken): Promise<LocalResult> {
       operad,
       ask: async () => {
         await updateSettings(withAsked);
-        return askToRegister();
+        return keepRunning.ask();
       },
-      starting: () => serverStarting(),
       keychain,
       fetch: (url, init) => fetch(url, init),
       wait,
@@ -267,6 +249,25 @@ export async function readAppIcon(): Promise<AppIconLook> {
 export async function writeAppIcon(look: AppIconLook): Promise<void> {
   await updateSettings((current) => withAppIcon(current, look));
 }
+
+/** The editor `desktop.json` holds, if any. */
+export async function readEditor(): Promise<Editor | undefined> {
+  return editorOf(await readSettings());
+}
+
+/** Persists the editor chosen in `desktop.json`, keeping every other key. */
+export async function writeEditor(editor: Editor): Promise<void> {
+  await updateSettings((current) => withEditor(current, editor));
+}
+
+/** What opening a task's folder asks of this Mac: the register of apps, its panel, desktop.json and `open`. */
+export const editorCalls: EditorCalls = {
+  installed: (ids) => Apps.installed(ids),
+  choose: () => Apps.choose(),
+  read: readEditor,
+  write: writeEditor,
+  run: (program, args) => run(program, args),
+};
 
 /** Whether notifications are turned on in `desktop.json`; off when it does not say. */
 export async function readNotifications(): Promise<boolean> {

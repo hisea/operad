@@ -256,6 +256,45 @@ describe("the New bot form", () => {
     expect(form.draft?.agent).toBe("codex");
   });
 
+  test("an agent's list that arrives while the form is open is offered, what was typed stays, and a failed read changes nothing", async () => {
+    let read: () => Promise<BotOptions> = () => Promise.resolve({ ...OPTIONS, agents: [{ name: "claude", access: ["edits"], efforts: [], skills: true, models: [], typed: true }] });
+    const { form } = newForm({ readBotOptions: () => read() });
+    await form.load();
+    form.type("name", "Research");
+    expect(form.typesModel()).toBe(true);
+    const agents = { events: [{ type: "agents" as const }], reconnected: false };
+    read = () => Promise.reject(new Error("away"));
+    form.changed(agents);
+    await Promise.resolve();
+    expect(form.loadFailed).toBeUndefined();
+    expect(form.agent()?.models).toEqual([]);
+    read = () => Promise.resolve(OPTIONS);
+    // Another event asks nothing.
+    form.changed({ events: [{ type: "projects" }], reconnected: false });
+    await Promise.resolve();
+    expect(form.agent()?.models).toEqual([]);
+    form.changed(agents);
+    await Promise.resolve();
+    expect(form.agent()?.models).toEqual(["opus", "sonnet"]);
+    expect(form.draft?.name).toBe("Research");
+    // Nothing was typed in the Model row: it is a list now.
+    expect(form.typesModel()).toBe(false);
+  });
+
+  test("a model typed before the list arrived stays in its field, until the agent is changed", async () => {
+    let read: () => Promise<BotOptions> = () => Promise.resolve({ ...OPTIONS, agents: [{ name: "claude", access: ["edits"], efforts: [], skills: true, models: [], typed: true }] });
+    const { form } = newForm({ readBotOptions: () => read() });
+    await form.load();
+    form.type("model", "my-model");
+    read = () => Promise.resolve(OPTIONS);
+    form.changed({ events: [], reconnected: true });
+    await Promise.resolve();
+    expect(form.draft?.model).toBe("my-model");
+    expect(form.typesModel()).toBe(true);
+    form.chooseAgent("codex");
+    expect(form.typesModel()).toBe(false);
+  });
+
   test("a read that fails says so and a second read makes the draft", async () => {
     let reads = 0;
     const { form } = newForm({
@@ -384,7 +423,7 @@ describe("the New bot form", () => {
 });
 
 describe("a bot's settings", () => {
-  function settings(overrides: { changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; startReview?: () => Promise<ReviewStarted>; startDreaming?: () => Promise<DreamingStarted>; bot?: Bot } = {}) {
+  function settings(overrides: { readBot?: () => Promise<Bot>; readBotOptions?: () => Promise<BotOptions>; changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; startReview?: () => Promise<ReviewStarted>; startDreaming?: () => Promise<DreamingStarted>; bot?: Bot } = {}) {
     const reviewed: string[] = [];
     const dreamt: string[] = [];
     const sent: BotUpdate[] = [];
@@ -392,8 +431,8 @@ describe("a bot's settings", () => {
     let held = overrides.bot ?? BOT;
     const form = new BotSettingsForm(
       {
-        readBot: () => Promise.resolve(held),
-        readBotOptions: () => Promise.resolve(OPTIONS),
+        readBot: () => overrides.readBot?.() ?? Promise.resolve(held),
+        readBotOptions: overrides.readBotOptions ?? (() => Promise.resolve(OPTIONS)),
         changeBot: (_id, body) => {
           sent.push(body);
           if (overrides.changeBot !== undefined) return overrides.changeBot(body);
@@ -424,6 +463,39 @@ describe("a bot's settings", () => {
 
   /** The changes go one after another: wait until each has been answered. */
   const settled = (form: BotSettingsForm): Promise<void> => form.idle();
+
+  test("an agent's list that arrives while the page is open is offered, and a model being typed stays", async () => {
+    let read: () => Promise<BotOptions> = () => Promise.resolve({ ...OPTIONS, agents: [{ name: "claude", access: ["edits"], efforts: [], skills: true, models: [], typed: true }] });
+    const { form, sent } = settings({ readBotOptions: () => read() });
+    await form.load();
+    form.type("model", "my-mod");
+    read = () => Promise.resolve(OPTIONS);
+    form.changed({ events: [{ type: "agents" }], reconnected: false });
+    await Promise.resolve();
+    expect(form.agent()?.models).toEqual(["opus", "sonnet"]);
+    expect(form.draft?.model).toBe("my-mod");
+    expect(form.typesModel()).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  test("a failure of the first load is shown after a background read of the choices succeeds", async () => {
+    const bot = deferred<Bot>();
+    let reads = 0;
+    const { form } = settings({
+      readBot: () => bot.promise,
+      readBotOptions: () => {
+        reads += 1;
+        return Promise.resolve({ ...OPTIONS, folder: `/read-${reads}` });
+      },
+    });
+    const loaded = form.load();
+    form.changed({ events: [{ type: "agents" }], reconnected: false });
+    await Promise.resolve();
+    expect(form.options?.folder).toBe("/read-2");
+    bot.reject(new Error("the bot is gone"));
+    await loaded;
+    expect(form.loadFailed).toBe("the bot is gone");
+  });
 
   test("a choice is sent at once, alone", async () => {
     const { form, sent } = settings();

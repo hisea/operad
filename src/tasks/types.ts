@@ -1,7 +1,7 @@
 /** The public shapes of the tasks module: a task as ADR 0002 D3 to D7. */
 
 import type { TaskView } from "./task-index.ts";
-import type { AgentsSettings, SessionClaim } from "../agents/index.ts";
+import type { AgentState, AgentsSettings, SessionClaim } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
 import type { ChainLink } from "./chain.ts";
 import type { TaskLink } from "./links.ts";
@@ -494,6 +494,8 @@ export interface TasksOptions {
   readonly agents?: AgentsSettings | undefined;
   /** Whether this computer has an agent's program; a queue passes over one it lacks. Unset: all are here. */
   readonly installed?: ((agent: string) => boolean) | undefined;
+  /** An agent's state now, asked only for the agents a home has by default. Unset: none is passed over for it. */
+  readonly agentState?: ((agent: string) => AgentState) | undefined;
 }
 
 /** The tasks module on one store. */

@@ -11,6 +11,8 @@ import {
 } from "../../src/cli/serve.ts";
 import { defaultBrief } from "../../src/index.ts";
 import { loadServerKey } from "../../src/connection/node-keys.ts";
+import { sourceCommit } from "../../src/connection/node-version.ts";
+import { readRunFile } from "../../src/platform/home.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 const running: RunningServe[] = [];
@@ -56,6 +58,16 @@ describe("startServe", () => {
     await again.stop();
   });
 
+  test("writes when it started and which version it runs into serve.json", async () => {
+    const root = await tempRoot();
+    const serve = await startServe({ home: root, port: 0, ...quiet, clock: () => 1_234_567 });
+    const run = readRunFile(readFileSync(join(root, "serve.json"), "utf8"));
+    const commit = sourceCommit();
+    expect(commit).toBeDefined();
+    expect(run).toMatchObject({ pid: process.pid, port: serve.port, startedAt: 1_234_567, version: commit });
+    await serve.stop();
+  });
+
   test("serves the worker node endpoint with the home's own server key, and gives the given version", async () => {
     const root = await tempRoot();
     const serve = await startServe({ home: root, port: 0, ...quiet, nodeVersion: { commit: "a".repeat(40), root } });
@@ -66,6 +78,25 @@ describe("startServe", () => {
     // The apps list no node yet; a node's endpoint needs no token, every other address still does.
     expect((await fetch(`http://127.0.0.1:${serve.port}/v1/worker-nodes`)).status).toBe(401);
     await serve.stop();
+  });
+
+  test("told to, it asks each agent of its settings for its models, behind the start", async () => {
+    const root = await tempRoot();
+    writeFileSync(join(root, "agents.json"), JSON.stringify({ agents: { claude: {}, codex: {} } }));
+    const asked: string[] = [];
+    const both = Promise.withResolvers<void>();
+    const models = {
+      read: (agent: string) => {
+        asked.push(agent);
+        if (asked.length === 2) both.resolve();
+        return { kind: "waiting" } as const;
+      },
+    };
+    await startServe({ home: root, port: 0, ...quiet, models, askModels: true });
+    // Nothing is asked before the start has answered.
+    expect(asked).toEqual([]);
+    await both.promise;
+    expect(asked).toEqual(["claude", "codex"]);
   });
 
   test("two homes run side by side", async () => {

@@ -294,6 +294,13 @@ describe("the views write no number of their own", () => {
     expect(text("app/motion.ts")).toContain('...(going() ? { pointerEvents: "none" } : {})');
   });
 
+  // The view tests read the value of this pulse, but cannot see which view is drawn with it.
+  test("the busy Yes dot of the question about this computer's server is drawn with the pulse's opacity", () => {
+    const dot = tagsOf(text("app/keeprunning.tsx")).filter((tag) => tag.text.includes('testID="keep-dot"'));
+    expect(dot).toHaveLength(1);
+    expect(dot[0]?.text).toContain("style={{ opacity: pulse }}");
+  });
+
   test("a popup that is a view of its own comes in as a menu does and goes out in the menu's out time, from the same scale", () => {
     const menu = motionRules(false).menu;
     expect(popupFrames(menu)).toEqual({

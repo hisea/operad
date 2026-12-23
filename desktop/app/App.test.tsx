@@ -4,12 +4,14 @@
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 import { MOTION_MS } from "../src/logic/motion";
+import { START_GAP_MS, START_TRIES } from "../src/logic/service";
 import { UPDATE_CHECK_MS } from "../src/logic/update";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 import darkIcon from "./icons/dark.png";
 import lightIcon from "./icons/light.png";
 import paperDarkIcon from "./icons/paper-dark.png";
 import paperIcon from "./icons/paper.png";
+import appConfig from "./nsh.json";
 import { bot, chat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
 import type { ChainLink, Chat, Finding, LinkProgress, LinkProgressState, Message, Question, TaskBarStep, TaskDetail, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { builds } from "./pages";
@@ -33,6 +35,11 @@ interface World {
   /** Whether the system refuses to set the icon. */
   iconFails: boolean;
   readonly ran: string[][];
+  /** The bundle identifiers of the apps this Mac has, and what the system's panel for choosing an app gives. */
+  apps: string[];
+  appChosen: string[];
+  /** What `open` says when it does not open a folder; unset, it opens it. */
+  openFails?: string;
   readonly trays: string[];
   /** The tray's icon each time it was set. */
   readonly trayIcons: string[];
@@ -81,6 +88,10 @@ interface World {
   readonly streams: Map<string, StubResponse>;
   /** Optional chat event streams by chat id (`GET /v1/chats/<id>/events`). */
   readonly chatStreams: Map<string, StubResponse>;
+  /** What `GET /v1/version` says; without it the server is one that has no such route. */
+  serverVersion?: string;
+  /** The version of the server at an origin that says another than `serverVersion`. */
+  serverVersions?: Record<string, string>;
   /** The change stream (`GET /v1/events`) each time it is opened; the last is kept for further opens. */
   changeStreams: StubResponse[];
   /** The Last-Event-ID of each change stream opened. */
@@ -156,6 +167,8 @@ function world(): World {
     icons: [],
     iconFails: false,
     ran: [],
+    apps: [],
+    appChosen: [],
     trays: [],
     trayIcons: [],
     menus: [],
@@ -351,8 +364,9 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       w.toolReads = (w.toolReads ?? 0) + 1;
       return w.skills === undefined ? { status: 404, body: { message: "no such call" } } : { body: { skills: w.skills, toolServers: w.toolServers ?? [] } };
     }),
-    [`GET ${origin}/v1/chats/*`]: guard((request) => {
-      const id = request.url.split("/").at(-1) ?? "";
+    // The read of a chat, whole or a part of it (`?limit=`).
+    ...Object.fromEntries(["*", "*?*"].map((path) => [`GET ${origin}/v1/chats/${path}`, guard((request) => {
+      const id = new URL(request.url).pathname.split("/").at(-1) ?? "";
       const response = w.chatResponses.get(id);
       if (response !== undefined) return response();
       const custom = w.chats.get(id);
@@ -380,10 +394,14 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
           lastEventId: "1",
         }),
       };
-    }),
+    })])),
     [`GET ${origin}/v1/settings/agents/usage`]: guard(() => {
       w.usageReads += 1;
       return { body: { usage: w.usage } };
+    }),
+    [`GET ${origin}/v1/version`]: guard(() => {
+      const version = w.serverVersions?.[origin] ?? w.serverVersion;
+      return version === undefined ? { status: 404, body: { message: "there is nothing at this address" } } : { body: { version } };
     }),
     [`GET ${origin}/v1/worker-nodes`]: guard(() =>
       w.workerNodes === undefined ? { status: 404, body: { message: "there is nothing at this address" } } : { body: { nodes: w.workerNodes } },
@@ -482,6 +500,8 @@ async function openApp(
     // The system's preferred languages, most preferred first.
     readonly languages?: string[];
     readonly reducedMotion?: boolean;
+    /** The question about this computer's server is left open. */
+    readonly unanswered?: boolean;
     // Routes beside those of the two servers.
     readonly network?: Record<string, (request: StubRequest) => StubResponse>;
   } = {},
@@ -544,6 +564,9 @@ async function openApp(
         env: {},
         run: (command: string, args: string[]) => {
           w.ran.push([command, ...args]);
+          if (command === "/usr/bin/open") {
+            return w.openFails === undefined ? { code: 0, stdout: "", stderr: "" } : { code: 1, stdout: "", stderr: `${w.openFails}\n` };
+          }
           if (args.includes("--from")) {
             const copy = `${HOME}/Library/Application Support/io.operad.desktop/server/1.0.1`;
             return { code: 0, stdout: `${JSON.stringify({ bun: `${copy}/bun`, script: `${copy}/bin/operad.ts`, service: "none", restarted: false })}\n`, stderr: "" };
@@ -555,6 +578,10 @@ async function openApp(
           }
           return { code: 0, stdout: "t-local\n", stderr: "" };
         },
+      },
+      "nsh-apps": {
+        "Apps.installed": (ids: string[]) => ids.filter((id) => w.apps.includes(id)),
+        "Apps.choose": () => w.appChosen,
       },
       "nsh-appicon": {
         "AppBundle.resources": () => w.resources,
@@ -576,13 +603,6 @@ async function openApp(
         "Keychain.delete": (service: string, account: string) => {
           expect(service).toBe("io.operad.desktop");
           w.items.delete(account);
-        },
-      },
-      "nsh/base": {
-        "AlertDialog.show": (options: { title?: string }) => {
-          w.asked += 1;
-          w.askedWith = options.title ?? "";
-          return { action: w.answer };
         },
       },
       "nsh/updater": {
@@ -614,6 +634,12 @@ async function openApp(
     const pick = w.picks.shift();
     return pick === undefined ? null : [{ name: pick.name, data: pick.size === undefined ? new TextEncoder().encode(pick.text ?? "") : new Uint8Array(pick.size) }];
   });
+  // The person answers the question about this computer's server, when the app asks it at its start.
+  if (options.unanswered !== true && app.shows("id:keep-running")) {
+    w.asked += 1;
+    w.askedWith = app.accessibility("id:keep-running")?.label ?? "";
+    await app.press(`id:keep-${w.answer}`);
+  }
   return app;
 }
 
@@ -637,7 +663,9 @@ test("on first open with no server, asks once, registers the service and waits f
   ]);
   expect(w.ran.some((args) => args.length === 2 && args[1] === "serve")).toBe(false);
   expect(w.items.get(LOCAL)).toBe("t-local");
-  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
+  // The server has a bot and a project: once they are read, the app notes that its first run needs no page.
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").setupDone !== undefined);
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ setupDone: ["local"], askedService: true });
   await app.waitUntil(() => w.trays.at(-1) === "2");
 });
 
@@ -659,33 +687,53 @@ test("a build that carries the server copies it out first and runs every command
   ]);
 });
 
-test("after Yes, and until the server answers, the window says it is not connected yet and shows no pairing page", async () => {
-  const w = world();
-  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
-  w.install = "slow";
-  const app = await openApp(w);
-  await app.waitFor("id:this-computer");
-  expect(app.shows("id:starting-page")).toBe(false);
-  await app.press("id:this-computer");
-  await app.waitFor("id:starting-page");
-  expect(w.asked).toBe(1);
-  expect(app.shows("id:pair")).toBe(false);
-  expect(app.texts()).toContain("Reconnecting…");
-  expect(app.viewStyle("id:conn-dot")?.borderWidths).toEqual([1.5, 1.5, 1.5, 1.5]);
-  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
-  await app.wait(50);
-  await app.waitFor("id:nav:inbox");
-  expect(app.shows("id:starting-page")).toBe(false);
-});
+const installs = (w: World): number => w.ran.filter((args) => args.includes("install")).length;
 
-test("a start that fails after Yes goes back to the pairing page with why", async () => {
-  const w = world();
-  w.install = "fails";
-  const app = await openApp(w);
-  await app.waitFor("id:pair");
-  expect(app.shows("id:starting-page")).toBe(false);
-  expect(app.texts()).toContain("the server could not start: operad: it would not load");
-});
+// The two ways to the question: the first open, and "This computer" on the pairing page.
+for (const way of ["at the first open", "from the pairing page"] as const) {
+  test(`asked ${way}, a yes leaves the dialog busy until the server answers, with no pairing page`, async () => {
+    const w = world();
+    w.install = "slow";
+    if (way === "from the pairing page") w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+    const app = await openApp(w, { unanswered: true });
+    if (way === "from the pairing page") await app.press("id:this-computer");
+    await app.waitFor("id:keep-yes");
+    expect(app.shows("id:keep-dot")).toBe(false);
+    expect(app.accessibility("id:keep-yes")?.busy).toBe(false);
+    // Return says yes at the first open, where the focus is on Yes.
+    if (way === "at the first open") await app.keyboard.press("Enter");
+    else await app.press("id:keep-yes");
+    expect(app.shows("id:keep-dot")).toBe(true);
+    expect(app.accessibility("id:keep-yes")?.busy).toBe(true);
+    expect(app.accessibility("id:keep-no")?.disabled).toBe(true);
+    expect(app.shows("id:pair")).toBe(false);
+    await app.press("id:keep-yes");
+    await app.keyboard.press("escape");
+    await expect(app.press("id:keep-no")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+    expect(app.shows("id:keep-dot")).toBe(true);
+    expect(installs(w)).toBe(1);
+    w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+    await app.wait(50);
+    await app.waitFor("id:nav:inbox");
+    await app.waitUntil(() => !app.shows("id:keep-running"));
+  });
+}
+
+for (const failure of [
+  { what: "a server that does not load", install: "fails" as const, wait: 0, message: "the server could not start: operad: it would not load" },
+  { what: "a server that never answers", install: "slow" as const, wait: START_GAP_MS * START_TRIES, message: "the server started but does not answer" },
+]) {
+  test(`${failure.what} ends the dialog, and the pairing page says why`, async () => {
+    const w = world();
+    w.install = failure.install;
+    const app = await openApp(w);
+    // A timer of the manual clock fires on a display frame, so the tries take longer on it than their gaps add up to.
+    if (failure.wait > 0) await app.clock?.runFor(failure.wait * 2);
+    await app.waitFor("id:pair");
+    await app.waitUntil(() => !app.shows("id:keep-running"));
+    expect(app.texts()).toContain(failure.message);
+  });
+}
 
 test("asks only once: declined, it shows pairing now and on the next open", async () => {
   const w = world();
@@ -2034,6 +2082,85 @@ test("the connection dot changes shape and label when offline vs connected", asy
   expect(app.viewStyle("id:conn-dot")?.borderWidths?.every((width) => width > 0)).toBe(true);
 });
 
+test("the versions stand at the bottom of Settings, a press copies both, and the server's line follows the connection", async () => {
+  const w = running();
+  w.serverVersion = "0.7.2792";
+  w.changeStreams = [
+    { body: "", parts: [{ delay: 10_000, body: changeFrame(7, { type: "question", chat: "chat-t9" }) }] },
+    { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
+  ];
+  const app = await openOn("settings", w);
+  const mine = `operad ${appConfig.version}`;
+  await app.waitFor("id:version-line:1");
+  expect(app.shows(`id:version-line:0 >> text:${"operad"}`)).toBe(true);
+  expect(app.shows(`id:version-line:0 >> text:${appConfig.version}`)).toBe(true);
+  expect(app.shows(`id:version-line:1 >> text:${"This computer"}`)).toBe(true);
+  expect(app.shows(`id:version-line:1 >> text:${"0.7.2792"}`)).toBe(true);
+  expect(app.accessibility("id:versions")?.label).toBe(`Copy ${mine}, This computer 0.7.2792`);
+  // At the bottom of the left column, 12 above its end, two lines of 16.
+  const list = app.layout("id:settings-list");
+  const button = app.layout("id:versions");
+  if (list === null || button === null) throw new Error("the list and its button have no place");
+  expect(button.x).toBe(list.x + 20);
+  expect([button.width, button.height]).toEqual([176, 44]);
+  expect(list.y + list.height - (button.y + button.height)).toBe(12);
+
+  // The copy icon shows under the pointer only.
+  expect(app.viewStyle("id:versions-copy-mark")?.opacity).toBe(0);
+  await app.hover("id:versions");
+  expect(app.viewStyle("id:versions-copy-mark")?.opacity).toBe(1);
+
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(`${mine}, This computer 0.7.2792`);
+  await app.waitFor("id:versions-copied");
+  await app.clock?.runFor(1_200);
+  expect(app.shows("id:versions-copied")).toBe(true);
+  await app.clock?.runFor(400 + MOTION_MS.copyOut);
+  expect(app.shows("id:versions-copied")).toBe(false);
+  expect(app.shows("id:versions-copy")).toBe(true);
+
+  // The stream ends and opens again: the server, restarted meanwhile, is asked again.
+  w.serverVersion = "0.7.2800";
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:version-line:1 >> text:0.7.2800");
+
+  await app.setNetworkState({ kind: "none" });
+  await app.waitFor("id:nav:server >> text:Reconnecting…");
+  expect(app.shows("id:version-line:1")).toBe(false);
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(mine);
+});
+
+test("after a change of server the line at the bottom of Settings has the new server's name and version", async () => {
+  const w = running();
+  w.serverVersions = { [LOCAL]: "0.7.2792", [REMOTE]: "0.7.3000" };
+  w.takes.set(REMOTE, "good");
+  const app = await openOn("settings", w);
+  await app.waitFor("text:0.7.2792");
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => w.items.get(REMOTE) === "good");
+  await app.press("id:nav:settings");
+  await app.waitFor("text:0.7.3000");
+  expect(app.shows(`id:version-line:1 >> text:${REMOTE}`)).toBe(true);
+  expect(app.shows("id:version-line:1 >> text:0.7.3000")).toBe(true);
+  await app.press("id:versions");
+  expect(app.clipboard()).toBe(`operad ${appConfig.version}, ${REMOTE} 0.7.3000`);
+});
+
+test("a server too old to say its version has no line at the bottom of Settings", async () => {
+  const app = await openOn("settings", running());
+  await app.waitFor("id:version-line:0");
+  // One Tab stop after the sidebar's 12 buttons and the six list items: the icon shows with the ring, and Return copies.
+  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
+  expect(app.viewStyle("id:versions-copy-mark")?.opacity).toBe(1);
+  await app.keyboard.press("enter");
+  expect(app.clipboard()).toBe(`operad ${appConfig.version}`);
+  expect(app.shows("id:version-line:1")).toBe(false);
+});
+
 test("keyboard Return opens a focused list row", async () => {
   const w = running();
   w.inbox = [
@@ -2972,8 +3099,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 12 sidebar buttons and the five list items to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the six list items and the versions to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 22; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -3167,8 +3294,8 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 12 sidebar buttons, the five list items, the eight swatches and the Transparency slider to Import a theme…
-  for (let i = 0; i < 27; i += 1) await first.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the six list items, the versions, the eight swatches and the Transparency slider to Import a theme…
+  for (let i = 0; i < 29; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
@@ -3179,7 +3306,7 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 29; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 31; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -3295,8 +3422,8 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 12 sidebar buttons and the five list items to the first row (the 18th stop), then two on to Chinese.
-  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons , the six list items and the versions to the first row (the 20th stop), then two on to Chinese.
+  for (let i = 0; i < 22; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
@@ -4578,8 +4705,8 @@ test("fonts: the scale leaves the window's frame and the columns as they are", a
 test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
-  // Tab past the 12 sidebar buttons and the five list items: Interface's family, Smaller, Larger, then Reading's family.
-  for (let i = 0; i < 18; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons , the six list items and the versions: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
   expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
@@ -7667,7 +7794,7 @@ test("the Chinese page: the section shows no English but Tailnet and the node's 
   expect(app.shows("id:tailnet-state >> text:需要登录")).toBe(true);
   expect(app.shows("id:tailnet-login >> text:登录")).toBe(true);
   const english = (): string[] =>
-    app.texts().filter((text) => /[A-Za-z]/.test(text) && !["Alpha", "Bot", "Scout", "Tailnet", "Tailnet 节点"].includes(text) && !text.includes("tailnet，"));
+    app.texts().filter((text) => /[A-Za-z]/.test(text) && !["Alpha", "Bot", "Scout", "operad", "Tailnet", "Tailnet 节点"].includes(text) && !text.includes("tailnet，"));
   expect(english()).toEqual([]);
   w.tailnet = { enabled: true, state: "running", ...NODE };
   await app.press("id:section:theme:item");
@@ -9011,6 +9138,18 @@ test("the working dot of a turn is there, and its pulse is low in the middle of 
   }
 });
 
+test("the busy Yes dot is low in the middle of a round while the dialog waits, but stands at full with reduced motion", async () => {
+  for (const reducedMotion of [false, true]) {
+    const app = await open("./keeprunning-check.tsx", { platform: "macos", clock: {}, reducedMotion });
+    await app.press("id:keep-yes");
+    await app.waitFor("id:value");
+    const value = Number(app.texts().find((text) => /^\d\.\d\d$/.test(text)));
+    expect(app.shows("id:keep-dot")).toBe(true);
+    if (reducedMotion) expect(value).toBe(1);
+    else expect(value).toBeLessThan(1);
+  }
+});
+
 // The sidebar's transparency (Settings > Theme): the slider, and the ground it draws.
 function withTransparency(choice: unknown, transparency: number): World {
   const w = running();
@@ -9020,8 +9159,8 @@ function withTransparency(choice: unknown, transparency: number): World {
 
 const SLIDER = "id:transparency";
 
-// Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the swatches.
-const TABS_TO_TRANSPARENCY = 26;
+// Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the versions, the swatches.
+const TABS_TO_TRANSPARENCY = 28;
 
 async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
   await app.press("id:nav:settings");
@@ -10705,4 +10844,140 @@ test("jump: with a question docked the button stands above the dock, and in Chin
   await app.clock?.runFor(6_000);
   await app.waitFor("id:jump-dot");
   expect(app.accessibility("id:jump")?.label).toBe("跳到最新，下面有新消息");
+});
+
+const FOLDER = "/Users/p/code/alpha/.operad-worktrees/t3 with space";
+const opens = (w: World): string[][] => w.ran.filter((line) => line[0] === "/usr/bin/open");
+
+/** The app on the Tasks page with task t3 working; `folder` is what its detail says. */
+function withFolder(folder: string | undefined): World {
+  const w = running();
+  const summary = task("t3", "working", { step: "work" });
+  w.tasks = [summary];
+  w.taskDetails.set("t3", taskDetail(summary, folder === undefined ? {} : { folder }));
+  w.apps = ["dev.zed.Zed", "com.apple.dt.Xcode"];
+  return w;
+}
+
+async function editorTask(w: World) {
+  const app = await openOn("tasks", w);
+  await app.waitFor("id:open:t3");
+  // The button is the opened task's alone: the rows have none.
+  expect(app.shows("id:editor:t3")).toBe(false);
+  await app.press("id:open:t3");
+  await app.waitFor("id:more:t3");
+  return app;
+}
+
+test("an opened task whose folder the server names has the editor button, left of More actions", async () => {
+  const app = await editorTask(withFolder(FOLDER));
+  await app.waitFor("id:editor:t3");
+  expect(app.accessibility("id:editor:t3")?.label).toBe("Open in editor");
+  const button = app.layout("id:editor:t3");
+  const more = app.layout("id:more:t3");
+  if (button === null || more === null) throw new Error("no bounds");
+  expect([button.width, button.height]).toEqual([30, 30]);
+  expect(button.x + button.width).toBeLessThanOrEqual(more.x);
+});
+
+test("the editor button standing last is not shifted in a narrow window", async () => {
+  const w = withFolder(FOLDER);
+  const finished = task("t3", "done");
+  w.tasks = [finished];
+  w.taskDetails.set("t3", taskDetail(finished, { folder: FOLDER }));
+  const app = await openOn("tasks", w, { width: 640 });
+  await app.waitFor("id:filter:done");
+  await app.press("id:filter:done");
+  await app.waitFor("id:open:t3");
+  await app.press("id:open:t3");
+  await app.waitFor("id:editor:t3");
+  expect(app.count("id:more:t3")).toBe(0);
+  expect(inPane(app, "id:sheet", "id:editor:t3").right).toBe(-12);
+});
+
+test("the editor button's icon is mid with the keyboard's focus", async () => {
+  const app = await editorTask(withFolder(FOLDER));
+  await app.waitFor("id:editor:t3 >> id:tone:weak");
+  const ringed = (): boolean => (app.viewStyle("id:editor:t3")?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
+  for (let tabs = 0; tabs < 80 && !ringed(); tabs += 1) await app.keyboard.press("Tab");
+  expect(ringed()).toBe(true);
+  expect(app.count("id:editor:t3 >> id:tone:mid")).toBe(1);
+});
+
+test("an opened task with no folder in its detail has no button and no gap for it", async () => {
+  const without = await editorTask(withFolder(undefined));
+  await without.waitFor("id:state-line:t3");
+  expect(without.shows("id:editor:t3")).toBe(false);
+  const plain = without.layout("id:more:t3");
+  const withIt = await editorTask(withFolder(FOLDER));
+  await withIt.waitFor("id:editor:t3");
+  // More stands at the toolbar's end either way.
+  expect(withIt.layout("id:more:t3")?.x).toBe(plain?.x);
+});
+
+test("a press with no editor opens Settings at Editor; a row chosen there is stored, and the press then opens the folder", async () => {
+  const w = withFolder(FOLDER);
+  const app = await editorTask(w);
+  await app.waitFor("id:editor:t3");
+  await app.press("id:editor:t3");
+  await app.waitFor("id:editor-row:dev.zed.Zed");
+  expect(opens(w)).toEqual([]);
+  expect(app.shows("text:A task's folder opens in this app.")).toBe(true);
+  expect(app.accessibility("id:section:editor:item")?.selected).toBe(true);
+  // None chosen: the editors found, and no others, none checked.
+  expect(app.shows("id:editor-row:com.microsoft.VSCode")).toBe(false);
+  for (const id of ["dev.zed.Zed", "com.apple.dt.Xcode"]) expect(app.accessibility(`id:editor-row:${id}`)?.checked).toBe("false");
+  expect(app.shows("id:editor-other")).toBe(true);
+  await app.press("id:editor-row:dev.zed.Zed");
+  await app.waitUntil(() => app.accessibility("id:editor-row:dev.zed.Zed")?.checked === "true");
+  expect(app.accessibility("id:editor-row:com.apple.dt.Xcode")?.checked).toBe("false");
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}").editor).toEqual({ id: "dev.zed.Zed", name: "Zed" });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t3");
+  await app.waitFor("id:editor:t3");
+  await app.press("id:editor:t3");
+  await app.waitUntil(() => opens(w).length === 1);
+  expect(opens(w)).toEqual([["/usr/bin/open", "-b", "dev.zed.Zed", FOLDER]]);
+});
+
+test("a folder that cannot be opened is said under the toolbar", async () => {
+  const w = withFolder(FOLDER);
+  w.files.set(SETTINGS, JSON.stringify({ editor: { id: "dev.zed.Zed", name: "Zed" } }));
+  w.openFails = `The file ${FOLDER} does not exist.`;
+  const app = await editorTask(w);
+  await app.waitFor("id:editor:t3");
+  await app.press("id:editor:t3");
+  await app.waitFor(`text:The file ${FOLDER} does not exist.`);
+});
+
+test("Settings > Editor is the last section; Other app… adds the chosen app, and one removed since is none chosen", async () => {
+  const w = running();
+  w.apps = ["dev.zed.Zed", "com.example.edit"];
+  w.appChosen = ["com.example.edit", "My Edit"];
+  const app = await openOn("settings", w);
+  await app.waitFor("id:section:editor:item");
+  const above = app.layout("id:section:language:item");
+  const last = app.layout("id:section:editor:item");
+  expect((last?.y ?? 0) > (above?.y ?? 0)).toBe(true);
+  await app.press("id:section:editor:item");
+  await app.waitFor("id:editor-other");
+  await app.press("id:editor-other");
+  await app.waitFor("id:editor-row:com.example.edit");
+  expect(app.accessibility("id:editor-row:com.example.edit")?.checked).toBe("true");
+  expect(app.shows("text:My Edit")).toBe(true);
+  // The app is removed: the list read again when the section opens has no row for it and nothing checked.
+  w.apps = ["dev.zed.Zed"];
+  await app.press("id:section:language:item");
+  await app.press("id:section:editor:item");
+  await app.waitUntil(() => !app.shows("id:editor-row:com.example.edit"));
+  expect(app.accessibility("id:editor-row:dev.zed.Zed")?.checked).toBe("false");
+});
+
+test("the sheet beside the Inbox list is an opened task too: it has the button", async () => {
+  const w = withFolder(FOLDER);
+  const summary = task("t3", "pending", { reason: "waiting" });
+  w.taskDetails.set("t3", taskDetail(summary, { folder: FOLDER }));
+  w.inbox = [{ kind: "task", task: summary }];
+  const app = await openOn("inbox", w);
+  await app.waitFor("id:editor:t3");
 });

@@ -1213,3 +1213,39 @@ test("the reports stay when a reply is sent", async () => {
   await app.waitFor("id:message:m3");
   expect(app.texts()).toContain("halfway");
 });
+
+// A chat of 120 messages is read as a server reads it: its newest ones first, the ones before them when they are asked.
+test("older messages come when scrolled to, the place stays", async () => {
+  const w = makeStandIn();
+  const messages = Array.from({ length: 120 }, (_, index) => agent(`m${index}`, `Message number ${index}`, { time: NOW - (200 - index) * MINUTE }));
+  withTask(w, "t1", { messages });
+  // A report from between the first two messages.
+  w.details["t1"] = detailOf("t1", { state: "working", reports: [{ text: "halfway", silent: false, time: NOW - 199.5 * MINUTE }] });
+  const app = await openTask(w, "t1");
+  // The chat opens at its end, on its newest messages only.
+  await app.waitFor("id:message:m119");
+  expect(isInView(app, "id:message:m119")).toBe(true);
+  expect(w.chatReads).toBe(1);
+  // The older ones come 5 seconds after they are asked, so that the place can be read before they do.
+  w.chatDelay = 5_000;
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => w.chatReads === 2);
+  // The 80th is in the run of the agent that began before it: its name stands over it while it is the first held, and stays.
+  const before = app.layout("id:message:m80");
+  const next = app.layout("id:message:m81")?.y;
+  expect(before).not.toBeNull();
+  expect(app.shows("id:message:m79")).toBe(false);
+  // What was reported before the messages the page holds is not put above them.
+  expect(app.shows("text:halfway")).toBe(false);
+  await clockOf(app).runFor(5_000);
+  await app.waitFor("id:message:m79");
+  expect(app.layout("id:message:m80")).toEqual(before);
+  expect(app.layout("id:message:m81")?.y).toBe(next);
+  w.chatDelay = 0;
+  // Up to the chat's start, where the report stands.
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => w.chatReads === 3);
+  await app.scroll("id:messages", -100_000);
+  await app.waitFor("id:message:m0");
+  await app.waitFor("text:halfway");
+});

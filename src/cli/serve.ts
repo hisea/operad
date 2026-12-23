@@ -5,7 +5,7 @@
 
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { agentProgramFound, agentSettingsFor, createAgentStatusService, createModelCatalog, defaultAgentNames, readAgentUsage, readAgentsSettings, type AgentStatusService, type ModelCatalog } from "../agents/index.ts";
+import { agentProgramFound, agentSettingsFor, createAgentStatusService, createModelCatalog, defaultAgentNames, defaultAgentUse, nextDefaultAgent, readAgentUsage, readAgentsSettings, type AgentStatusService, type ModelCatalog } from "../agents/index.ts";
 import { allMcpSecretValues, changeBotInHome, onMcpSecretsWritten, openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
@@ -48,6 +48,7 @@ import {
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
+import { saidVersion } from "../platform/packaged.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
 import type { FileWatchOptions } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
@@ -75,6 +76,8 @@ export interface ServeOptions {
   readonly clock?: (() => number) | Clock | undefined;
   /** Test injection: what the agents say of their models; production asks the agents' own programs in the background. */
   readonly models?: ModelCatalog | undefined;
+  /** Asks each installed agent of the settings for its models once the server has started; the `operad` program does. */
+  readonly askModels?: boolean | undefined;
   // Test injection: the agents' installed and login states; production asks their own programs.
   readonly agentStatus?: AgentStatusService | undefined;
   /** Test injection: the interfaces the listen addresses are checked against; production asks the machine. */
@@ -344,6 +347,18 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       log,
     });
     undo.push(() => nodeLink.stop());
+    // The settings as last read, once the runner watches them.
+    let homeAgentsNow = (): typeof agents.settings => agents.settings;
+    const agentStatus = options.agentStatus ?? createAgentStatusService({
+      home,
+      clock: systemClock,
+      modelOf: (agent) => agentSettingsFor(homeAgentsNow(), agent).model,
+    });
+    undo.push(() => agentStatus.close());
+    const agentState = (agent: string) => agentStatus.read(agent, agentSettingsFor(homeAgentsNow(), agent).model).state;
+    // An agent there only by default is asked for nothing while it is not installed or not logged in.
+    const useOf = (agent: string) => defaultAgentUse(homeAgentsNow(), agent, agentState);
+    const defaultAgent = () => nextDefaultAgent(useOf, (agent) => agentProgramFound(agent, home));
     const runner = time("tasks, chats and bots", () =>
       openRunner({
         mask,
@@ -351,6 +366,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         store,
         adapters,
         installed: (agent: string) => agentProgramFound(agent, home),
+        agentState,
         adaptersFor,
         agents: agents.settings,
         projects: projects.projects,
@@ -365,6 +381,13 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }),
     );
     undo.push(() => runner.stop());
+    homeAgentsNow = () => runner.currentAgentsSettings();
+    // A task that waited for an agent's login starts when its state is told; after the read that told it has returned.
+    undo.push(
+      agentStatus.watch(() => {
+        if (homeAgentsNow().noFile === true) queueMicrotask(() => runner.tick());
+      }),
+    );
     time("settings changes", () =>
       openSettingsQuestions({ store, chats: runner.chats, served: () => runner.served, log }).recover(),
     );
@@ -373,7 +396,16 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     const fileGuard = openBotFileGuard({ store, home, chats: runner.chats, log });
     guard = fileGuard;
     undo.push(() => fileGuard.close());
-    const modelCatalog = options.models ?? createModelCatalog({ log, clock: systemClock, home });
+    const catalog = options.models ?? createModelCatalog({ log, clock: systemClock, home });
+    undo.push(() => catalog.close?.());
+    const modelCatalog: ModelCatalog = {
+      read: (agent) => {
+        const use = useOf(agent);
+        if (use === "use") return catalog.read(agent);
+        return { kind: use === "wait" ? "waiting" : "none" };
+      },
+      watch: (listener) => catalog.watch?.(listener) ?? (() => undefined),
+    };
     await time("questions about the list", () =>
       openProjectQuestions({
         store,
@@ -454,15 +486,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         return runner.currentAgentsSettings().agents;
       },
     };
-    const agentStatus = options.agentStatus ?? createAgentStatusService({
-      home,
-      clock: systemClock,
-      modelOf: (agent) => agentSettingsFor(runner.currentAgentsSettings(), agent).model,
-    });
-    undo.push(() => agentStatus.close());
+    // What is left of each plan, for the routes and for /queues in Telegram: only the agents in use are asked.
     const readUsage = () =>
       readAgentUsage({
         settings: runner.currentAgentsSettings(),
+        agents: defaultAgentNames(runner.currentAgentsSettings()).filter((agent) => useOf(agent) === "use"),
         home,
         projects: runner.served.map((served) => served.projects),
       });
@@ -511,9 +539,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           installed: (agent: string) => agentProgramFound(agent, home),
           models: modelCatalog,
           agentStatus,
+          defaultAgent,
           readUsage,
           terminals,
           tailnet: tailnetControl,
+          version: saidVersion(SOURCE_ROOT, commit),
           workerNodes: () => nodeLink.nodes(),
           watchQueues: (listener) => nodeLink.watch(listener),
           topics: topicSync,
@@ -639,6 +669,20 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           }
         })()),
     };
+    if (options.askModels === true) {
+      // Behind the start: nothing waits for it, and a form opened later finds the lists there or is told.
+      const ask = (): void => {
+        for (const agent of defaultAgentNames(homeAgentsNow())) modelCatalog.read(agent);
+      };
+      const timer = setTimeout(ask, 0);
+      undo.push(() => clearTimeout(timer));
+      // With no agents.json an agent is asked only once its login is told, which may be after that.
+      undo.push(
+        agentStatus.watch(() => {
+          if (homeAgentsNow().noFile === true) queueMicrotask(ask);
+        }),
+      );
+    }
     reportTotal();
     return running;
   } catch (error) {

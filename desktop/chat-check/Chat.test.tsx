@@ -3153,6 +3153,21 @@ test("a long list of models scrolls in the menu at its greatest height and keeps
   expect(shown.length).toBeLessThanOrEqual(10);
 });
 
+test("a list of models that arrives while the menu is open is shown in it, without opening it again", async () => {
+  const settings = (models: readonly string[]) => ({ ...SETTINGS, model: { value: "anthropic/opus", isDefault: false }, options: { models, typed: false, efforts: ["low"], access: ["plan", "edits", "full"] } });
+  const w = menuWorld({}, settings(["anthropic/opus"]));
+  const { app } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.press("id:menu:model");
+  await app.waitFor("id:choice:model:default");
+  expect(app.shows("id:choice:model:anthropic/sonnet")).toBe(false);
+  w.read = menuWorld({}, settings(["anthropic/opus", "anthropic/sonnet"])).read;
+  await app.host.send("models", null);
+  await app.waitFor("id:choice:model:anthropic/sonnet");
+  expect(app.shows("id:choice:model:default")).toBe(true);
+});
+
 test("a short list of models in the menu keeps the agent's order, the chosen model first in its group", async () => {
   const w = menuWorld({}, { ...SETTINGS, model: { value: "anthropic/sonnet", isDefault: false } });
   const { app } = await openChat(w);
@@ -4294,4 +4309,67 @@ test("jump: a long page of a link, at its top as it opens, has the button, and t
   const list = boxOf(app, "id:link-scroll");
   const panel = boxOf(app, "id:link-panel:person");
   expect(near(panel.y + panel.height + 12, list.y + list.height)).toBe(true);
+});
+
+// A chat of 120 messages, read as a server reads it: its newest ones first, the ones before them when they are asked.
+test("older messages come when scrolled to, the place stays", async () => {
+  // The 80th and 81st are one run of the agent: the name stands over the 81st while it is the first one held, and stays.
+  const messages = Array.from({ length: 120 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 && index !== 80 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
+  const w = world(chat({ messages }));
+  const asked: unknown[] = [];
+  w.answers["readChat"] = (args) => {
+    const query = args[1] as { limit?: string; before?: string };
+    asked.push(query);
+    const end = query.before === undefined ? messages.length : messages.findIndex((entry) => entry.id === query.before);
+    const from = Math.max(end - Number(query.limit ?? end), 0);
+    const read = { value: { ...chat({ messages: messages.slice(from, end) }), ...(from > 0 ? { earlier: true } : {}) } };
+    if (query.before === undefined) return read;
+    // Older ones come later on the page's clock, so that the place can be read before they do.
+    return { ...read, delay: 5_000 };
+  };
+  const { app } = await openChat(w, undefined, { width: 1000, height: 600 });
+  // The chat opens at its end, on its newest messages only.
+  await app.waitFor("id:message:m120");
+  expect(asked).toEqual([{ limit: "40" }]);
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => asked.length === 2);
+  expect(asked[1]).toEqual({ limit: "40", before: "m81" });
+  const before = boxOf(app, "id:message:m81");
+  const next = boxOf(app, "id:message:m82").y;
+  expect(app.shows("id:message:m80")).toBe(false);
+  await app.wait(5_000);
+  // What is read stays where it was, and the older ones are above it.
+  expect(boxOf(app, "id:message:m81")).toEqual(before);
+  expect(boxOf(app, "id:message:m82").y).toBe(next);
+  await app.scroll("id:messages", -300);
+  await app.waitFor("id:message:m75");
+});
+
+// A round of the step that works in the chat may have begun before the messages the page holds.
+test("a round that began before the messages held reads all the earlier ones, then goes there", async () => {
+  const messages = Array.from({ length: 120 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
+  const running = task("working", { step: "work", progress: [{ kind: "code", doer: "agent", state: "running", runs: 1, failures: 0, sentBack: 1 }] });
+  const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
+  w.answers["readTask"] = () => ({
+    value: taskDetail(running, {
+      chain: [{ kind: "code", doer: "agent", changes: true, reviews: false }],
+      links: [{ number: 1, kind: "code", state: "open", startedAt: 1_000_000 + 4 * 60_000, reenteredAt: [1_000_000 + 100 * 60_000] }],
+    }),
+  });
+  const asked: unknown[] = [];
+  w.answers["readChat"] = (args) => {
+    const query = args[1] as { limit?: string; before?: string };
+    asked.push(query);
+    const end = query.before === undefined ? messages.length : messages.findIndex((entry) => entry.id === query.before);
+    const from = Math.max(end - Number(query.limit ?? end), 0);
+    return { value: { ...chat({ kind: "task", owner: "t9", task: running, messages: messages.slice(from, end) }), ...(from > 0 ? { earlier: true } : {}) } };
+  };
+  const { app } = await openChat(w, undefined, { width: 1000, height: 600, time: 8_000_000 });
+  await app.waitFor("id:message:m120");
+  await app.press("id:run:1:2");
+  await app.press("id:run:1:1");
+  // All that is older, with no limit; the round began with the fifth message.
+  await app.waitUntil(() => asked.length === 2);
+  expect(asked[1]).toEqual({ before: "m81" });
+  await app.waitFor("id:message:m5");
 });

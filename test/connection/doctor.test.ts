@@ -141,7 +141,7 @@ describe("the doctor over HTTP and as a tool", () => {
       join(f.root, "projects.json"),
       JSON.stringify({ projects: { [longProject]: { path: longProject, token: secret } } }),
     );
-    writeFileSync(join(f.root, "listen.json"), JSON.stringify({ token: secret }));
+    writeFileSync(join(f.root, "listen.json"), JSON.stringify({ addresses: [secret] }));
     writeFileSync(join(f.root, "tailnet.json"), JSON.stringify({ allowUsers: [secret] }));
     writeFileSync(join(f.root, "telegram.json"), JSON.stringify({ bot: secret }));
     writeFileSync(join(f.root, "desktop-updates.json"), JSON.stringify({ project: secret, sign: secret }));

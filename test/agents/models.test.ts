@@ -1,14 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { chmod, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseAgyModels } from "../../src/agents/agy/models.ts";
 import { askClaudeModels, parseClaudeModels } from "../../src/agents/claude/models.ts";
 import { askCodexModels, parseCodexModels } from "../../src/agents/codex/models.ts";
 import { parseGrokModels } from "../../src/agents/grok/models.ts";
-import { AskFailed, type AskEnv } from "../../src/agents/model-ask.ts";
-import type { PiInstall } from "../../src/agents/pi/pi-install.ts";
+import { AskFailed, printedList, talk, type AskEnv, type AskModels } from "../../src/agents/model-ask.ts";
 import { agentProgramFound, createModelCatalog } from "../../src/agents/models.ts";
 import { askPiModels, parsePiModels, parsePiRpcModels } from "../../src/agents/pi/models.ts";
 import type { CommandResult, CommandRunner, StartCommandOptions, StartedCommand } from "../../src/agents/usage/model.ts";
+import { platformCommandRunner } from "../../src/agents/usage/runner.ts";
+import { holdLine } from "../fixtures/wait-line.ts";
 import { manualClock } from "../manual-clock.ts";
+import { cleanupTempRoots, killGroupsNaming, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 // What each program printed on this computer (claude 2.1.355, codex-cli 0.177.4, pi 1.10.0, agy 1.6.1, grok 2.0.25),
 // cut to a few entries and with the account left out. One model of codex's is marked hidden by hand.
@@ -204,6 +208,8 @@ interface Script {
   readonly answer?: (line: Record<string, unknown>, print: (message: unknown) => void, close: () => void) => void;
   /** The started program never says anything. */
   readonly silent?: boolean;
+  /** The status a started program ends with at once, by its first word. */
+  readonly ends?: Readonly<Record<string, number>>;
 }
 
 function fakeRunner(script: Script) {
@@ -221,6 +227,8 @@ function fakeRunner(script: Script) {
       folders.push(options.cwd);
       const entry = { argv: options.argv, written: [] as Record<string, unknown>[], stopped: false };
       started.push(entry);
+      const code = script.ends?.[options.argv[0] ?? ""];
+      if (code !== undefined) queueMicrotask(() => options.onClose({ code, signal: null }));
       const print = (message: unknown): void => options.onLine(JSON.stringify(message));
       return {
         writeLine: (line) => {
@@ -401,7 +409,11 @@ describe("the talks with claude, codex and pi", () => {
 });
 
 /** A catalog over a runner and a clock that tests drive, with the program of each agent a name a test can change. */
-function catalogOf(script: Script, programs: Record<string, string | undefined> = { claude: "claude:1", codex: "codex:1", pi: "pi:1", agy: "agy:1", grok: "grok:1", radian: "radian:1" }) {
+function catalogOf(
+  script: Script,
+  programs: Record<string, string | undefined> = { claude: "claude:1", codex: "codex:1", pi: "pi:1", agy: "agy:1", grok: "grok:1", radian: "radian:1" },
+  times: { readonly refreshMs?: number } = { refreshMs: 10_000 },
+) {
   const fake = fakeRunner(script);
   const clock = manualClock();
   const logged: string[] = [];
@@ -411,10 +423,10 @@ function catalogOf(script: Script, programs: Record<string, string | undefined> 
     clock,
     now: () => now,
     timeoutMs: 1000,
-    refreshMs: 10_000,
+    ...times,
     runner: fake.runner,
     cwd: "/neutral",
-    findPi: () => ({ command: "/h/bun", args: ["/h/pi.js"], realPath: "/h/pi.js" }) as unknown as PiInstall,
+    findPi: () => ({ command: "/h/bun", args: ["/h/pi.js"], entry: "/h/pi.js" }),
     program: (agent) => programs[agent],
   });
   return {
@@ -441,6 +453,13 @@ async function settle(): Promise<void> {
 }
 
 describe("the catalog of the agents' models", () => {
+  // Also after a test that timed out, which never reaches its own end.
+  const folders: string[] = [];
+  afterEach(async () => {
+    for (const folder of folders.splice(0)) await killGroupsNaming(folder);
+  });
+  afterAll(cleanupTempRoots);
+
   test("until the answer is there the agent is waiting, and nothing waits for it; then its list stands", async () => {
     let answer: (message: unknown) => void = () => undefined;
     const f = catalogOf({
@@ -449,11 +468,23 @@ describe("the catalog of the agents' models", () => {
         if (line.type === "get_available_models") answer = print;
       },
     });
+    let told = 0;
+    const stop = f.catalog.watch?.(() => (told += 1));
     expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
     expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
+    expect(told).toBe(0);
     answer(PI_RPC);
     await settle();
+    expect(told).toBe(1);
     expect(f.catalog.read("pi")).toEqual({ kind: "listed", models: PI_RPC_MODELS });
+    // The same list read again tells nobody.
+    f.later(10_000);
+    f.catalog.read("pi");
+    await settle();
+    answer(PI_RPC);
+    await settle();
+    expect(told).toBe(1);
+    stop?.();
   });
 
   test("one question at a time: reads while it runs ask nothing more, and a list is kept in memory until the time is up", async () => {
@@ -492,16 +523,17 @@ describe("the catalog of the agents' models", () => {
     expect(f.catalog.read("pi").kind).toBe("listed");
   });
 
-  test("a failure is one line in the log and the agent has no list of its own; it is asked again after the refresh time", async () => {
-    const f = catalogOf({ answer: (_line, _print, close) => close(), printed: { "/h/bun /h/pi.js --list-models": { ok: false, reason: "pi is not signed in" } } });
+  test("a failure is one line in the log and the agent has no list of its own; it is asked again at the first read after 60 seconds", async () => {
+    const f = catalogOf({ answer: (_line, _print, close) => close(), printed: { "/h/bun /h/pi.js --list-models": { ok: false, reason: "pi is not signed in" } } }, undefined, {});
     expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
     await settle();
     expect(f.catalog.read("pi")).toEqual({ kind: "none" });
     expect(f.logged).toEqual(["the models of pi could not be read: its list could not be read"]);
+    f.later(59_999);
     f.catalog.read("pi");
     await settle();
     expect(f.ran).toHaveLength(1);
-    f.later(10_000);
+    f.later(1);
     f.catalog.read("pi");
     await settle();
     expect(f.ran).toHaveLength(2);
@@ -525,15 +557,111 @@ describe("the catalog of the agents' models", () => {
     expect(empty.catalog.read("pi")).toEqual({ kind: "none" });
     expect(empty.logged).toEqual(["the models of pi could not be read: it named no model"]);
     const printed: Record<string, CommandResult> = { "/h/bun /h/pi.js --list-models": { ok: true, stdout: PI_TABLE } };
-    const f = catalogOf({ printed, answer: (_line, _print, close) => close() });
+    const f = catalogOf({ printed, answer: (_line, _print, close) => close() }, undefined, {});
     f.catalog.read("pi");
     await settle();
     printed["/h/bun /h/pi.js --list-models"] = { ok: false, reason: "gone" };
-    f.later(10_000);
+    f.later(3_600_000);
     expect(f.catalog.read("pi").kind).toBe("listed");
     await settle();
     expect(f.catalog.read("pi")).toEqual({ kind: "listed", models: parsePiModels(PI_TABLE) });
     expect(f.logged).toEqual(["the models of pi could not be read: its list could not be read"]);
+    // The later failure is asked again after 60 seconds too, the list standing.
+    f.later(60_000);
+    expect(f.catalog.read("pi")).toEqual({ kind: "listed", models: parsePiModels(PI_TABLE) });
+    await settle();
+    expect(f.logged).toHaveLength(2);
+  });
+
+  test.each([126, 127])("a pi that ends %i did not run: operad's own pi is asked in its place", async (code) => {
+    const own = { command: "/own/bun", args: ["/own/pi.js"], entry: "/own/pi.js" };
+    // Its own pi ends without naming its models over RPC, and prints its table.
+    const fake = fakeRunner({ ends: { "/h/bun": code, "/own/bun": 0 }, printed: { "/own/bun /own/pi.js --list-models": { ok: true, stdout: PI_TABLE } } });
+    const logged: string[] = [];
+    const catalog = createModelCatalog({
+      log: (line) => void logged.push(line),
+      clock: manualClock(),
+      runner: fake.runner,
+      program: () => "pi:1",
+      findPi: () => ({ command: "/h/bun", args: ["/h/pi.js"], entry: "/h/pi.js" }),
+      findOwnPi: () => own,
+    });
+    const listed = new Promise<void>((resolve) => catalog.watch?.(resolve));
+    catalog.read("pi");
+    await listed;
+    expect(catalog.read("pi")).toEqual({ kind: "listed", models: parsePiModels(PI_TABLE) });
+    expect(fake.started.map((one) => one.argv[0])).toEqual(["/h/bun", "/own/bun"]);
+    expect(logged).toEqual([]);
+  });
+
+  test("a pi that runs and fails is not passed over for operad's own", async () => {
+    const fake = fakeRunner({ ends: { "/h/bun": 1 } });
+    const catalog = createModelCatalog({
+      log: () => undefined,
+      clock: manualClock(),
+      runner: fake.runner,
+      program: () => "pi:1",
+      findPi: () => ({ command: "/h/bun", args: ["/h/pi.js"], entry: "/h/pi.js" }),
+      findOwnPi: () => ({ command: "/own/bun", args: [], entry: "/own/pi.js" }),
+    });
+    catalog.read("pi");
+    await settle();
+    expect(catalog.read("pi")).toEqual({ kind: "none" });
+    expect(fake.started.map((one) => one.argv[0])).toEqual(["/h/bun"]);
+  });
+
+  test.skipIf(process.platform === "win32")("closed, it kills at once programs that stay on TERM and waits out no grace", async () => {
+    const folder = await tempRoot();
+    folders.push(folder);
+    // Each writes its pid and stays; on TERM it only notes that it was asked.
+    const program = async (name: string, says: string): Promise<string> => {
+      const path = join(folder, name);
+      await writeFile(path, `#!/bin/sh\ntrap ': > "${path}.termed"' TERM\necho $$ > '${path}.pid'\n${says}\n${holdLine(folder)}\n`);
+      await chmod(path, 0o755);
+      return path;
+    };
+    const silent = await program("silent", "");
+    const printing = await program("printing", "");
+    const answered = await program("answered", "echo '{}'");
+    const talked = (path: string, answers: boolean): AskModels => (env) =>
+      talk(env, [path], { opening: [], on: () => (answers ? { done: [{ value: "m", displayName: "M" }] } : undefined) });
+    const logged: string[] = [];
+    // No grace of this clock ever ends: a close that waited one out would never settle.
+    const catalog = createModelCatalog({
+      log: (line) => void logged.push(line),
+      clock: { ...manualClock(), sleep: () => new Promise<void>(() => {}) },
+      runner: platformCommandRunner,
+      cwd: folder,
+      program: () => "1",
+      asks: {
+        silent: talked(silent, false),
+        answered: talked(answered, true),
+        printing: async (env) => {
+          await printedList(env, [printing]);
+          return [];
+        },
+      },
+    });
+    for (const agent of ["silent", "answered", "printing"]) catalog.read(agent);
+    const pids = await Promise.all([silent, printing, answered].map((path) => waitForPid(`${path}.pid`)));
+    // The answered talk is now in its stop: asked to end, and waiting.
+    await waitForFile(`${answered}.termed`);
+    await catalog.close?.();
+    for (const pid of pids) await waitForGone(pid);
+    expect(logged).toEqual([]);
+  });
+
+  test("closed, it stops the program of a question that runs, logs nothing and asks nothing after", async () => {
+    const f = catalogOf({ silent: true });
+    f.catalog.read("codex");
+    await f.catalog.close?.();
+    expect(f.started.map((one) => one.stopped)).toEqual([true]);
+    expect(f.clock.pending).toBe(0);
+    f.later(3_600_000);
+    f.catalog.read("codex");
+    await settle();
+    expect(f.started).toHaveLength(1);
+    expect(f.logged).toEqual([]);
   });
 
   test("an agent with no way to say, an unknown agent and one whose program is not there have no list, and nothing is started for them", async () => {

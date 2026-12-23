@@ -192,6 +192,7 @@ class TaskRunner implements Runner {
     this.tasks = time("restoring tasks", () => openTasks({
       store: options.store,
       ...(options.installed === undefined ? {} : { installed: options.installed }),
+      ...(options.agentState === undefined ? {} : { agentState: options.agentState }),
       agents,
       projectSettings: settings,
       servedProjects: Object.keys(settings),

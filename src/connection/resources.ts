@@ -8,6 +8,7 @@
 
 import {
   agentCapabilities,
+  DEFAULT_AGENT_NAMES,
   agentSettingsFor,
   catalogModelName,
   readOnce,
@@ -67,6 +68,8 @@ import {
   MAX_TASK_FILE_BYTES,
   taskFile,
 } from "../projects/index.ts";
+import { statSync } from "node:fs";
+import { agentQueueNode } from "../projects/node-agent.ts";
 import type { Store } from "../store/index.ts";
 import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
@@ -148,6 +151,8 @@ export interface ResourcesOptions {
   readonly installed?: ((agent: string) => boolean) | undefined;
   /** What the agents say of their models; without it they have no list of their own. */
   readonly models?: ModelCatalog | undefined;
+  /** The agent a project's default queue takes first where the home's default agents work on it; unset: the first named. */
+  readonly defaultAgent?: (() => string | undefined) | undefined;
   /** Whether each agent is installed and logged in, and whether git is there. */
   readonly agentStatus?: AgentStatusService | undefined;
   /** Reads the agents' subscription usage (the agents module's `readAgentUsage`). */
@@ -167,6 +172,8 @@ export interface ResourcesOptions {
   readonly terminals?: Terminals | undefined;
   /** The worker nodes with whether each is connected (`node-link.ts`); without it every node is listed as offline. */
   readonly workerNodes?: (() => readonly NodeState[]) | undefined;
+  /** The version this server says it runs; absent when it cannot tell. */
+  readonly version?: string | undefined;
   /** Calls `listener` when a worker node connects, goes away or is seen, so the change stream tells a client to read again. */
   readonly watchQueues?: ((listener: () => void) => () => void) | undefined;
   /** The running tailnet node and its switch. */
@@ -728,7 +735,8 @@ function afterAction(options: ResourcesOptions, found: FoundTask): Json {
 /** The agent a project's chat runs: the first of its default queue, on that queue's model for it. */
 function projectChatAgent(options: ResourcesOptions, project: ServedProject): { agent: string; model?: string } {
   const settings = project.projects.settings();
-  const entry = settings.queues[settings.defaultQueue]?.agents[0];
+  const named = settings.queues[settings.defaultQueue]?.agents;
+  const entry = (named === DEFAULT_AGENT_NAMES ? options.defaultAgent?.() : undefined) ?? named?.[0];
   if (entry === undefined) throw new HttpRefusal(409, `project "${project.id}" names no agent in its default queue`);
   const agent = typeof entry === "string" ? entry : entry.agent;
   // The queue's own model for the agent, else the model its settings name.
@@ -1089,6 +1097,20 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
   return { items: read.entries.map(({ item }) => item) };
 }
 
+/**
+ * The folder of a project task on this machine: its worktree, or the one it reads (a review, `treeOf`). None for a
+ * bot's task, for a folder that is not there, and for work done on a worker node, whose folder is on that machine.
+ */
+function taskFolder(tasks: Tasks, project: ServedProject | undefined, task: Task): string | undefined {
+  if (project === undefined) return undefined;
+  const owner = task.review?.of ?? task.treeOf ?? task.id;
+  const settings = project.projects.settings();
+  const onNode = [task, tasks.get(owner)].some((one) => one !== undefined && agentQueueNode(settings, one.rules.queue) !== undefined);
+  if (onNode) return undefined;
+  const path = project.projects.worktreePath(owner);
+  return statSync(path, { throwIfNoEntry: false })?.isDirectory() === true ? path : undefined;
+}
+
 function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   const { task, tasks, project } = taskNamed(options, param(input, "task"));
   const check = project === undefined ? undefined : latestCheck(options.store, project.projects.projectPath, task.id);
@@ -1107,6 +1129,8 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
       ),
     ),
     ...optional("asks", asked),
+    // A path of this machine: only an app on it can use one, so a request from elsewhere is told none.
+    ...optional("folder", input.local ? taskFolder(tasks, project, task) : undefined),
     ...(execRuns(task) ? { mayAccept: true } : {}),
     after: [...task.rules.after],
     checks: [...task.rules.checks],
@@ -1232,9 +1256,13 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
 async function readChat(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const id = param(input, "chat");
   const target = chatTarget(options, id);
+  const given = input.query.get("limit");
+  const limit = given === null ? undefined : Number(given);
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new HttpRefusal(400, "limit must be a whole number of 1 or more", "limit");
   // Taken before the read, so following from it misses nothing.
   const last = options.store.lastSeq();
-  return chatJson(options, id, target, await options.chats.get(id), last);
+  const part = await options.chats.part(id, { limit, before: input.query.get("before") ?? undefined });
+  return { ...(chatJson(options, id, target, part?.chat, last) as Record<string, Json>), ...(part?.earlier === true ? { earlier: true } : {}) };
 }
 
 // `sessions` limits nothing. The answer keeps the old default so that a client built when it was required still
@@ -1588,6 +1616,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     revokeSessionToken(options.store, session);
     return sessionTokenJson(grant);
   },
+  readVersion: (_input, options) => (options.version === undefined ? {} : { version: options.version }),
   listWorkerNodes: (_input, options) => ({ nodes: workerNodesOf(options.store, options.workerNodes).map(workerNodeJson) }),
   removeWorkerNode: (input, options) => {
     const node = param(input, "node");

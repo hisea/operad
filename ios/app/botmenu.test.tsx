@@ -425,6 +425,20 @@ test("an event of the stream changes the context used on the ring", async () => 
   await app.waitUntil(() => app.accessibility("id:chat-menu")?.label?.endsWith("90%") === true);
 });
 
+test("a list of models that arrives while the sheet is open is shown in it, without opening it again", async () => {
+  const w = world();
+  w.streams = [{ body: "", parts: [{ delay: 5_000, body: `id: 1\ndata: ${JSON.stringify({ type: "agents" })}\n\n` }] }];
+  const app = await openBot(w);
+  await app.press("id:chat-menu");
+  await app.waitFor("id:chat-sheet");
+  await app.press("id:menu:model");
+  await app.waitFor("id:list:model");
+  expect(app.shows("id:choice:model:xai/grok-4.7")).toBe(false);
+  w.chats[CHAT] = { ...chatIn(w, CHAT), settings: { ...SETTINGS, options: { ...SETTINGS.options, models: [...SETTINGS.options.models, "xai/grok-4.7"] } } };
+  await app.clock?.runFor(6_000);
+  await app.waitFor("id:choice:model:xai/grok-4.7");
+});
+
 test('"/" lists the skills after the commands, choosing one only puts its name in the field, and a long list scrolls', async () => {
   const w = world();
   w.skills = [{ name: "pdf", description: "Reads PDF files." }, ...Array.from({ length: 20 }, (_, index) => ({ name: `skill-${index}` }))];

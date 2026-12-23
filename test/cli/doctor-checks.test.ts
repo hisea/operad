@@ -1,6 +1,6 @@
 import { writeBotName, writeLastError } from "../../src/connection/telegram/state.ts";
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import {
@@ -14,6 +14,7 @@ import {
 } from "../../src/cli/doctor.ts";
 import type { ServiceHost, ServiceSpec } from "../../src/cli/service.ts";
 import { NODE_ID, NODE_TYPE, openStore } from "../../src/index.ts";
+import { KEPT_TREE_TYPE } from "../../src/projects/cleanup.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -230,6 +231,13 @@ describe("the doctor's checks and their states", () => {
       detail: "0644",
     },
     {
+      name: "a refused listen address is named by its place, not repeated",
+      code: "listen-settings",
+      state: "failed",
+      setup: (home) => writeFileSync(join(home, "listen.json"), JSON.stringify({ addresses: ["127.0.0.1", "made-address"] })),
+      detail: "cannot listen on addresses[1]: it is not an IP address",
+    },
+    {
       name: "disk sizes come from the injected reads",
       code: "disk",
       state: "ok",
@@ -363,10 +371,54 @@ describe("the doctor's checks and their states", () => {
     }
   });
 
+  test.each([
+    { name: "that holds the home's path", written: (userHome: string) => join(userHome, "vault", "key") },
+    { name: "written with ~", written: () => "~/vault/key" },
+  ])("a secret $name is masked", async ({ written }) => {
+    const userHome = await tempRoot();
+    const home = join(userHome, ".operad");
+    mkdirSync(home);
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { pi: {} } }));
+    // A project at the secret's path, which is no folder, so a check says the path.
+    writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: join(userHome, "vault", "key") } } }));
+    writeFileSync(join(home, "mcp-secrets.json"), JSON.stringify({ pi: { files: { API_KEY: written(userHome) } } }));
+    const checks = await runDoctorChecks(baseOptions(home, { userHome, host: hostWith({ userHome }) }));
+    expect(checks.find((item) => item.code === "project")?.text).toBe("*** is not a folder");
+  });
+
+  test("the real sizes are the store, the logs, the kept trees and the free space of the home's disk", async () => {
+    const home = await baseHome();
+    const tree = await tempRoot();
+    mkdirSync(join(home, "logs", "alpha"), { recursive: true });
+    writeFileSync(join(home, "logs", "serve.log"), "x".repeat(100));
+    writeFileSync(join(home, "logs", "alpha", "run.log"), "x".repeat(23));
+    mkdirSync(join(tree, "src"));
+    writeFileSync(join(tree, "a.txt"), "x".repeat(1_000));
+    writeFileSync(join(tree, "src", "b.ts"), "x".repeat(234));
+    const path = join(home, "store.sqlite");
+    // Held open, so the database's side files stay as they are while the checks read it.
+    const store = openStore({ path });
+    try {
+      store.put(KEPT_TREE_TYPE, "kept", { project: "alpha", path: tree }, "test");
+      store.put(KEPT_TREE_TYPE, "gone", { project: "alpha", path: join(tree, "gone") }, "test");
+      const checks = await runDoctorChecks(baseOptions(home, { sizes: undefined }));
+      const disk = checks.find((item) => item.code === "disk");
+      const storeBytes = [path, `${path}-wal`, `${path}-shm`].reduce((sum, file) => sum + statSync(file).size, 0);
+      expect(disk).toMatchObject({ state: "ok", storeBytes, logsBytes: 123, workTreesBytes: 1_234, usedBytes: storeBytes + 1_357 });
+      // Other programs write to the same disk, so the free space is held to its bounds, not to one number.
+      const fs = statfsSync(home);
+      expect(disk?.freeBytes).toBeGreaterThan(0);
+      expect(disk?.freeBytes).toBeLessThanOrEqual(fs.blocks * fs.bsize);
+      expect((disk?.freeBytes ?? 0) % fs.bsize).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+
   test("a hidden setting's made secret never appears in a check's answer", async () => {
     const home = await baseHome();
     const secret = "made-secret-value-261222-abcdef";
-    writeFileSync(join(home, "listen.json"), JSON.stringify({ token: secret }));
+    writeFileSync(join(home, "listen.json"), JSON.stringify({ addresses: [secret] }));
     writeFileSync(join(home, "tailnet.json"), JSON.stringify({ allowUsers: [secret] }));
     writeFileSync(join(home, "telegram.json"), JSON.stringify({ bot: secret }));
     writeFileSync(join(home, "mcp-secrets.json"), JSON.stringify({ pi: { files: { API_KEY: secret } } }));

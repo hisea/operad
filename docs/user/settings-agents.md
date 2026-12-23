@@ -12,7 +12,7 @@ In the lists, a name in angle brackets stands for a chosen one, and `[]` for eac
 
 In the home (`~/.operad`). It is edited by hand, and a change counts at once for new sessions. A file with a mistake is not used, and `operad doctor` names the mistake.
 
-The names are `claude`, `codex`, `pi`, `grok`, `agy` and `radian`. Only the agents named in the file are used. With no file, or none named, they are claude, pi and codex with the defaults below. What each agent may be allowed to do is in [What an agent may do](access.md); `radian` takes all three levels of access. A model is named by its value, the name its agent's program takes: for claude opus is the newest Opus.
+The names are `claude`, `codex`, `pi`, `grok`, `agy` and `radian`. Only the agents named in the file are used. With no file they are claude, pi, codex, grok and agy, of which those [installed and logged in are used](queues.md). A file that names none means claude, pi and codex. Either way they have the defaults below. What each agent may be allowed to do is in [What an agent may do](access.md); `radian` takes all three levels of access. A model is named by its value, the name its agent's program takes: for claude opus is the newest Opus.
 
 ```json agents.json
 {

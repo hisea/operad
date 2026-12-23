@@ -23,9 +23,14 @@ export function resultRow(result: string | undefined, shown: readonly string[]):
 }
 
 /** The chat's rows, oldest first, with the reports and the result: before the reply being written and the working line. */
-export function placeRecords(rows: readonly ChatRow[], reports: readonly RecordRow[], result: RecordRow | undefined): readonly TaskRow[] {
+export function placeRecords(rows: readonly ChatRow[], reports: readonly RecordRow[], result: RecordRow | undefined, earlier = false): readonly TaskRow[] {
   const placed: TaskRow[] = [];
   let next = 0;
+  // A report from before the first message held, with older ones not read yet, waits for them.
+  const first = rows.find((row) => row.kind === "message");
+  if (earlier && first?.kind === "message") {
+    for (let row = reports[next]; row?.kind === "report" && row.report.time < first.message.time; row = reports[next]) next += 1;
+  }
   const reportsBefore = (time: number): void => {
     for (let row = reports[next]; row?.kind === "report" && row.report.time < time; row = reports[next]) {
       placed.push(row);

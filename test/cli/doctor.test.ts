@@ -67,8 +67,10 @@ describe("doctor", () => {
     mkdirSync(join(root, "other"));
     writeFileSync(join(root, "other", "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     const found = await lines(home);
-    // The default agents are not installed here, so only they fail.
-    expect([...found.values()].filter((line) => !line.ok).map((line) => line.check).sort()).toEqual(["agent claude", "agent codex"]);
+    // No agent is named, so one that is not installed is told of and does not fail.
+    expect([...found.values()].filter((line) => !line.ok)).toEqual([]);
+    for (const agent of ["claude", "codex", "grok", "agy"]) expect(found.get(`agent ${agent}`)).toMatchObject({ ok: true, detail: "not installed" });
+    expect(found.get("agent pi")?.detail).toBe("runs inside the server");
     expect([...(await lines(join(root, "other"))).values()].every((line) => line.ok)).toBe(true);
     expect(found.get("home")?.detail).toContain("does not exist yet");
     expect(found.get("store")?.detail).toContain("none yet");
@@ -263,7 +265,7 @@ describe("doctor", () => {
     writeFileSync(join(root, "listen.json"), JSON.stringify({ addresses: ["8.8.8.8"] }));
     expect((await lines(root, { interfaces })).get("listen settings")).toMatchObject({
       ok: false,
-      detail: expect.stringContaining("cannot listen on 8.8.8.8"),
+      detail: "cannot listen on addresses[0]: it is not a private address",
     });
     writeFileSync(join(root, "listen.json"), "{");
     expect((await lines(root)).get("listen settings")).toMatchObject({

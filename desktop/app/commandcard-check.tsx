@@ -16,6 +16,8 @@ const kind = (param("kind") ?? "bot") as "bot" | "project";
 const example = param("example") ?? "usual";
 /** The worker node's name, for a long one. */
 const machine = param("node") ?? "mini";
+/** Whether a read of the chat is answered in parts, as the server answers `limit` and `before`. */
+const parts = param("parts") === "yes";
 /** The reads this server does not have. */
 const without = (params["without"] as string[] | undefined) ?? [];
 const count = (params["messages"] as number | undefined) ?? 1;
@@ -28,6 +30,7 @@ const went = signal("went nowhere");
 const note = (text: string): void => calls.update((all) => `${all} ${text}`);
 
 let failing = false;
+let older = (): void => undefined;
 let places = 3;
 let problems = example === "problems";
 let waitingAgents = 2;
@@ -161,7 +164,15 @@ const chat: Chat = {
 } as Chat;
 
 const client: OperadClient = fakeClient({
-  readChat: () => Promise.resolve(chat),
+  readChat: (_chat: string, query: { readonly limit?: string; readonly before?: string }) => {
+    if (!parts) return Promise.resolve(chat);
+    const end = query.before === undefined ? chat.messages.length : chat.messages.findIndex((entry) => entry.id === query.before);
+    const from = Math.max(end - Number(query.limit ?? end), 0);
+    const read: Chat = { ...chat, messages: chat.messages.slice(from, end), ...(from > 0 ? { earlier: true } : {}) };
+    note(`read:${query.before ?? "newest"}`);
+    // Older ones come when the control lets them, so that the place can be read before they do.
+    return query.before === undefined ? Promise.resolve(read) : new Promise<Chat>((done) => (older = () => done(read)));
+  },
   chatEvents: () => new Promise<Response>(() => undefined),
   readChatTools: () => Promise.resolve({ skills: [], servers: [] }),
   sendMessage: (_chat: string, body: { readonly text: string }) => {
@@ -191,6 +202,7 @@ mount(() => (
         <View class="flex-1 flex-col bg-sheet">
           <View class="shrink-0 flex-row flex-wrap gap-2">
             {control("ctl:fail", () => void (failing = true))}
+            {control("ctl:older", () => older())}
             {control("ctl:mend", () => void (failing = false))}
             {control("ctl:places", () => void (places = 4))}
             {control("ctl:agents", () => void (waitingAgents = 7))}

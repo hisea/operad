@@ -98,6 +98,14 @@ export function showsSetup(facts: SetupFacts): boolean {
   return facts.done === false && facts.bots === 0 && facts.projects === 0 && (facts.rows?.length ?? 0) > 0;
 }
 
+/** Whether it is decided what stands where the inbox would: the first run's page, or the inbox itself. */
+export function setupKnown(facts: SetupFacts): boolean {
+  if (facts.done === undefined) return false;
+  if (facts.done) return true;
+  if (facts.bots === undefined || facts.projects === undefined) return false;
+  return endsSetup(facts) || facts.rows !== undefined;
+}
+
 /** Whether the home now has what ends the page for good. */
 export function endsSetup(facts: Pick<SetupFacts, "bots" | "projects">): boolean {
   return (facts.bots ?? 0) > 0 || (facts.projects ?? 0) > 0;
@@ -116,6 +124,7 @@ export class AgentList {
   private list: AgentSettingsList | undefined;
   private following: AbortController | undefined;
   private shown: string | undefined;
+  private dropped = false;
 
   constructor(
     private readonly client: Pick<OperadClient, "readAgentSettings" | "watchAgentStatus">,
@@ -128,7 +137,7 @@ export class AgentList {
     const ticket = this.answers.ticket();
     try {
       const list = await this.client.readAgentSettings();
-      if (!this.answers.accept(ticket)) return;
+      if (this.dropped || !this.answers.accept(ticket)) return;
       this.list = list;
       // The same answer again changes nothing on the screen.
       const shown = JSON.stringify(list);
@@ -138,6 +147,12 @@ export class AgentList {
     } catch {
       // Nothing to show of it: the page never stands in the way.
     }
+  }
+
+  /** The connection this list read is gone: no answer of it is told, also one already on its way. */
+  drop(): void {
+    this.dropped = true;
+    this.following?.abort();
   }
 
   /**

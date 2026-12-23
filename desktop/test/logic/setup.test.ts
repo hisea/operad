@@ -176,6 +176,18 @@ describe("reading and watching the agents", () => {
     stop();
   });
 
+  test("an answer still on its way when the list is dropped, as at a switch of servers, is not told", async () => {
+    const made = watch();
+    const late = Promise.withResolvers<AgentSettingsList>();
+    made.answers(() => late.promise);
+    made.list.follow();
+    made.list.drop();
+    late.resolve({ agents: [agent("claude", "logged-in")] });
+    await settled();
+    expect(made.shown).toEqual([]);
+    expect(made.asked.watches).toBe(0);
+  });
+
   test("a server that tells no state is not watched", async () => {
     const made = watch();
     made.answers(async () => ({ agents: [agent("claude")] }));

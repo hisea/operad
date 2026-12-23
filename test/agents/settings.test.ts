@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import {
   agentSettingsFor,
+  defaultAgentNames,
   agentsSettingsPath,
   DEFAULT_AGENT_STALL_SECS,
   DEFAULT_AGENT_WALL_TIME_SECS,
@@ -24,12 +25,21 @@ describe("reading the home's agents settings", () => {
   test("a missing file is empty settings, and an unlisted agent gets the defaults", async () => {
     const home = await tempRoot("operad-agents-settings-");
     const read = await readAgentsSettings(home);
-    expect(read).toEqual({ ok: true, settings: { agents: {} } });
+    expect(read).toEqual({ ok: true, settings: { agents: {}, noFile: true } });
     if (!read.ok) return;
     expect(agentSettingsFor(read.settings, "claude")).toEqual({
       wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS,
       stallSecs: DEFAULT_AGENT_STALL_SECS,
     });
+  });
+
+  test.each([
+    ["no agents.json", undefined, ["claude", "pi", "codex", "grok", "agy"]],
+    ["a file that names none", "{}", ["claude", "pi", "codex"]],
+    ["a file that names some", JSON.stringify({ agents: { grok: {}, pi: {} } }), ["grok", "pi"]],
+  ])("the agents of a home with %s", async (_name, text, names) => {
+    const read = await readAgentsSettings(text === undefined ? await tempRoot("operad-agents-settings-") : await homeWith(text));
+    expect(defaultAgentNames(read.settings)).toEqual(names);
   });
 
   test("a valid file keeps every field and fills omitted ones with the defaults", async () => {

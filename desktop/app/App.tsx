@@ -6,9 +6,9 @@
 // starts `operad serve`: on first open, when no server answers on this
 // computer, it asks once and registers the server as the person's service
 // (`src/logic/service.ts`).
-import { computed, effect, lifecycle, linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { computed, effect, lifecycle, linkedSignal, mount, network, openUrl, platform, keymap, Scroll, signal, Text, token, untracked, View } from "nsh";
 import type { JSX } from "nsh/types";
-import { FILL } from "./motion";
+import { FILL, popupPresence } from "./motion";
 import { Button as BaseButton } from "nsh/base";
 import { focusedWindow, Window } from "nsh/desktop";
 import type { AgentSettingsList, Bot, Inbox, OperadClient, Owner, Project, Topic } from "../src/api/operad-api";
@@ -21,7 +21,7 @@ import { GROUP_ORDER, INITIAL_GROUPS, loadedGroups, toggledGroup, type GroupKey 
 import { questionItemKey, taskIsAsking } from "../src/logic/tasks";
 import { HeldInbox, readInbox } from "../src/logic/heldinbox";
 import { computerOf } from "../src/logic/tailnetpage";
-import { AgentList, agentRows, endsSetup, missingGit, serverPlace, setupRows, setupServer, showsSetup, type AgentRow, type ServerPlace } from "../src/logic/setup";
+import { AgentList, agentRows, endsSetup, missingGit, serverPlace, setupKnown, setupRows, setupServer, showsSetup, type AgentRow, type ServerPlace } from "../src/logic/setup";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -36,15 +36,20 @@ import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, ProjectPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
-import { mayAsk, onServerStarting, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
+import { editorCalls, mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
+import { editorCallsWith } from "./editor";
 import { SetupPage } from "./setup";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
 import { BotShell } from "./botshell";
 import { waitingBots } from "../src/logic/botpage";
 import { TerminalPage } from "./terminal";
-import { WikiPage } from "./wiki";
+import { WikiPage, type WikiAsk } from "./wiki";
+import { CommandsPanel } from "./commands";
+import { isAsking } from "./asking";
+import type { CommandTarget } from "../src/logic/commands";
 import { loadFonts } from "./fontchoice";
+import { keepRunning, KeepRunningQuestion, keepRunningState } from "./keeprunning";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { loadAppIcon } from "./appicon";
@@ -52,15 +57,19 @@ import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
 
+editorCallsWith(editorCalls);
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
 const client = signal<OperadClient | undefined>(undefined);
 const route = signal<Route>({ page: "inbox" });
 /** Incremented when the user clicks the current sidebar item to return to that page's start. */
 const pageReset = signal(0);
-/** True from the person's yes to this computer's server until what came of it is shown. */
-const starting = signal(false);
-onServerStarting(() => starting.set(true));
+/** The list of commands, open over whatever page is shown. */
+const commandsOpen = signal(false);
+/** Whether the server in use has a wiki, as the list of commands last read it. */
+const wikiThere = signal(false);
+/** What the list of commands asks of the Wiki page. */
+const wikiAsk = signal<WikiAsk | undefined>(undefined);
 /** True while an active chat stream is reconnecting. */
 const streamReconnecting = signal(false);
 /** How many things wait in the inbox, as the inbox page and the menu bar last read it. */
@@ -415,7 +424,13 @@ let heldFor: string | undefined;
 let stopChanges: (() => void) | undefined;
 
 async function connect(start: () => Promise<ServerState | undefined>): Promise<void> {
-  const state = await start();
+  let state: ServerState | undefined;
+  try {
+    state = await start();
+  } catch (error) {
+    keepRunning.connected(false);
+    throw error;
+  }
   // The person chose again meanwhile: the newer choice is the one shown.
   if (state === undefined) return;
   const now = session.client();
@@ -423,7 +438,7 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
   terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));
   client.set(now === undefined ? undefined : heldClient(now));
   server.set(state);
-  starting.set(false);
+  keepRunning.connected(state.state === "running");
   void updates.connected();
   stopChanges?.();
   stopChanges = undefined;
@@ -439,7 +454,11 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
   botAnswers.clear();
   projectAnswers.clear();
   topicAnswers.clear();
+  // Nothing the list of commands showed or asked stays for another server.
+  commandsOpen.set(false);
+  wikiAsk.set(undefined);
   if (!sameServer) {
+    wikiThere.set(false);
     bots.set([]);
     projects.set([]);
     topicsRead.set(undefined);
@@ -451,6 +470,7 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
     loginTerminal.set(undefined);
     forgetTasks();
   }
+  untracked(agentList)?.drop();
   agentList.set(now === undefined ? undefined : new AgentList(now, (list) => agents.set(list)));
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);
@@ -482,26 +502,12 @@ function openLogin(): void {
   );
 }
 
-/** Pairing (the Pair board): a pasted link, or an address and a token; or this computer's server. */
 /** The dot of the connection: hollow while there is none. */
 function ConnectionDot(props: { readonly on: () => boolean }) {
   return <View testID="conn-dot" class={props.on() ? "size-[7px] rounded-full bg-ok" : "size-[7px] rounded-full border-[1.5px] border-weak"} />;
 }
 
-/** The sheet while this computer's server is being started: the connection's dot and line, as the sidebar says them. */
-function StartingPage() {
-  return (
-    <View testID="starting-page" class="flex-1">
-      <View testID="sheet" class={`${FRAME.sheet} ml-2 items-center justify-center`}>
-        <View class="flex-row items-center gap-[calc(var(--u)*10)]">
-          <ConnectionDot on={() => false} />
-          <Text testID="conn-label" class="text-(length:--fs-ui-13) text-weak">{WORDS.reconnecting}</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
+/** Pairing (the Pair board): a pasted link, or an address and a token; or this computer's server. */
 function ServerPage(props: { readonly alone?: boolean }) {
   const link = signal("");
   const address = signal("");
@@ -586,6 +592,30 @@ function openPage(target: Route): void {
 function openNewBot(): void {
   const here = route();
   openPage({ page: "botnew", back: here.page === "botnew" ? here.back : here });
+}
+
+/** Shift+Command+P and Control+Shift+P: the list comes, or goes. It does not come over a dialog that waits for an answer. */
+function toggleCommands(): void {
+  if (untracked(commandsOpen)) commandsOpen.set(false);
+  else if (!isAsking() && untracked(keepRunningState) === "closed") commandsOpen.set(true);
+}
+
+function openWikiAsk(ask: WikiAsk): void {
+  if (untracked(route).page !== "wiki") openPage({ page: "wiki" });
+  wikiAsk.set(ask);
+}
+
+/** A row of the list of commands leads where the sidebar and the links lead. */
+function goCommand(target: CommandTarget): void {
+  commandsOpen.set(false);
+  if (target.kind === "page") openPage({ page: target.page });
+  else if (target.kind === "new-bot") openNewBot();
+  else if (target.kind === "find-note") openWikiAsk({ kind: "find" });
+  else if (target.kind === "project") openPage({ page: "project", project: target.project, name: target.name, chat: target.chat });
+  else if (target.kind === "bot") openPage({ page: "bot", bot: target.bot, name: target.name, chat: target.chat });
+  else if (target.kind === "topic") openPage({ page: "topic", bot: target.bot, name: target.name, chat: target.chat });
+  // As from Tasks: its Back leads there.
+  else if (target.kind === "task") openPage({ page: "chat", chat: target.chat, from: { page: "tasks" } });
 }
 
 /** The sidebar on the glass ground: the pages, the projects, the bots, a waiting update, Settings and the server connection dot. */
@@ -911,14 +941,28 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
-        if (now.page === "wiki") return <WikiPage client={props.client} reset={pageReset} sidebarClosed={isSidebarClosed} saveListWidth={common.saveListWidth} />;
+        if (now.page === "wiki") {
+          return (
+            <WikiPage
+              client={props.client}
+              reset={pageReset}
+              sidebarClosed={isSidebarClosed}
+              saveListWidth={common.saveListWidth}
+              ask={wikiAsk}
+              onAsked={() => wikiAsk.set(undefined)}
+              covered={commandsOpen}
+            />
+          );
+        }
         if (now.page === "settings") return (
           <SettingsPage
             client={props.client}
             computer={() => computerOf(server())}
+            connected={isConnected}
             place={() => placeOf(server())}
             onLogIn={(command) => void logIn(command)}
             reset={pageReset}
+            {...(now.section === undefined ? {} : { section: now.section })}
           />
         );
         const page = terminals();
@@ -934,6 +978,9 @@ function Page(props: { readonly client: OperadClient }) {
 }
 
 
+/** Whether a yes to the question about this computer's server still waits for what came of it. */
+const starting = computed(() => keepRunningState() === "busy");
+
 function Main() {
   void loadTheme();
   void loadLanguage();
@@ -945,6 +992,14 @@ function Main() {
   void loadListWidth();
   void prepareBundledServer();
   void connect(async () => session.start(await mayAsk()));
+  // Before the page's own keys and the terminal's: a shell does not get this combination.
+  keymap.bind({ "cmd+shift+p": toggleCommands, "ctrl+shift+p": toggleCommands }, { when: "always" });
+  const commands = popupPresence(commandsOpen);
+  // After a yes the dialog stays until it is decided what stands where the inbox would.
+  effect(() => {
+    if (!starting() || server()?.state !== "running") return;
+    if (setupKnown({ done: setupDone(), bots: botCount(), projects: projectCount(), rows: setupAgentRows() })) untracked(() => keepRunning.pageKnown());
+  });
   return (
     <View
       testID="root"
@@ -952,12 +1007,22 @@ function Main() {
       style={windowLook().style}
       class={`flex-1 flex-row ${windowLook().groundClass} font-sans text-(length:--fs-ui-13) leading-[18px] text-ink`}
     >
+      <KeepRunningQuestion />
       {() => {
         const state = server();
         const now = client();
-        if (starting()) return <StartingPage />;
         if (state === undefined) return <View class="flex-1" />;
-        if (state.state !== "running" || now === undefined) return <ServerPage alone />;
+        if (state.state !== "running" || now === undefined) {
+          // After a yes the pairing page is not shown while the server starts: only the empty sheet behind the dialog.
+          if (starting()) {
+            return (
+              <View class="flex-1">
+                <View testID="sheet" class={`${FRAME.sheet} ml-2`} />
+              </View>
+            );
+          }
+          return <ServerPage alone />;
+        }
         return (
           <View class="flex-1 flex-row">
             <Sidebar />
@@ -965,6 +1030,29 @@ function Main() {
           </View>
         );
       }}
+      {() =>
+        commands.present() ? (
+          <CommandsPanel
+            client={client()}
+            presence={commands}
+            connected={isConnected}
+            pages={() => server()?.state === "running" && client() !== undefined}
+            wiki={wikiThere}
+            onWiki={(from, there) => {
+              if (untracked(client) === from) wikiThere.set(there);
+            }}
+            projects={projects}
+            bots={bots}
+            asking={(task) => taskIsAsking(task, { inbox: inboxView() })}
+            onClose={() => commandsOpen.set(false)}
+            onGo={goCommand}
+            onNote={(path) => {
+              commandsOpen.set(false);
+              openWikiAsk({ kind: "note", path });
+            }}
+          />
+        ) : null
+      }
     </View>
   );
 }

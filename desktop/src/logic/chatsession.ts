@@ -6,8 +6,9 @@
 import type { ChatEvent, MessageReceipt, OperadClient, StreamEvent, TaskDetail, TaskSummary } from "../api/operad-api";
 import { outgoing, replyRuns, turnStartIn, type Chip } from "./botfield";
 import { changeOf, chatRefusalLine, type MenuList } from "./botmenu";
+import { touchesModels, type Change } from "./changes";
 import { draftToSend, withSent } from "./chatpage";
-import { applyEvent, chatView, followChat, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "./chatstate";
+import { applyEvent, chatView, followChat, withEarlier, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "./chatstate";
 import { perFrame, type PerFrame, type Schedule } from "./frames";
 import { messageOf } from "./host";
 import { takeForSend, type FieldValue } from "./sendfield";
@@ -32,6 +33,9 @@ export type DetailLoad =
   | { readonly state: "loading" }
   | { readonly state: "loaded"; readonly value: TaskDetail }
   | { readonly state: "failed"; readonly message: string };
+
+/** How many messages the page reads at first, and each time it reads older ones. */
+export const CHAT_PAGE = 40;
 
 /** The next display frame. */
 export const nextFrame: Schedule = (run) => {
@@ -70,8 +74,8 @@ export type Sent =
 
 /** The parts of a task's detail a page shows: what differs elsewhere (the state, the time of the last change) changes nothing shown. */
 function shownOfDetail(detail: TaskDetail, reports: boolean): unknown {
-  const { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt } = detail;
-  return { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt, ...(reports ? { reports: detail.reports, result: detail.result } : {}) };
+  const { check, review, links, chain, mayAccept, folder, brief, instructions, instructionMessages, createdAt } = detail;
+  return { check, review, links, chain, mayAccept, folder, brief, instructions, instructionMessages, createdAt, ...(reports ? { reports: detail.reports, result: detail.result } : {}) };
 }
 
 // Whether an event can stand for a new report: the server sends no event of its own for one, so the task is read
@@ -103,7 +107,13 @@ export class ChatSession {
   readonly turnStartedAt: () => number | null;
 
   private readonly stop = new AbortController();
+  /** The read of older messages under way. */
+  private reading: Promise<void> | undefined;
   private readonly events: PerFrame<StreamEvent<ChatEvent>>;
+  /** Counts the reads and choices of the chat's settings: only the newest one's answer is shown. */
+  private settingsAsked = 0;
+  /** A list may have arrived while the chat was still being read. */
+  private settingsStale = false;
 
   constructor(
     private readonly cells: Cells,
@@ -135,6 +145,15 @@ export class ChatSession {
       options.schedule ?? nextFrame,
     );
     this.load();
+  }
+
+  /**
+   * Whether an event can follow the making of the task's folder: a round's folder may be made after the task's last
+   * event, and the message the round is given comes next. Only while the task works and no folder is named.
+   */
+  private mayHaveFolder(event: ChatEvent): boolean {
+    const detail = this.cells.untracked(this.detail);
+    return event.type === "message" && this.cells.untracked(this.view)?.task?.state === "working" && detail.state === "loaded" && detail.value.folder === undefined;
   }
 
   /** The page was left: nothing that ends after this is shown. */
@@ -173,11 +192,12 @@ export class ChatSession {
   load(): void {
     this.failure.set(undefined);
     const stop = this.stop.signal;
-    void this.client.readChat(this.chat, stop).then(
+    void this.client.readChat(this.chat, { limit: String(CHAT_PAGE) }, stop).then(
       (read) => {
         if (stop.aborted) return;
         this.view.set(chatView(read));
         this.noteOwnTask();
+        if (this.settingsStale) void this.readSettings();
         if (read.task !== undefined) this.loadDetail(read.task.id);
         void followChat({
           client: this.client,
@@ -190,7 +210,7 @@ export class ChatSession {
             this.events.push(event);
             if (event.data.type === "question-end") this.options.onQuestionEnd?.(event.data.question);
             if (event.data.type === "task") this.loadDetail(event.data.task.id);
-            else if (this.options.reports === true && read.task !== undefined && mayHaveReported(event.data)) this.loadDetail(read.task.id);
+            else if (read.task !== undefined && ((this.options.reports === true && mayHaveReported(event.data)) || this.mayHaveFolder(event.data))) this.loadDetail(read.task.id);
           },
           onState: (state) => {
             this.live.set(state);
@@ -202,6 +222,52 @@ export class ChatSession {
         if (!stop.aborted) this.failure.set(messageOf(error));
       },
     );
+  }
+
+  /**
+   * Reads the messages before those the page holds, when the server left some out: the next few, or all of
+   * them for a page that goes to a place among them. A read that fails changes nothing: the next ask tries again.
+   */
+  readEarlier(all = false): Promise<void> {
+    // One read at a time; one that wants everything goes on after the one under way.
+    if (this.reading !== undefined) return all ? this.reading.then(() => this.readEarlier(true)) : this.reading;
+    const now = this.cells.untracked(this.view);
+    const first = now?.messages[0];
+    if (now?.earlier !== true || first === undefined || this.aborted) return Promise.resolve();
+    this.reading = this.client
+      .readChat(this.chat, { before: first.id, ...(all ? {} : { limit: String(CHAT_PAGE) }) }, this.stop.signal)
+      .then(
+        (read) => {
+          if (!this.aborted) this.change((held) => withEarlier(held, read));
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        this.reading = undefined;
+      });
+    return this.reading;
+  }
+
+  /** The app's change stream said something: what the model menu offers is read again when a list may have arrived. */
+  changed(change: Change): void {
+    if (touchesModels(change)) void this.readSettings();
+  }
+
+  /** Reads what the chat runs with and offers; its messages come from its own stream. A chat with no choices is left alone. */
+  private async readSettings(): Promise<void> {
+    const now = this.cells.untracked(this.view);
+    this.settingsStale = now === undefined;
+    if (now?.settings === undefined) return;
+    const asked = ++this.settingsAsked;
+    try {
+      // One message is enough: the settings are the chat's, whichever of its messages come with them.
+      const { settings } = await this.client.readChat(this.chat, { limit: "1" }, this.stop.signal);
+      if (this.aborted || asked !== this.settingsAsked || settings === undefined) return;
+      // An answer that offers the same draws nothing again.
+      if (JSON.stringify(this.cells.untracked(this.view)?.settings) !== JSON.stringify(settings)) this.change((view) => withSettings(view, settings));
+    } catch {
+      // The menu stays as it is.
+    }
   }
 
   /** Reads the task's detail and the tasks that wait for it; an answer that differs only in what the page does not show changes nothing. */
@@ -333,6 +399,8 @@ export class ChatSession {
     this.refusal.set(undefined);
     try {
       const settings = await this.client.changeChatSettings(this.chat, changeOf(list, value), this.stop.signal);
+      // A read of the settings made before this answer may be older than the choice.
+      this.settingsAsked += 1;
       if (!this.aborted) this.change((now) => withSettings(now, settings));
     } catch (error) {
       this.refuse(error);

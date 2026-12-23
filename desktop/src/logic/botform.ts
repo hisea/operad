@@ -1,8 +1,8 @@
 // The New bot page and a bot's settings (boards BotNew, BotNewErrors, BotSettings, BotSettingsEnd): what the form
 // holds, which values it sends, where a refusal goes. Plain logic; app/botform.tsx draws it.
 //
-// What can be chosen comes from the options route, read once when the page opens. A change of the lists that comes in
-// later (another bot made, the options read again) never touches what the person typed: the draft is the form's own.
+// What can be chosen comes from the options route, read when the page opens and again when the change stream says an
+// agent's list of models arrived. A later read never touches what the person typed or chose: the draft is the form's own.
 // An answer is taken only while the page is the one that asked: leaving the page, or a new server (a new page), makes
 // every answer under way late, and a late answer changes nothing.
 import {
@@ -18,6 +18,7 @@ import {
   type ReviewStarted,
   type SkillOption,
 } from "../api/operad-api";
+import { Answers, touchesModels, type Change } from "./changes";
 import { addBody, removedBody, switchedBody } from "./botservers";
 import { WORDS } from "./words";
 
@@ -431,7 +432,9 @@ export class NewBotForm {
   problems: Problems = NO_PROBLEMS;
   busy = false;
   private live = true;
-  private reads = 0;
+  private readonly answers = new Answers();
+  /** A model's name was typed: the row stays a field, also when the agent's list arrives. */
+  private typedModel = false;
 
   constructor(
     private readonly client: NewBotClient,
@@ -441,19 +444,42 @@ export class NewBotForm {
 
   /** Reads what can be chosen. The draft is made once, by the first answer; a later read changes the choices, not what was typed. */
   async load(): Promise<void> {
-    this.reads += 1;
-    const ticket = this.reads;
     this.loadFailed = undefined;
+    await this.read((error) => {
+      this.loadFailed = error instanceof Error ? error.message : String(error);
+    });
+  }
+
+  /** The change stream said something: the choices are read again when a list of models may have arrived. */
+  changed(change: Change): void {
+    // A read behind the person's back that fails leaves the form as it is.
+    if (touchesModels(change)) void this.read(undefined);
+  }
+
+  private async read(failed: ((error: unknown) => void) | undefined): Promise<void> {
+    const ticket = this.answers.ticket();
     try {
       const options = await this.client.readBotOptions();
-      if (!this.live || ticket !== this.reads) return;
+      if (!this.live || !this.answers.accept(ticket)) return;
       this.options = options;
+      this.loadFailed = undefined;
       this.draft ??= startingDraft(options);
     } catch (error) {
-      if (!this.live || ticket !== this.reads) return;
-      this.loadFailed = error instanceof Error ? error.message : String(error);
+      if (failed === undefined || !this.live || !this.answers.accept(ticket)) return;
+      failed(error);
     }
     this.onChange();
+  }
+
+  /** The text of the name or of a typed model, as it is typed. */
+  type(key: "name" | "model", text: string): void {
+    if (key === "model" && text !== "") this.typedModel = true;
+    this.choose(key === "name" ? { name: text } : { model: text });
+  }
+
+  /** The Model row is a field to type in. */
+  typesModel(): boolean {
+    return this.typedModel || takesTypedModel(this.agent());
   }
 
   /** Sets what the person chose or typed. A refusal under a row goes when the row changes. */
@@ -472,6 +498,7 @@ export class NewBotForm {
     const options = this.options;
     if (draft === undefined || options === undefined) return;
     const next = afterAgent(draft, options, name);
+    if (name !== draft.agent) this.typedModel = false;
     this.draft = next;
     this.problems = problemsWithout(this.problems, ["agent", ...changedKeys(draft, next)]);
     this.onChange();
@@ -548,7 +575,9 @@ export class BotSettingsForm {
   removing = false;
   private removeBusy = false;
   private live = true;
-  private reads = 0;
+  private readonly answers = new Answers();
+  /** As in the New bot form. */
+  private typedModel = false;
   private queue: Sent[] = [];
   private sending: Sent | undefined;
   private chain: Promise<void> = Promise.resolve();
@@ -566,20 +595,42 @@ export class BotSettingsForm {
   ) {}
 
   async load(): Promise<void> {
-    this.reads += 1;
-    const ticket = this.reads;
+    const ticket = this.answers.ticket();
     this.loadFailed = undefined;
     try {
       const [bot, options] = await Promise.all([this.client.readBot(this.id), this.client.readBotOptions()]);
-      if (!this.live || ticket !== this.reads) return;
-      this.options = options;
+      if (!this.live) return;
+      // The bot is taken also when a later read of the choices has answered already.
       this.bot ??= bot;
       this.draft ??= draftOf(bot);
+      if (this.answers.accept(ticket)) this.options = options;
     } catch (error) {
-      if (!this.live || ticket !== this.reads) return;
+      if (!this.live) return;
       this.loadFailed = error instanceof Error ? error.message : String(error);
     }
     this.onChange();
+  }
+
+  /** As in the New bot form: the choices are read again, the draft stays. */
+  changed(change: Change): void {
+    if (touchesModels(change)) void this.readChoices();
+  }
+
+  private async readChoices(): Promise<void> {
+    const ticket = this.answers.ticket();
+    try {
+      const options = await this.client.readBotOptions();
+      if (!this.live || !this.answers.accept(ticket)) return;
+      this.options = options;
+      this.onChange();
+    } catch {
+      // The form stays as it is.
+    }
+  }
+
+  /** The Model row is a field to type in. */
+  typesModel(): boolean {
+    return this.typedModel || takesTypedModel(this.agent());
   }
 
   agent(): AgentOption | undefined {
@@ -600,6 +651,7 @@ export class BotSettingsForm {
     const draft = this.draft;
     const options = this.options;
     if (draft === undefined || options === undefined) return;
+    if (name !== draft.agent) this.typedModel = false;
     this.apply(draft, afterAgent(draft, options, name));
   }
 
@@ -607,6 +659,7 @@ export class BotSettingsForm {
   type(key: "name" | "model", text: string): void {
     const draft = this.draft;
     if (draft === undefined) return;
+    if (key === "model" && text !== "") this.typedModel = true;
     this.draft = { ...draft, [key]: text };
     this.onChange();
   }

@@ -747,14 +747,15 @@ function shortenHome(text: string, homes: readonly string[]): string {
   return shortened;
 }
 
-/** Shortens the home and masks secrets once, over every string field of every finished check. */
+/** Masks secrets, then shortens the home, over every string field of every finished check. */
 function finishChecks(
   checks: readonly DoctorCheck[],
   secrets: readonly string[],
   homes: readonly string[],
 ): readonly DoctorCheck[] {
   const mask = masker(secrets);
-  const finish = (text: string): string => mask(shortenHome(text, homes));
+  // Before the home is shortened, for a secret that holds its path; after it, for one written with `~`.
+  const finish = (text: string): string => mask(shortenHome(mask(text), homes));
   return checks.map((item) => {
     const fields: [string, unknown][] = Object.entries(item).map(([key, value]) => [
       key,
@@ -856,7 +857,13 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
   } else {
     const listening = checkListenAddresses(listen.addresses, options.interfaces);
     checks.push(
-      check("listen-settings", "listen settings", listening.ok ? "ok" : "failed", listening.ok ? "valid" : listening.message),
+      check(
+        "listen-settings",
+        "listen settings",
+        listening.ok ? "ok" : "failed",
+        // The entry, not its text: what was typed there is not repeated in an answer.
+        listening.ok ? "valid" : `cannot listen on addresses[${listening.index}]: ${listening.reason}`,
+      ),
     );
   }
   checks.push(tailnet);
@@ -916,6 +923,11 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
       continue;
     }
     const found = findProgramPath(program, options.path === undefined ? {} : { path: options.path });
+    // An agent that is there only by default may well not be installed: nothing has failed.
+    if (found === undefined && agents.settings.noFile === true) {
+      checks.push(check("agent", label, "off", "not installed", { agent: name, program }));
+      continue;
+    }
     const failure = name === "claude" && found !== undefined ? readClaudeSdkFailure(home) : undefined;
     checks.push(
       check(

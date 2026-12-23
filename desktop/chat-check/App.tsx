@@ -7,6 +7,7 @@ import { host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
 import { builds, ChatPage, selectedTexts } from "../app/chat";
+import { changes } from "../app/changes";
 import { forgetTasks, noteTasks } from "../app/taskbook";
 import { started } from "../app/motion";
 import { chipBuilds } from "../app/taskchip";
@@ -21,6 +22,8 @@ host.on("known", (payload) => {
   if (Array.isArray(payload)) noteTasks(payload as unknown as readonly TaskSummary[]);
 });
 host.on("forget", () => forgetTasks());
+// The app's change stream says an agent's list of models arrived.
+host.on("models", () => changes.emit({ events: [{ type: "agents" }], reconnected: false }));
 
 host.on("ask-selection", () => {
   void selectedTexts().then((texts) => host.post("selected", texts));

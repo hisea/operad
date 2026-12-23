@@ -55,11 +55,13 @@ export function requestWorld(
   served: () => readonly ServedProject[],
   agentNames: readonly string[],
   models?: ModelCatalog,
+  defaultAgent?: () => string | undefined,
 ): ProjectRequestWorld {
   return {
     home,
     agentNames,
     ...(models === undefined ? {} : { models }),
+    ...(defaultAgent === undefined ? {} : { defaultAgent }),
     served: () =>
       served().map((project) => ({
         id: project.id,
@@ -78,7 +80,7 @@ export function requestWorld(
 
 function worldOf(context: ToolContext): ProjectRequestWorld {
   if (context.home === undefined) throw new ToolRefused("projects cannot be added on this server");
-  return requestWorld(context.home, () => context.served, context.agentNames ?? [], context.models);
+  return requestWorld(context.home, () => context.served, context.agentNames ?? [], context.models, context.defaultAgent);
 }
 
 /** `~` is the person's own home folder; any other folder is named whole. */

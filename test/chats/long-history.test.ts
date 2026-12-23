@@ -33,11 +33,11 @@ function replied(chat: string, at: number, replyTo: readonly string[]): NewFact 
   };
 }
 
-const asked = (chat: string, id: string): NewFact => ({
+const asked = (chat: string, id: string, after = ""): NewFact => ({
   kind: QUESTION_FACT,
   cause: "test:asked",
   object: object(chat),
-  payload: questionFactPayload({ id, prompt: `may ${id}?` }, {}, ""),
+  payload: questionFactPayload({ id, prompt: `may ${id}?` }, {}, after),
 });
 
 const answered = (chat: string, id: string): NewFact => ({
@@ -94,6 +94,7 @@ describe("what is read of the chats grows with what is asked for, not with their
     ["the open questions of every chat", (chats) => chats.openQuestions()],
     ["the open questions of a chat with none", (chats) => chats.openQuestions("long")],
     ["the last thing said of a chat", (chats) => chats.latestMessage("long")],
+    ["the newest messages of a chat", async (chats) => expect((await chats.part("long", { limit: 4 }))?.chat.messages).toHaveLength(4)],
     ["a message stored in a chat", (chats) => chats.post("long", { text: "more" })],
     ["a message offered to a reply that does not run", async (chats) => expect(await chats.deliver("long", "more")).toBe(false)],
     ["a message put to wait when no reply runs", async (chats) => expect(await chats.enqueue("long", { text: "more" })).toBeUndefined()],
@@ -125,6 +126,35 @@ describe("what is read of the chats grows with what is asked for, not with their
     const few = await reads(10);
     // Ten times the history: not one fact more.
     expect(await reads(100)).toBe(few);
+  });
+});
+
+describe("a chat read in parts", () => {
+  test("each part has its own messages and questions, says whether older ones were left out, and the parts are the chat", async () => {
+    const { store, chats, open } = await setup();
+    open("one");
+    // A question asked among the first messages and answered after the last; one still open; one that waits.
+    store.append([said("one", 0), asked("one", "early", "one-m0"), said("one", 1), replied("one", 2, ["one-m1"]), said("one", 3), asked("one", "late", "one-m3"), answered("one", "late")]);
+    store.append([said("one", 4), answered("one", "early"), asked("one", "open")]);
+    const whole = await chats.get("one");
+    const read = async (ask: { limit?: number; before?: string }) => {
+      const part = await chats.part("one", ask);
+      return {
+        messages: part?.chat.messages.map((message) => message.id),
+        answered: part?.chat.answered.map((question) => [question.id, question.after]),
+        pending: part?.chat.pending.map((question) => question.id),
+        earlier: part?.earlier,
+      };
+    };
+    expect(await read({ limit: 2 })).toEqual({ messages: ["one-m3", "one-m4"], answered: [["late", "one-m3"]], pending: ["open"], earlier: true });
+    expect(await read({ limit: 2, before: "one-m3" })).toEqual({ messages: ["one-m1", "one-m2"], answered: [], pending: ["open"], earlier: true });
+    expect(await read({ limit: 2, before: "one-m1" })).toEqual({ messages: ["one-m0"], answered: [["early", "one-m0"]], pending: ["open"], earlier: false });
+    expect(await read({ before: "one-m3" })).toMatchObject({ messages: ["one-m0", "one-m1", "one-m2"], earlier: false });
+    expect(await read({ limit: 50 })).toMatchObject({ messages: whole?.messages.map((message) => message.id), earlier: false });
+    expect((await chats.part("one", {}))?.chat).toEqual(whole);
+    await expect(chats.part("one", { before: "nobody" })).rejects.toThrow("has no message");
+    expect(await chats.part("none", { limit: 1 })).toBeUndefined();
+    store.close();
   });
 });
 

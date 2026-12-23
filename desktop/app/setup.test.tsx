@@ -3,6 +3,7 @@
 // manual: a wait moves it, no test waits in real time.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 import { bot } from "../test/fixtures";
+import { FIRST_PAGE_LIMIT_MS } from "../src/logic/keeprunning";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -37,6 +38,8 @@ interface World {
   git: { installed: boolean; installCommand?: string };
   /** The read of the agents fails with this status. */
   agentsStatus?: number;
+  /** How long the read of the agents takes, on the app's clock. */
+  agentsDelay?: number;
   agentReads: number;
   bots: unknown[];
   projects: unknown[];
@@ -76,7 +79,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/settings/agents/usage`]: () => ({ body: { usage: [] } }),
     [`GET ${origin}/v1/settings/agents`]: () => {
       w.agentReads += 1;
-      return w.agentsStatus === undefined ? { body: { agents: w.agents, git: w.git } } : { status: w.agentsStatus, body: { message: "no" } };
+      const delay = w.agentsDelay ?? 0;
+      return w.agentsStatus === undefined ? { delay, body: { agents: w.agents, git: w.git } } : { status: w.agentsStatus, delay, body: { message: "no" } };
     },
     [`GET ${origin}/v1/terminals`]: () => ({ body: { terminals: w.terminals } }),
     [`POST ${origin}/v1/terminals`]: (request) => {
@@ -91,6 +95,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
 }
 
 interface Launch {
+  /** Routes that stand in place of the world's own. */
+  readonly network?: Record<string, (request: StubRequest) => StubResponse>;
   readonly width?: number;
   readonly colorScheme?: "light" | "dark";
   readonly languages?: string[];
@@ -104,7 +110,7 @@ async function launch(w: World, options: Launch = {}) {
     colorScheme: options.colorScheme ?? "light",
     clock: {},
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
+    network: { ...routes(w, LOCAL), ...routes(w, REMOTE), ...options.network },
     modules: {
       os: { homedir: () => HOME },
       "fs/promises": {
@@ -132,7 +138,6 @@ async function launch(w: World, options: Launch = {}) {
         "Keychain.set": () => undefined,
         "Keychain.delete": () => undefined,
       },
-      "nsh/base": { "AlertDialog.show": () => ({ action: "yes" }) },
       "nsh/desktop": { "Tray.set": () => undefined, "Menu.popup": () => Promise.resolve() },
     },
   });
@@ -265,6 +270,38 @@ test("on a computer connected to a server elsewhere there is no Log in: the comm
   expect(app.texts()).toContain("Run this in Terminal, then come back.");
 });
 
+test("a switch of servers: a read of the server before that is answered afterwards leaves the new server's rows", async () => {
+  const w = world([agent("claude", "needs-login")]);
+  const late = JSON.stringify({ agents: [agent("claude", "logged-in")], git: w.git });
+  let reads = 0;
+  let remoteBots = 0;
+  const app = await launch(w, {
+    network: {
+      [`GET ${LOCAL}/v1/settings/agents`]: () => {
+        reads += 1;
+        return { body: "", parts: [{ delay: 5_000, body: late }] };
+      },
+      [`GET ${REMOTE}/v1/bots`]: () => {
+        remoteBots += 1;
+        return { body: { bots: w.bots } };
+      },
+    },
+  });
+  await app.waitFor("id:nav:server");
+  await app.waitUntil(() => reads > 0);
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => settings(w)["address"] === REMOTE && remoteBots > 0);
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:agent:claude:state");
+  expect(app.texts()).toContain("Needs login");
+  await app.clock?.runFor(5_000);
+  expect(app.texts()).toContain("Needs login");
+  expect(app.texts()).not.toContain("Logged in");
+});
+
 test("Skip ends the page for good on this server, and keeps the other keys", async () => {
   const w = world();
   const app = await shown(w);
@@ -361,3 +398,28 @@ test("Settings has the section Agents with the same card, and Log in from it ope
   await app.press("id:agent:codex:log-in");
   await app.waitFor("id:screen:x1");
 });
+
+// A home the app was never opened on: it asks first, and after the yes stays until Get started can be shown.
+for (const read of [
+  { what: "the agents are read", status: undefined, delay: 2_000, setup: true },
+  { what: "the limit, when the agents cannot be read", status: 500, delay: 0, setup: false },
+]) {
+  test(`after Yes on the first open the dialog stays until ${read.what}`, async () => {
+    const w = world();
+    w.files.delete(SETTINGS);
+    w.files.delete(SERVE);
+    w.agentsDelay = read.delay;
+    if (read.status !== undefined) w.agentsStatus = read.status;
+    const app = await launch(w);
+    await app.press("id:keep-yes");
+    // The install has answered; the server it started is written now.
+    w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+    await app.wait(50);
+    await app.waitFor("id:nav:inbox");
+    // Connected, and still busy shortly before what ends it.
+    await app.wait((read.setup ? read.delay : FIRST_PAGE_LIMIT_MS) - 1_000);
+    expect(app.shows("id:keep-dot")).toBe(true);
+    await app.waitUntil(() => !app.shows("id:keep-running"));
+    expect(app.shows("id:setup")).toBe(read.setup);
+  });
+}
