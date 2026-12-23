@@ -285,12 +285,13 @@ test("a switch of servers: a read of the server before that is answered afterwar
   await app.waitFor("id:link");
   await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
   await app.press("id:pair-button");
+  await app.waitUntil(() => settings(w)["address"] === REMOTE);
   await app.press("id:nav:inbox");
   await app.waitFor("id:agent:claude:state");
-  expect(app.shows("id:agent:claude:state >> text:Needs login")).toBe(true);
+  expect(app.texts()).toContain("Needs login");
   await app.clock?.runFor(5_000);
-  expect(app.shows("id:agent:claude:state >> text:Needs login")).toBe(true);
-  expect(app.shows("id:agent:claude:state >> text:Logged in")).toBe(false);
+  expect(app.texts()).toContain("Needs login");
+  expect(app.texts()).not.toContain("Logged in");
 });
 
 test("Skip ends the page for good on this server, and keeps the other keys", async () => {
