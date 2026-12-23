@@ -6,8 +6,10 @@ import {
   AgentList,
   agentRows,
   anyUsable,
+  botCardKind,
   endsSetup,
   missingGit,
+  readyAgent,
   serverPlace,
   setupRows,
   setupServer,
@@ -75,6 +77,15 @@ describe("which state gives which row", () => {
   test("a bot can be made once an agent is logged in or its state cannot be told", () => {
     const usable: Readonly<Record<AgentState, boolean>> = { "logged-in": true, unknown: true, "needs-login": false, "not-installed": false, checking: false };
     for (const [state, expected] of Object.entries(usable) as [AgentState, boolean][]) expect([state, anyUsable(rows(agent("claude", state)))]).toEqual([state, expected]);
+  });
+
+  test("the first bot's card has Create on the first agent that is logged in, else the New bot button", () => {
+    const cases: readonly (readonly [string, readonly AgentRow[], string, string | undefined])[] = [
+      ["the first logged in of the boards' order", rows(agent("codex", "logged-in"), agent("claude", "needs-login"), agent("pi", "logged-in")), "create", "codex"],
+      ["a state that cannot be told is not logged in", rows(agent("claude", "unknown")), "new-bot", undefined],
+      ["none ready", rows(agent("claude", "not-installed"), agent("pi", "needs-login")), "blocked", undefined],
+    ];
+    for (const [name, found, kind, ready] of cases) expect([name, botCardKind(found), readyAgent(found)]).toEqual([name, kind, ready]);
   });
 
   test("git's line is there only when the server says git is missing", () => {

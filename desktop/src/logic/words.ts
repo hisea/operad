@@ -500,6 +500,20 @@ const en = {
   botIsAChat: "A bot is a chat with an agent that keeps its memory.",
   askForProject: "Then ask the bot to add a project: give it the folder.",
   logInFirst: "Log in to one agent first.",
+  // ADR 0002 D2: the first run's bot and a bot's empty Main chat (owner, 2026-12-23).
+  assistant: "Assistant",
+  botReady: (name: string): string => `${name} is ready`,
+  writeBelow: "Write to it below, or start with one of these.",
+  noMessage: "No message yet",
+  firstMake: "Make something new",
+  firstMakeLine: "Say what you want. No code needed.",
+  firstMakeStart: "I want to make ",
+  firstProject: "Add a project",
+  firstProjectLine: "Give it a folder. It opens tasks there and follows them.",
+  firstProjectStart: "Add the project in the folder ",
+  firstSchedule: "Do something on a schedule",
+  firstScheduleLine: "Every morning, a summary of what was merged.",
+  firstScheduleStart: "Every morning at 9, ",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -886,6 +900,19 @@ const zhHans: Words = {
   botIsAChat: "Bot 是和一个 Agent 的对话，它会保留记忆。",
   askForProject: "然后让 Bot 添加一个项目：把文件夹告诉它。",
   logInFirst: "请先登录一个 Agent。",
+  assistant: "助手",
+  botReady: (name: string): string => `${name} 已就绪`,
+  writeBelow: "在下面给它写消息，或者从这几项开始。",
+  noMessage: "还没有消息",
+  firstMake: "做个新东西",
+  firstMakeLine: "说说你想要什么，不需要懂代码。",
+  firstMakeStart: "我想做一个",
+  firstProject: "添加一个项目",
+  firstProjectLine: "给它一个文件夹。它会在那里开任务并跟进。",
+  firstProjectStart: "添加这个文件夹里的项目：",
+  firstSchedule: "定时做一件事",
+  firstScheduleLine: "每天早上，总结合并了什么。",
+  firstScheduleStart: "每天早上 9 点，",
 };
 
 /** The weekdays' names, Monday first (1 to 7 in the API). */

@@ -16,6 +16,7 @@ import {
   hasEffort,
   newBotBody,
   NewBotForm,
+  type NewBotStart,
   NO_PROBLEMS,
   problemsAfter,
   refusalLine,
@@ -223,7 +224,7 @@ describe("the skills", () => {
 });
 
 describe("the New bot form", () => {
-  function newForm(overrides: { readBotOptions?: () => Promise<BotOptions>; makeBot?: (body: NewBot) => Promise<Bot> } = {}) {
+  function newForm(overrides: { readBotOptions?: () => Promise<BotOptions>; makeBot?: (body: NewBot) => Promise<Bot>; start?: NewBotStart } = {}) {
     const made: NewBot[] = [];
     const createdBots: Bot[] = [];
     let changes = 0;
@@ -241,9 +242,36 @@ describe("the New bot form", () => {
         changes += 1;
       },
       (bot) => createdBots.push(bot),
+      overrides.start,
     );
     return { form, made, createdBots, changes: () => changes };
   }
+
+  test("the first run's form starts with its name and agent and sends what the New bot page sends", async () => {
+    const start: NewBotStart = { name: "助手", agent: "codex", fields: ["name", "agent"] };
+    const first = newForm({ start });
+    await first.form.load();
+    await first.form.create();
+    const page = newForm();
+    await page.form.load();
+    page.form.type("name", "助手");
+    page.form.chooseAgent("codex");
+    await page.form.create();
+    expect(first.made).toEqual(page.made);
+    expect(first.made[0]).toMatchObject({ name: "助手", agent: "codex" });
+    // An agent the server does not list: its first.
+    const other = newForm({ start: { ...start, agent: "nobody" } });
+    await other.form.load();
+    expect(other.form.draft?.agent).toBe(OPTIONS.agents[0]?.name);
+  });
+
+  test("a refusal of a row the first run's card does not have stands above the buttons", async () => {
+    const refusal = new OperadApiError(400, "no such folder", "folder");
+    const { form } = newForm({ start: { name: "Assistant", agent: "claude", fields: ["name", "agent"] }, makeBot: () => Promise.reject(refusal) });
+    await form.load();
+    await form.create();
+    expect(form.problems).toEqual({ fields: {}, form: "no such folder" });
+  });
 
   test("what is typed stays when the options are read again", async () => {
     const { form } = newForm();

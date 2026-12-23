@@ -59,6 +59,8 @@ export function Button(props: {
   readonly testID?: string;
   readonly kind?: ButtonKind;
   readonly sm?: boolean;
+  /** 32px high, beside a field of that height. */
+  readonly tall?: boolean;
   /** It takes no press and is drawn dimmed (the theme's `opacity-disabled`, 0.45). */
   readonly disabled?: boolean;
   /** The name a screen reader hears, when the label alone does not tell which one it is (a Remove on each row of a list). */
@@ -69,7 +71,7 @@ export function Button(props: {
   readonly onRef?: (el: ViewRef) => void;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
-  const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*10)]" : "h-(--size-control) px-[calc(var(--u)*12)]";
+  const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*10)]" : `${props.tall === true ? "h-[calc(var(--u)*32)]" : "h-(--size-control)"} px-[calc(var(--u)*12)]`;
   return (
     <BaseButton
       testID={props.testID}

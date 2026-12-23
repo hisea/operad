@@ -39,6 +39,7 @@ import { loadedListWidth } from "./listedge";
 import { editorCalls, mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
 import { editorCallsWith } from "./editor";
+import { dropFirstBot, firstBot } from "./firstbot";
 import { SetupPage } from "./setup";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
 import { BotShell } from "./botshell";
@@ -466,6 +467,7 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
     projectCount.set(undefined);
     setupDone.set(undefined);
     setupFor = undefined;
+    dropFirstBot();
     agents.set(undefined);
     loginTerminal.set(undefined);
     forgetTasks();
@@ -592,6 +594,12 @@ function openPage(target: Route): void {
 function openNewBot(): void {
   const here = route();
   openPage({ page: "botnew", back: here.page === "botnew" ? here.back : here });
+}
+
+/** The first run's bot is made: its chat opens, unless the person went elsewhere while it was made. */
+function openFirstBot(bot: Bot): void {
+  void readBots().catch(() => undefined);
+  if (untracked(route).page === "inbox") openPage({ page: "bot", bot: bot.id, name: bot.name, chat: bot.chat });
 }
 
 /** Shift+Command+P and Control+Shift+P: the list comes, or goes. It does not come over a dialog that waits for an answer. */
@@ -866,6 +874,7 @@ function Page(props: { readonly client: OperadClient }) {
               onLogIn={(command) => void logIn(command)}
               onSkip={endSetup}
               onNewBot={openNewBot}
+              firstBot={(agent) => firstBot(props.client, agent, openFirstBot)}
             />
           );
         }

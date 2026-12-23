@@ -797,3 +797,21 @@ test("a bot's chat read again puts an answered question after the message before
   expect(app.texts()).toContain("Answered: Add");
   expect(placed(app, PLACES)).toEqual(PLACES);
 });
+
+test("an empty Main chat says the bot is ready with three rows; a press starts a message and sends nothing, and the rows go with the first one", async () => {
+  const w = botWorld({}, []);
+  w.answers[`/v1/chats/${CHAT}/messages`] = () => ({ body: { chat: CHAT, delivered: true, message: person("m1", "Every morning at 9, the merges") } });
+  const app = await openBot(w);
+  await app.waitFor("id:first-chat >> text:Telegram is ready");
+  for (const word of ["Write to it below, or start with one of these.", "Make something new", "Add a project", "Do something on a schedule"]) {
+    expect(app.shows(`id:first-chat >> text:${word}`)).toBe(true);
+  }
+  await app.press("id:first:schedule");
+  expect(app.value("id:draft")).toBe("Every morning at 9, ");
+  // The field has the keyboard, with the cursor after the start.
+  await app.keyboard.press("x");
+  expect(app.value("id:draft")).toBe("Every morning at 9, x");
+  expect(callsTo(w, "POST", `/v1/chats/${CHAT}/messages`)).toHaveLength(0);
+  await app.press("id:send");
+  await app.waitFor("id:first-chat", { state: "gone" });
+});

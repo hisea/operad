@@ -63,8 +63,8 @@ The result in `dist/desktop/` carries the server and Bun. The published download
    - **Log in** opens the **Terminal** page and runs the agent's own login command there. The row changes by itself once the login is done. When the server is on another computer there is no **Log in**: the row gives the command to copy and run there.
    - An agent that is not installed has its install command with **Copy**. Run it in Terminal, then come back. pi comes with operad.
    - When git is missing, the page says so, on a Mac with the command that installs it.
-3. Press **New bot**, give a name, choose an agent and press **Create**. The button works once one agent is logged in. **Skip** leaves the page instead; it does not come back once skipped, or once there is a bot or a project. The same list is in **Settings**, under **Agents**.
-4. Ask the bot to add a project: give it the folder. It proposes the folder, the test command and the agent. Nothing changes until the person chooses **Add**.
+3. Make the first bot. Once an agent is logged in, **New bot** on the same page already holds a name, **Assistant**, and that agent: press **Create**, or change either first. The bot's chat opens. Its access, folder and the rest are those of a new bot that nothing was chosen for. **Skip** leaves the page instead; it does not come back once skipped, or once there is a bot or a project. The same list is in **Settings**, under **Agents**.
+4. Ask the bot to add a project: give it the folder. It proposes the folder, the test command and the agent. Nothing changes until the person chooses **Add**. The new chat's row **Add a project** starts that message ([Bots](bots.md)).
 5. Tell the bot which project and what should change. It opens the tasks.
 6. A task that waits for the person is in the **Inbox**. **Done** accepts it; a message sends it back to work.
 

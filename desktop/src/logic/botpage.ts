@@ -157,7 +157,8 @@ export function botList(page: BotPage, options: ListOptions): BotList {
   const tasks = taskRows(page, now);
   const shown = options.expanded === true ? tasks : tasks.slice(0, TASKS_SHOWN);
   const { main } = page;
-  const mainLine = chatLine(main, main.lastLine);
+  // Before its first message the bot's own chat says so; a server gives neither a line nor a time of it then.
+  const mainLine = chatLine(main, main.lastLine) ?? (main.lastAt === undefined ? ({ kind: "text", text: WORDS.noMessage } as const) : undefined);
   return {
     main: {
       chat: "",
