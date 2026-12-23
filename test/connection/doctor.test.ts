@@ -125,13 +125,21 @@ describe("the doctor over HTTP and as a tool", () => {
     open = undefined;
   });
 
-  test("no made secret from any settings file appears in the answer or a log", async () => {
+  test("no made secret appears in the answer, while long ids and names do", async () => {
     const { f } = await doctorFixture();
     const secret = "made-secret-value-261222-abcdef";
+    const longProject = "project-id-longer-than-twenty";
+    const longBot = "bot-name-longer-than-twenty";
     writeFileSync(join(f.root, "agents.json"), JSON.stringify({ agents: { pi: { model: secret } } }));
-    writeFileSync(join(f.root, "bots.json"), JSON.stringify({ bots: { helper: { name: secret, folder: secret, agent: "pi" } } }));
-    writeFileSync(join(f.root, "projects.json"), JSON.stringify({ projects: { [secret]: { path: secret } } }));
-    writeFileSync(join(f.root, "listen.json"), JSON.stringify({ addresses: [secret] }));
+    writeFileSync(
+      join(f.root, "bots.json"),
+      JSON.stringify({ bots: { helper: { name: longBot, folder: longBot, agent: "pi", model: secret } } }),
+    );
+    writeFileSync(
+      join(f.root, "projects.json"),
+      JSON.stringify({ projects: { [longProject]: { path: longProject, token: secret } } }),
+    );
+    writeFileSync(join(f.root, "listen.json"), JSON.stringify({ token: secret }));
     writeFileSync(join(f.root, "tailnet.json"), JSON.stringify({ allowUsers: [secret] }));
     writeFileSync(join(f.root, "telegram.json"), JSON.stringify({ bot: secret }));
     writeFileSync(join(f.root, "desktop-updates.json"), JSON.stringify({ project: secret, sign: secret }));
@@ -140,11 +148,14 @@ describe("the doctor over HTTP and as a tool", () => {
     chmodSync(join(f.root, "secrets"), 0o700);
     writeFileSync(join(f.root, "secrets", "telegram.json"), JSON.stringify({ token: secret }), { mode: 0o600 });
     writeFileSync(join(f.root, "secrets", "desktop-updater.secret"), secret, { mode: 0o600 });
-    mkdirSync(join(f.root, secret, ".operad"), { recursive: true });
-    writeFileSync(join(f.root, secret, ".operad", "project.json"), JSON.stringify({ checks: [secret] }));
+    mkdirSync(join(f.root, longProject, ".operad"), { recursive: true });
+    writeFileSync(join(f.root, longProject, ".operad", "project.json"), JSON.stringify({ checks: [secret] }));
 
     const answer = await f.api.readDoctor();
-    expect(JSON.stringify(answer)).not.toContain(secret);
+    const answerText = JSON.stringify(answer);
+    expect(answerText).not.toContain(secret);
+    expect(answerText).toContain(longProject);
+    expect(answerText).toContain(longBot);
     const viaTool = await toolCall(f, f.session, "doctor");
     expect(JSON.stringify(viaTool)).not.toContain(secret);
     expect(f.logged.join("\n")).not.toContain(secret);
@@ -152,14 +163,28 @@ describe("the doctor over HTTP and as a tool", () => {
     open = undefined;
   });
 
-  test("bots and leads get the doctor tool; a task's agent and a review do not", async () => {
+  test("bots and leads get the doctor tool; a task's session and a review do not", async () => {
     const { f } = await doctorFixture();
+    const taskId = "261222-t5ce";
+    f.alpha.tasks.open({
+      id: taskId,
+      owner: { type: "project", id: "alpha" },
+      opener: { type: "chat", id: "project-alpha" },
+      message: "do it",
+      rules: { queue: "default", checks: [], doneBy: "accept" },
+    });
     const bot = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
-    const task = createSessionToken(f.store, { session: "261222-t5ce", projects: ["alpha"] }).token;
+    const task = createSessionToken(f.store, { session: taskId, projects: ["alpha"] }).token;
+    const taskGrant = createSessionToken(f.store, { session: "named-like-a-lead", projects: ["alpha"], task: true }).token;
     const review = createSessionToken(f.store, { session: "review:helper", projects: [], bot: "helper" }).token;
+    const leadWithTaskName = createSessionToken(f.store, { session: "261222-t5ce-lead", projects: ["alpha"] }).token;
+    const leadWithTaskWord = createSessionToken(f.store, { session: "task-lead", projects: ["alpha"] }).token;
     expect(await toolNamesOf(f, f.session)).toContain("doctor");
     expect(await toolNamesOf(f, bot)).toContain("doctor");
+    expect(await toolNamesOf(f, leadWithTaskName)).toContain("doctor");
+    expect(await toolNamesOf(f, leadWithTaskWord)).toContain("doctor");
     expect(await toolNamesOf(f, task)).not.toContain("doctor");
+    expect(await toolNamesOf(f, taskGrant)).not.toContain("doctor");
     expect(await toolNamesOf(f, review)).not.toContain("doctor");
     const refusedTask = await toolCall(f, task, "doctor");
     expect(refusedTask.error?.message).toBe('unknown tool "doctor"');

@@ -256,34 +256,94 @@ describe("the doctor's checks and their states", () => {
     });
   }
 
-  test("settings failure messages show paths under the home as ~", async () => {
-    const home = await baseHome();
-    writeFileSync(join(home, "agents.json"), "{");
-    writeFileSync(join(home, "projects.json"), "{");
-    writeFileSync(join(home, "listen.json"), "[]");
-    writeFileSync(join(home, "bots.json"), "[]");
-    writeFileSync(join(home, "telegram.json"), "[]");
-    writeFileSync(join(home, "tailnet.json"), "[]");
-    const checks = await runDoctorChecks(baseOptions(home));
-    const byCode = new Map(checks.map((item) => [item.code, item]));
-    for (const [code, file] of [
-      ["agents-settings", "agents.json"],
-      ["projects-settings", "projects.json"],
-      ["listen-settings", "listen.json"],
-      ["bots-settings", "bots.json"],
-      ["telegram", "telegram.json"],
-      ["tailnet", "tailnet.json"],
-    ] as const) {
-      const text = byCode.get(code)?.text ?? "";
-      expect(text, code).toContain(`~/${file}`);
-      expect(text, code).not.toContain(home);
+  test("a table of failing checks holds no path under the user's home", async () => {
+    const rows: readonly {
+      readonly name: string;
+      readonly setup: (home: string, userHome: string) => void;
+      readonly code: string;
+      readonly detail?: string;
+    }[] = [
+      {
+        name: "earlier home",
+        setup: (home) => {
+          rmSync(join(home, "agents.json"));
+          writeFileSync(join(home, "config.json"), "{}");
+        },
+        code: "home",
+        detail: "belongs to the earlier operad",
+      },
+      {
+        name: "agents settings",
+        setup: (home) => writeFileSync(join(home, "agents.json"), "{"),
+        code: "agents-settings",
+        detail: "~/.operad/agents.json",
+      },
+      {
+        name: "projects settings",
+        setup: (home) => writeFileSync(join(home, "projects.json"), "{"),
+        code: "projects-settings",
+        detail: "~/.operad/projects.json",
+      },
+      {
+        name: "listen settings",
+        setup: (home) => writeFileSync(join(home, "listen.json"), "[]"),
+        code: "listen-settings",
+        detail: "~/.operad/listen.json",
+      },
+      {
+        name: "bots settings",
+        setup: (home) => writeFileSync(join(home, "bots.json"), "[]"),
+        code: "bots-settings",
+        detail: "~/.operad/bots.json",
+      },
+      {
+        name: "telegram settings",
+        setup: (home) => writeFileSync(join(home, "telegram.json"), "[]"),
+        code: "telegram",
+        detail: "~/.operad/telegram.json",
+      },
+      {
+        name: "tailnet settings",
+        setup: (home) => writeFileSync(join(home, "tailnet.json"), "[]"),
+        code: "tailnet",
+        detail: "~/.operad/tailnet.json",
+      },
+      {
+        name: "a brief cannot be read",
+        setup: (home, userHome) => {
+          const repo = join(userHome, "repo");
+          mkdirSync(join(repo, ".operad", "brief", "work.md"), { recursive: true });
+          writeFileSync(join(repo, ".operad", "brief", "review.md"), "review\n");
+          mkdirSync(join(repo, ".git"));
+          writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: "../repo" } } }));
+          writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { pi: {} } }));
+        },
+        code: "project-brief",
+        detail: "cannot be read",
+      },
+    ];
+    for (const row of rows) {
+      const userHome = await tempRoot();
+      const home = join(userHome, ".operad");
+      mkdirSync(home);
+      writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { pi: {} } }));
+      row.setup(home, userHome);
+      const checks = await runDoctorChecks(
+        baseOptions(home, { userHome, host: hostWith({ userHome }) }),
+      );
+      const serialized = JSON.stringify(checks);
+      expect(serialized, row.name).not.toContain(userHome);
+      expect(serialized, row.name).toContain("~");
+      const found = checks.find((item) => item.code === row.code);
+      expect(found?.state, row.name).toBe("failed");
+      if (row.detail !== undefined) expect(found?.text, row.name).toContain(row.detail);
     }
   });
 
   test("a hidden setting's made secret never appears in a check's answer", async () => {
     const home = await baseHome();
     const secret = "made-secret-value-261222-abcdef";
-    writeFileSync(join(home, "listen.json"), JSON.stringify({ addresses: [secret] }));
+    writeFileSync(join(home, "listen.json"), JSON.stringify({ token: secret }));
     writeFileSync(join(home, "tailnet.json"), JSON.stringify({ allowUsers: [secret] }));
     writeFileSync(join(home, "telegram.json"), JSON.stringify({ bot: secret }));
     writeFileSync(join(home, "mcp-secrets.json"), JSON.stringify({ pi: { files: { API_KEY: secret } } }));
@@ -293,14 +353,16 @@ describe("the doctor's checks and their states", () => {
 });
 
 describe("the doctor never blocks the server", () => {
-  test("checks that start a program run side by side and time out", async () => {
+  test("checks that start a program run side by side, time out and abort the service command", async () => {
     const home = await baseHome();
     const clock = manualClock();
     let hostStarted = false;
     let versionStarted = false;
+    let serviceSignal: AbortSignal | undefined;
     const host = hostWith({
-      run: () => {
+      run: (_command, signal) => {
         hostStarted = true;
+        serviceSignal = signal;
         return new Promise(() => undefined);
       },
     });
@@ -322,11 +384,32 @@ describe("the doctor never blocks the server", () => {
     expect(versionStarted).toBe(true);
     expect(clock.pending).toBe(2);
     clock.fireTimeouts();
+    expect(serviceSignal?.aborted).toBe(true);
     const checks = await pending;
     const service = checks.find((item) => item.code === "service");
     const server = checks.find((item) => item.code === "server");
     expect(service).toMatchObject({ state: "failed", text: "the service could not be checked in time" });
     expect(server).toMatchObject({ state: "failed", text: "the version could not be told in time" });
+  });
+
+  test("with the server's version known the version reader is not called", async () => {
+    const home = await baseHome();
+    let called = 0;
+    const checks = await runDoctorChecks(
+      baseOptions(home, {
+        self: { pid: process.pid, port: 8766, startedAt: 1_000, version: "abcdef1234567890" },
+        version: async () => {
+          called += 1;
+          return "other";
+        },
+      }),
+    );
+    expect(called).toBe(0);
+    expect(checks.find((item) => item.code === "server")).toMatchObject({
+      state: "ok",
+      version: "abcdef1234567890",
+      since: 1_000,
+    });
   });
 
   test("inside the server the service check still asks the service host", async () => {
@@ -426,6 +509,18 @@ describe("the doctor never blocks the server", () => {
 });
 
 describe("paths and the command's old lines", () => {
+  test("a longer name that only begins like the home stays as it is", async () => {
+    const parent = await tempRoot();
+    const home = join(parent, "home");
+    mkdirSync(home);
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { claude: {} } }));
+    const bin = join(parent, "home-other", "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+    const checks = await runDoctorChecks(baseOptions(home, { path: bin }));
+    expect(checks.find((item) => item.code === "agent")?.text).toBe(join(bin, "claude"));
+  });
+
   test("paths under the person's home are shown with ~", async () => {
     const parent = await tempRoot();
     const home = join(parent, ".operad");

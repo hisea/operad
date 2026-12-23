@@ -25,18 +25,9 @@ function allTools(): readonly ToolDefinition[] {
   return [...TOOLS, ...SCHEDULE_TOOLS];
 }
 
-const TASK_SESSION = /^(?:\d{6}-[a-z0-9]{4}(?:-\d+)?|task(?:[-_:.]|$))/;
-
-/** True for a task's agent session: a task id or review id, not a lead's name. */
-export function isTaskAgentSession(session: string): boolean {
-  return TASK_SESSION.test(session);
-}
-
 /** Whether this session gets the read-only doctor tool: bots' chats and leads, not a task's agent. */
 export function offersDoctorTool(grant: SessionGrant, taskAgent = false): boolean {
-  if (grant.task === true) return false;
-  if (grant.bot !== undefined) return true;
-  return !taskAgent && !isTaskAgentSession(grant.session);
+  return grant.task !== true && !taskAgent;
 }
 
 /** The tools a session with this grant sees and may call; `taskAgent` is true when its session is a task's. */

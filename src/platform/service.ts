@@ -62,7 +62,7 @@ export interface ServiceHost {
   readonly platform: NodeJS.Platform;
   readonly uid: number;
   readonly userHome: string;
-  run(command: readonly string[]): Promise<{ readonly code: number; readonly out: string }>;
+  run(command: readonly string[], signal?: AbortSignal): Promise<{ readonly code: number; readonly out: string }>;
   write(path: string, text: string, encoding: "utf8" | "utf16le"): void;
   remove(path: string): void;
   exists(path: string): boolean;
@@ -74,7 +74,7 @@ export function realServiceHost(platform: NodeJS.Platform = process.platform, en
     platform,
     uid: process.getuid?.() ?? 0,
     userHome: homedir(),
-    async run(command) {
+    async run(command, signal) {
       try {
         const [name = "", ...rest] = command;
         const program = env?.PATH === undefined ? name : (Bun.which(name, { PATH: env.PATH }) ?? name);
@@ -84,6 +84,7 @@ export function realServiceHost(platform: NodeJS.Platform = process.platform, en
           stderr: "pipe",
           stdin: "ignore",
           ...(env === undefined ? {} : { env: { ...env } }),
+          ...(signal === undefined ? {} : { signal }),
         });
         const [out, err, code] = await Promise.all([
           new Response(child.stdout).text(),
@@ -532,19 +533,19 @@ export async function uninstallService(spec: ServiceSpec, host: ServiceHost): Pr
   }
 }
 
-export async function serviceStatus(spec: ServiceSpec, host: ServiceHost): Promise<ServiceStatus> {
+export async function serviceStatus(spec: ServiceSpec, host: ServiceHost, signal?: AbortSignal): Promise<ServiceStatus> {
   const path = serviceFilePath(spec, host.userHome);
   if (spec.platform === "darwin" && path !== undefined) {
     const installed = host.exists(path);
-    const shown = await host.run(["launchctl", "print", `${domain(host)}/${spec.label}`]);
+    const shown = await host.run(["launchctl", "print", `${domain(host)}/${spec.label}`], signal);
     return { installed, running: shown.code === 0 && /\bpid = \d+/.test(shown.out) };
   }
   if (spec.platform === "linux" && path !== undefined) {
-    const active = await host.run(["systemctl", "--user", "is-active", unitName(spec.label)]);
+    const active = await host.run(["systemctl", "--user", "is-active", unitName(spec.label)], signal);
     return { installed: host.exists(path), running: active.code === 0 && active.out.trim() === "active" };
   }
   if (spec.platform === "win32") {
-    const shown = await host.run(["schtasks", "/Query", "/TN", spec.label, "/FO", "LIST"]);
+    const shown = await host.run(["schtasks", "/Query", "/TN", spec.label, "/FO", "LIST"], signal);
     return { installed: shown.code === 0, running: shown.code === 0 && /Status:\s+Running/i.test(shown.out) };
   }
   return { installed: false, running: false };

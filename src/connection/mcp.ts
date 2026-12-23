@@ -3,7 +3,7 @@
 import { isRecord, messageOf } from "../platform/support.ts";
 import { InvalidToolArguments, validateArguments } from "./arguments.ts";
 import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS } from "./events.ts";
-import { isTaskAgentSession, toolsOffered } from "./offered.ts";
+import { toolsOffered } from "./offered.ts";
 import { isRefusal, type ToolContext } from "./tools.ts";
 
 export const PROTOCOL_VERSION = "2025-06-18";
@@ -48,7 +48,6 @@ export function rpcFailure(id: RpcId | null, code: number, message: string): Rpc
 function isTaskAgent(context: ToolContext): boolean {
   if (context.grant.bot !== undefined) return false;
   const session = context.grant.session;
-  if (isTaskAgentSession(session)) return true;
   if (context.tasks?.get(session) !== undefined) return true;
   return context.served.some((project) => project.projects.tasks.get(session) !== undefined);
 }

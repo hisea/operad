@@ -5,7 +5,7 @@ import { existsSync, statSync } from "node:fs";
 import { lstat, readFile, readdir, stat, statfs } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { AGENT_PROGRAMS, readAgentsSettings, defaultAgentNames, readClaudeSdkFailure } from "../agents/index.ts";
 import { allMcpSecretValues, memoryReadProblem, readHomeBots } from "../bots/index.ts";
 import { findProgramPath } from "../platform/command-program.ts";
@@ -197,37 +197,17 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
-function shownPath(path: string, userHome: string, home?: string): string {
-  const full = resolve(path);
-  const roots = [resolve(userHome), ...(home === undefined ? [] : [resolve(home)])];
-  for (const root of roots) {
-    if (full === root) return "~";
-    if (full.startsWith(`${root}${sep}`)) return `~/${relative(root, full).split(sep).join("/")}`;
-  }
-  return path;
-}
-
-function shownText(text: string, userHome: string, home?: string): string {
-  let shown = text;
-  const roots = [resolve(userHome), ...(home === undefined ? [] : [resolve(home)])];
-  for (const root of roots) {
-    shown = shown.split(`${root}${sep}`).join("~/");
-  }
-  return shown;
-}
-
-function checkStore(home: string, userHome: string): DoctorCheck {
+function checkStore(home: string): DoctorCheck {
   const path = storePath(home);
-  const shown = shownPath(path, userHome, home);
   if (!existsSync(path)) {
-    return check("store", "store", "off", "none yet; the first serve makes it", { path: shown });
+    return check("store", "store", "off", "none yet; the first serve makes it", { path });
   }
   let database: Database | undefined;
   try {
     database = new Database(path, { readonly: true });
     const version = readSchemaVersion(database);
     if (version === undefined) {
-      return check("store", "store", "failed", `${shown} has no schema version`, { path: shown });
+      return check("store", "store", "failed", `${path} has no schema version`, { path });
     }
     if (version !== SCHEMA_VERSION) {
       return check(
@@ -237,16 +217,16 @@ function checkStore(home: string, userHome: string): DoctorCheck {
         version < SCHEMA_VERSION
           ? `schema ${version}, the next serve moves it to ${SCHEMA_VERSION}`
           : `schema ${version} is newer than this build's ${SCHEMA_VERSION}`,
-        { path: shown, schemaVersion: version, expectedVersion: SCHEMA_VERSION },
+        { path, schemaVersion: version, expectedVersion: SCHEMA_VERSION },
       );
     }
     return check("store", "store", "ok", `schema ${version}`, {
-      path: shown,
+      path,
       schemaVersion: version,
       expectedVersion: SCHEMA_VERSION,
     });
   } catch (error) {
-    return check("store", "store", "failed", `${shown} cannot be opened: ${messageOf(error)}`, { path: shown });
+    return check("store", "store", "failed", `${path} cannot be opened: ${messageOf(error)}`, { path });
   } finally {
     database?.close();
   }
@@ -293,7 +273,6 @@ function joinedNodes(home: string): readonly string[] {
 
 async function tailnetCheck(
   home: string,
-  userHome: string,
   platform: NodeJS.Platform,
   library: () => string | undefined,
 ): Promise<DoctorCheck> {
@@ -305,18 +284,17 @@ async function tailnetCheck(
     : report.detail.startsWith("off") || report.detail.startsWith("not available")
       ? "off"
       : "ok";
-  return check("tailnet", "tailnet", state, shownText(report.detail, userHome, home), {
+  return check("tailnet", "tailnet", state, report.detail, {
     on: report.view.enabled,
     connected: report.view.state === "running",
     ...(report.view.address === undefined ? {} : { address: report.view.address }),
   });
 }
 
-function checkTaskLinks(home: string, userHome: string): DoctorCheck {
+function checkTaskLinks(home: string): DoctorCheck {
   const path = storePath(home);
-  const shown = shownPath(path, userHome, home);
   if (!existsSync(path)) {
-    return check("tasks", "tasks", "off", "none yet; the first serve makes it", { path: shown });
+    return check("tasks", "tasks", "off", "none yet; the first serve makes it", { path });
   }
   let store: ReturnType<typeof openStoreReadOnly> | undefined;
   try {
@@ -337,13 +315,13 @@ function checkTaskLinks(home: string, userHome: string): DoctorCheck {
     );
   } catch (error) {
     if (error instanceof SchemaVersionError) {
-      const stored = checkStore(home, userHome);
-      return check("tasks", "tasks", "off", `task links not read: ${stored.text}`, { path: shown });
+      const stored = checkStore(home);
+      return check("tasks", "tasks", "off", `task links not read: ${stored.text}`, { path });
     }
     if (isBusy(error)) {
-      return check("tasks", "tasks", "off", `task links cannot be read: ${messageOf(error)}`, { path: shown });
+      return check("tasks", "tasks", "off", `task links cannot be read: ${messageOf(error)}`, { path });
     }
-    return check("tasks", "tasks", "failed", `task links cannot be read: ${messageOf(error)}`, { path: shown });
+    return check("tasks", "tasks", "failed", `task links cannot be read: ${messageOf(error)}`, { path });
   } finally {
     store?.close();
   }
@@ -376,11 +354,15 @@ async function serviceCheck(options: DoctorOptions): Promise<DoctorCheck> {
   const timeoutMs = options.checkTimeoutMs ?? DOCTOR_CHECK_TIMEOUT_MS;
   const clock = options.clock ?? systemClock;
   const path = serviceFilePath(options.service, options.host.userHome);
+  const controller = new AbortController();
   const result = await withTimeout(
-    serviceStatus(options.service, options.host),
+    serviceStatus(options.service, options.host, controller.signal),
     timeoutMs,
     clock,
-    () => ({ installed: false, running: false }),
+    () => {
+      controller.abort();
+      return { installed: false, running: false };
+    },
   );
   if (result.timedOut) {
     return check("service", "service", "failed", "the service could not be checked in time", {
@@ -448,12 +430,20 @@ async function versionCheck(
 ): Promise<DoctorCheck> {
   const timeoutMs = options.checkTimeoutMs ?? DOCTOR_CHECK_TIMEOUT_MS;
   const clock = options.clock ?? systemClock;
-  const controller = new AbortController();
-  const readVersion =
-    options.version ??
-    (() => sourceCommitAsync(undefined, controller.signal));
-  const bound = await withTimeout(readVersion(), timeoutMs, clock, () => undefined);
-  if (bound.timedOut) controller.abort();
+  const liveRun = run !== undefined && isAlive(run.pid) ? run : undefined;
+  const known = options.self?.version ?? liveRun?.version;
+  let bound: { readonly value: string | undefined; readonly timedOut: boolean } = {
+    value: known,
+    timedOut: false,
+  };
+  if (known === undefined) {
+    const controller = new AbortController();
+    const readVersion =
+      options.version ??
+      (() => sourceCommitAsync(undefined, controller.signal));
+    bound = await withTimeout(readVersion(), timeoutMs, clock, () => undefined);
+    if (bound.timedOut) controller.abort();
+  }
   const buildVersion = bound.timedOut ? undefined : bound.value;
   if (options.self !== undefined) {
     const version = options.self.version ?? buildVersion ?? "unknown";
@@ -473,9 +463,9 @@ async function versionCheck(
       },
     );
   }
-  if (run !== undefined && isAlive(run.pid)) {
-    const version = run.version ?? buildVersion ?? "unknown";
-    const since = run.startedAt;
+  if (liveRun !== undefined) {
+    const version = liveRun.version ?? buildVersion ?? "unknown";
+    const since = liveRun.startedAt;
     if (since !== undefined) {
       const elapsed = now() - since;
       return check(
@@ -483,13 +473,13 @@ async function versionCheck(
         "server",
         "ok",
         `version ${version.slice(0, 12)}, since ${new Date(since).toISOString()} (${durationText(elapsed)})`,
-        { version, since, uptimeMs: elapsed, running: true, pid: run.pid },
+        { version, since, uptimeMs: elapsed, running: true, pid: liveRun.pid },
       );
     }
     return check("server", "server", "ok", `version ${version.slice(0, 12)}, running`, {
       version,
       running: true,
-      pid: run.pid,
+      pid: liveRun.pid,
     });
   }
   if (bound.timedOut) {
@@ -637,10 +627,6 @@ async function diskCheck(options: DoctorOptions, now: () => number): Promise<Doc
   }
 }
 
-function isPathLike(text: string): boolean {
-  return isAbsolute(text) || text.startsWith("~") || /^[A-Za-z]:[\\/]/.test(text);
-}
-
 function sensitiveKey(key: string): boolean {
   return /(pass(word)?|secret|token|api[_-]?key|private|credential|auth|allowUsers|login|email|account|sign|controlUrl)/i.test(key);
 }
@@ -650,28 +636,23 @@ async function walkJsonStrings(
   key: string,
   add: (text: string) => void,
   allStrings: boolean,
+  underSensitive = false,
 ): Promise<void> {
+  const sensitive = allStrings || underSensitive || sensitiveKey(key);
   if (typeof value === "string") {
-    const sensitive = sensitiveKey(key);
-    if (
-      value.length >= 4 &&
-      (allStrings || sensitive || (value.length >= 16 && !isPathLike(value) && !/\s/.test(value)))
-    ) {
-      add(value);
-    }
+    if (sensitive && value.length >= 4) add(value);
     return;
   }
   if (Array.isArray(value)) {
-    for (const item of value) await walkJsonStrings(item, key, add, allStrings);
+    for (const item of value) await walkJsonStrings(item, key, add, allStrings, sensitive);
     return;
   }
   if (typeof value !== "object" || value === null) {
-    if (sensitiveKey(key) && (typeof value === "number" || typeof value === "boolean")) add(String(value));
+    if (sensitive && (typeof value === "number" || typeof value === "boolean")) add(String(value));
     return;
   }
   for (const [childKey, child] of Object.entries(value)) {
-    if (childKey.length >= 16 && !/\s/.test(childKey)) add(childKey);
-    await walkJsonStrings(child, childKey, add, allStrings);
+    await walkJsonStrings(child, childKey, add, allStrings, sensitive);
   }
 }
 
@@ -740,41 +721,38 @@ function masker(secrets: readonly string[]): (text: string) => string {
     for (const secret of secrets) {
       if (hidden.includes(secret)) hidden = hidden.split(secret).join("***");
     }
-    return hidden.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "***");
+    return hidden;
   };
 }
 
-function sanitized(item: DoctorCheck, mask: (text: string) => string): DoctorCheck {
-  const {
-    code,
-    state,
-    check: label,
-    text,
-    line,
-    path,
-    name,
-    bot,
-    agent,
-    project,
-    program,
-    version,
-    ...rest
-  } = item;
-  return {
-    code,
-    state,
-    check: mask(label),
-    text: mask(text),
-    line: mask(line),
-    ...(path === undefined ? {} : { path: mask(path) }),
-    ...(name === undefined ? {} : { name: mask(name) }),
-    ...(bot === undefined ? {} : { bot: mask(bot) }),
-    ...(agent === undefined ? {} : { agent: mask(agent) }),
-    ...(project === undefined ? {} : { project: mask(project) }),
-    ...(program === undefined ? {} : { program: mask(program) }),
-    ...(version === undefined ? {} : { version: mask(version) }),
-    ...rest,
-  };
+function shortenHome(text: string, homes: readonly string[]): string {
+  let shortened = text;
+  const roots = [...new Set(homes.map((home) => resolve(home)))]
+    .filter((home) => home.length > 1)
+    .sort((left, right) => left.length - right.length);
+  for (const root of roots) {
+    const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(`${escaped}(?=$|[\\\\/]|[^A-Za-z0-9._-])`, "g");
+    shortened = shortened.replace(pattern, "~");
+  }
+  return shortened;
+}
+
+/** Shortens the home and masks secrets once, over every string field of every finished check. */
+function finishChecks(
+  checks: readonly DoctorCheck[],
+  secrets: readonly string[],
+  homes: readonly string[],
+): readonly DoctorCheck[] {
+  const mask = masker(secrets);
+  const finish = (text: string): string => mask(shortenHome(text, homes));
+  return checks.map((item) => {
+    const fields: [string, unknown][] = Object.entries(item).map(([key, value]) => [
+      key,
+      typeof value === "string" ? finish(value) : value,
+    ]);
+    return Object.fromEntries(fields) as unknown as DoctorCheck;
+  });
 }
 
 /** Runs every check once, in the command's order, and answers them as the HTTP interface and tool do. */
@@ -783,9 +761,10 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
   const userHome = options.userHome ?? options.host.userHome ?? homedir();
   const now = options.now ?? options.clock?.now?.bind(options.clock) ?? Date.now;
 
+  const homes = [userHome, home];
   const refusal = earlierHomeRefusal(home);
   if (refusal !== undefined) {
-    return [check("home", "home", "failed", refusal, { path: shownPath(home, userHome, home) })];
+    return finishChecks([check("home", "home", "failed", refusal, { path: home })], [], homes);
   }
 
   const run: RunFile | undefined = await (async () => {
@@ -797,14 +776,13 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
   })();
 
   // Independent reads and program checks start side by side.
-  const storeTask = Promise.resolve(checkStore(home, userHome));
-  const linksTask = Promise.resolve(checkTaskLinks(home, userHome));
+  const storeTask = Promise.resolve(checkStore(home));
+  const linksTask = Promise.resolve(checkTaskLinks(home));
   const agentsTask = readAgentsSettings(home);
   const projectsTask = readHomeProjects(home);
   const listenTask = readListenSettings(home);
   const tailnetTask = tailnetCheck(
     home,
-    userHome,
     options.platform ?? process.platform,
     options.tailnetLibrary ?? findLibraryPath,
   );
@@ -838,8 +816,8 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
       "home",
       "home",
       isFolder ? "ok" : "off",
-      isFolder ? shownPath(home, userHome, home) : `${shownPath(home, userHome, home)} does not exist yet; serve makes it`,
-      { path: shownPath(home, userHome, home) },
+      isFolder ? home : `${home} does not exist yet; serve makes it`,
+      { path: home },
     ),
   );
   checks.push(store);
@@ -852,7 +830,7 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
       "agents-settings",
       "agents settings",
       agents.ok ? "ok" : "failed",
-      agents.ok ? `valid${unused}` : shownText(agents.message, userHome, home),
+      agents.ok ? `valid${unused}` : agents.message,
     ),
   );
   checks.push(
@@ -860,21 +838,16 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
       "projects-settings",
       "projects settings",
       projects.ok ? "ok" : "failed",
-      projects.ok ? `valid, ${projects.projects.length} project(s)` : shownText(projects.message, userHome, home),
+      projects.ok ? `valid, ${projects.projects.length} project(s)` : projects.message,
       { name: String(projects.projects.length) },
     ),
   );
   if (!listen.ok) {
-    checks.push(check("listen-settings", "listen settings", "failed", shownText(listen.message, userHome, home)));
+    checks.push(check("listen-settings", "listen settings", "failed", listen.message));
   } else {
     const listening = checkListenAddresses(listen.addresses, options.interfaces);
     checks.push(
-      check(
-        "listen-settings",
-        "listen settings",
-        listening.ok ? "ok" : "failed",
-        listening.ok ? "valid" : shownText(listening.message, userHome, home),
-      ),
+      check("listen-settings", "listen settings", listening.ok ? "ok" : "failed", listening.ok ? "valid" : listening.message),
     );
   }
   checks.push(tailnet);
@@ -883,26 +856,25 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
       "bots-settings",
       "bots settings",
       bots.ok ? "ok" : "failed",
-      bots.ok ? `valid, ${bots.bots.length} bot(s)` : shownText(bots.message, userHome, home),
+      bots.ok ? `valid, ${bots.bots.length} bot(s)` : bots.message,
       { name: String(bots.bots.length) },
     ),
   );
   const telegramState: DoctorState = !telegram.ok ? "failed" : telegram.on ? "ok" : "off";
   checks.push(
-    check("telegram", "telegram", telegramState, shownText(telegram.detail, userHome, home), {
+    check("telegram", "telegram", telegramState, telegram.detail, {
       on: telegram.on,
       connected: telegram.connected,
     }),
   );
   for (const bot of bots.bots) {
     const label = `bot ${bot.name}`;
-    const shownFolder = shownPath(bot.folder, userHome, home);
     if (!existsSync(bot.folder) || !statSync(bot.folder).isDirectory()) {
       checks.push(
-        check("bot", label, "failed", `${shownFolder} is not a folder`, {
+        check("bot", label, "failed", `${bot.folder} is not a folder`, {
           bot: bot.name,
           agent: bot.agent,
-          path: shownFolder,
+          path: bot.folder,
         }),
       );
       continue;
@@ -914,9 +886,9 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
         label,
         memoryProblem === undefined ? "ok" : "failed",
         memoryProblem === undefined
-          ? `${shownFolder}, agent ${bot.agent}, memory readable`
-          : `${shownFolder}, agent ${bot.agent}, ${shownText(memoryProblem, userHome, home)}`,
-        { bot: bot.name, agent: bot.agent, path: shownFolder },
+          ? `${bot.folder}, agent ${bot.agent}, memory readable`
+          : `${bot.folder}, agent ${bot.agent}, ${memoryProblem}`,
+        { bot: bot.name, agent: bot.agent, path: bot.folder },
       ),
     );
   }
@@ -934,14 +906,13 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
     }
     const found = findProgramPath(program, options.path === undefined ? {} : { path: options.path });
     const failure = name === "claude" && found !== undefined ? readClaudeSdkFailure(home) : undefined;
-    const shownFound = found === undefined ? undefined : shownPath(found, userHome, home);
     checks.push(
       check(
         "agent",
         label,
         found !== undefined && failure === undefined ? "ok" : "failed",
-        failure ?? shownFound ?? `${program} is not on the PATH`,
-        { agent: name, program, ...(shownFound === undefined ? {} : { path: shownFound }) },
+        failure ?? found ?? `${program} is not on the PATH`,
+        { agent: name, program, ...(found === undefined ? {} : { path: found }) },
       ),
     );
   }
@@ -949,21 +920,20 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
   const joined = joinedNodes(home);
   for (const project of projects.projects) {
     const label = `project ${project.id}`;
-    const shownProject = shownPath(project.path, userHome, home);
     if (!existsSync(project.path) || !statSync(project.path).isDirectory()) {
       checks.push(
-        check("project", label, "failed", `${shownProject} is not a folder`, {
+        check("project", label, "failed", `${project.path} is not a folder`, {
           project: project.id,
-          path: shownProject,
+          path: project.path,
         }),
       );
       continue;
     }
     if (!existsSync(`${project.path}/.git`)) {
       checks.push(
-        check("project", label, "failed", `${shownProject} is not a git repository`, {
+        check("project", label, "failed", `${project.path} is not a git repository`, {
           project: project.id,
-          path: shownProject,
+          path: project.path,
         }),
       );
       continue;
@@ -972,7 +942,7 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
     const refusal = settings.ok ? workerNodeRefusal(settings.settings, joined) : undefined;
     const keptTrees = countKeptTrees(storePath(home), project.id);
     const settingsFile = projectSettingsPath(project.path);
-    const shownSettings = existsSync(settingsFile) ? shownPath(settingsFile, userHome, home) : "default";
+    const settingsShown = existsSync(settingsFile) ? settingsFile : "default";
     const chain = settings.ok
       ? expandChain(settings.settings)
           .map((link) => link.kind)
@@ -986,11 +956,11 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
         refusal !== undefined
           ? refusal
           : settings.ok
-            ? `${shownProject}, settings ${shownSettings}, tasks ${chain}${keptTrees > 0 ? `, ${keptTrees} work ${keptTrees === 1 ? "tree" : "trees"} kept with changes` : ""}`
-            : shownText(settings.message, userHome, home),
+            ? `${project.path}, settings ${settingsShown}, tasks ${chain}${keptTrees > 0 ? `, ${keptTrees} work ${keptTrees === 1 ? "tree" : "trees"} kept with changes` : ""}`
+            : settings.message,
         {
           project: project.id,
-          path: shownProject,
+          path: project.path,
           ...(keptTrees === 0 ? {} : { name: String(keptTrees) }),
         },
       ),
@@ -1003,15 +973,13 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
     );
     const logs = projectLogDirectory(home, project.id);
     const oldLogs = join(project.path, ".operad", "logs");
-    const shownLogs = shownPath(logs, userHome, home);
-    const shownOld = shownPath(oldLogs, userHome, home);
     checks.push(
       check(
         "project-logs",
         `project ${project.id} logs`,
         "ok",
-        existsSync(oldLogs) ? `${shownLogs}; old ${shownOld} can be removed by hand` : shownLogs,
-        { project: project.id, path: shownLogs },
+        existsSync(oldLogs) ? `${logs}; old ${oldLogs} can be removed by hand` : logs,
+        { project: project.id, path: logs },
       ),
     );
   }
@@ -1022,8 +990,7 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
   checks.push(disk);
 
   const secrets = await secretTexts(home, projects.projects.map((project) => project.path));
-  const mask = masker(secrets);
-  return checks.map((item) => sanitized(item, mask));
+  return finishChecks(checks, secrets, homes);
 }
 
 /** Runs the checks for `operad doctor`; the command prints these lines as before. */
