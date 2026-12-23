@@ -6,7 +6,7 @@
  *
  * - in the store, in one transaction, after a consistent copy of it is made
  *   beside it: the tasks' owner and opener, the senders of task and chat
- *   messages, the project's chat and its history, the folders of chats under
+ *   messages, the chat a project had and its history, the folders of chats under
  *   the project's folder, the kept work trees, the tokens and what the server
  *   noted for their sessions, the settings changes, the check records, check
  *   runs, command runs and flaky test history filed by the folder, the notes of

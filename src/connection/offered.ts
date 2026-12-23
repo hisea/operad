@@ -1,6 +1,6 @@
 /**
  * Which tools a session is offered, fixed here by who asks. Every token gets the
- * task tools and the two that read the user manual, but a bot's review; only a bot's chat and a project's own chat also get the two that
+ * task tools and the two that read the user manual, but a bot's review; only a session named after a bot's chat also gets the two that
  * read and change a project's settings. A task's work agent and a review never
  * do. A bot's own session gets a short list of its own: it reads and opens tasks
  * and talks to them, searches its own chats and notes, reads the user manual, proposes changes to its

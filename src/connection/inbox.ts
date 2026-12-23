@@ -13,9 +13,7 @@ import { readTasksStored } from "../tasks/persistence.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import {
   BOT_CHAT_PREFIX,
-  PROJECT_CHAT_PREFIX,
   botChatId,
-  projectChatId,
   questionJson,
   taskSummary,
 } from "./shapes.ts";
@@ -60,13 +58,11 @@ function byTimeThenKey(leftTime: number, leftKey: string, rightTime: number, rig
   return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
 }
 
-/** Of these chats, those that are not a task's: the projects', the bots' and the ones a bot has beside its own (one per Telegram topic). */
+/** Of these chats, those that are a bot's: its own and the ones it has beside it (one per Telegram topic). */
 function ownChatIds(sources: InboxSources, ids: Iterable<string>): string[] {
   const bots = new Set((sources.bots?.list() ?? []).map((bot) => botChatId(bot.id)));
-  const projects = new Set(sources.projects.map((project) => projectChatId(project.id)));
   return [...ids].filter(
     (id) =>
-      projects.has(id) ||
       bots.has(id) ||
       (id.startsWith(BOT_CHAT_PREFIX) && id.includes(".") && bots.has(botChatId(botOfChat(id) ?? ""))),
   );
@@ -123,13 +119,11 @@ export async function inboxRead(sources: InboxSources): Promise<InboxRead> {
     }
   }
   for (const id of ownChatIds(sources, open.keys())) {
-    const project = id.startsWith(PROJECT_CHAT_PREFIX) ? id.slice(PROJECT_CHAT_PREFIX.length) : undefined;
     for (const question of open.get(id) ?? []) {
       entries.push({
         time: question.askedAt,
         key: `${id}\u0000${question.id}`,
         item: { kind: "question", chat: id, question: questionJson(question) },
-        ...(project === undefined ? {} : { project }),
       });
     }
   }

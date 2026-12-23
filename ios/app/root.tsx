@@ -4,6 +4,7 @@
 // on the system's tab bar; the pages of Tasks, Projects, Bots and Settings are step 3's.
 import { computed, effect, lifecycle, network, signal, untracked, View, type Signal } from "nsh";
 import type { JSX } from "nsh/types";
+import type { Bot } from "../../desktop/src/api/operad-api";
 import { TabBar, Icon as TabIcon } from "nsh/mobile";
 import { iconSvg } from "../../desktop/src/logic/icons";
 import { PHONE_TABS, tabBadge, tabTitle, type PhoneTab } from "../../desktop/src/logic/phonetabs";
@@ -11,6 +12,7 @@ import { Connection } from "./connection";
 import { InboxPage, type Opened } from "./inbox";
 import { BotsPage, ProjectsPage } from "./lists";
 import { ProjectPage } from "./project";
+import { BotNewPage } from "./botnew";
 import { BotSettingsPage } from "./botsettings";
 import { SettingsPage } from "./settings";
 import { TasksPage } from "./tasks";
@@ -127,6 +129,14 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                   const { id } = page();
                   return <WikiPage connection={connection} opened={now} active={() => top()?.id === id} onBack={back} onOpen={push} />;
                 }
+                if (now.botNew === true) {
+                  // The bot that was made takes the page's place: its own page, with the same way back.
+                  const created = (bot: Bot): void => {
+                    connection.bots.reload();
+                    replace({ chat: bot.chat, title: bot.name, owner: { type: "bot", id: bot.id }, from: now.from ?? tabTitle("bots"), botPage: true });
+                  };
+                  return <BotNewPage connection={connection} onBack={back} created={created} />;
+                }
                 if (now.scheduled === true) return <ScheduledPage connection={connection} opened={now} onBack={back} onOpen={push} />;
                 if (now.closedTopics === true && now.owner !== undefined) return <ClosedTopicsPage connection={connection} bot={now.owner.id} from={now.from ?? tabTitle("bots")} onBack={back} />;
                 if (now.botSettings === true && now.owner !== undefined) return <BotSettingsPage connection={connection} bot={now.owner.id} from={now.from ?? tabTitle("bots")} onBack={back} />;
@@ -147,7 +157,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                 }
                 const { id } = page();
                 const active = (): boolean => top()?.id === id;
-                if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} active={active} />;
+                if (now.projectPage === true) return <ProjectPage connection={connection} opened={now} onBack={back} onOpenAbove={push} active={active} />;
                 return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} active={active} />;
               })}
             </View>

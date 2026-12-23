@@ -232,7 +232,12 @@ export function BotMessageField(props: {
           })()}
           submitBehavior="submit"
           value={held.text()}
-          onChange={({ value }) => held.text.set(value)}
+          {...(held.caret() === undefined ? {} : { autoFocus: true, selectedRange: { start: held.caret() ?? 0 } })}
+          onChange={({ value }) => {
+            // What the person writes is theirs: the caret is no longer the program's.
+            held.caret.set(undefined);
+            held.text.set(value);
+          }}
           onCompositionChange={({ composing }) => props.onComposition(composing)}
           onSubmit={send}
           class="h-11 min-w-0 flex-1 pl-2 text-base text-ink placeholder:text-weak"

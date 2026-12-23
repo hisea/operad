@@ -45,13 +45,16 @@ import { taskReasonText } from "../src/logic/serverlines";
 import { MENU_ITEM_CLASS } from "./choiceitem";
 import { EditorButton, openInEditor } from "./editor";
 import { folderToOpen } from "../src/logic/editor";
+import { tasksQuery } from "../src/logic/projecttasks";
+import { AskButton, type AskedBot } from "./askbutton";
+import { putAbout } from "./askbot";
 import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge, closeOnReset } from "./ui";
 import { itemTime } from "../src/logic/phoneinbox";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
-  | { readonly page: "project"; readonly project: string; readonly name: string; readonly chat: string }
+  | { readonly page: "project"; readonly project: string; readonly name: string }
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly page: "topic"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly page: "task"; readonly chat: string; readonly title: string; readonly from?: ChatOrigin };
@@ -62,7 +65,7 @@ export type Route =
   | { readonly page: "inbox" }
   | { readonly page: "projects" }
   | { readonly page: "bots" }
-  | { readonly page: "project"; readonly project: string; readonly name: string; readonly chat: string }
+  | { readonly page: "project"; readonly project: string; readonly name: string }
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
   /** The New bot page on the sheet; `back` is where the person was, which Cancel goes back to. */
   | { readonly page: "botnew"; readonly back: Route }
@@ -1752,8 +1755,20 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
   );
 }
 
-/** Tasks, of every project and bot or of one: a full-width table (up to 1120px) grouped by state on the sheet. */
-export function TasksPage(props: PageProps & { readonly project?: string; readonly bot?: string }) {
+/**
+ * Tasks, of every project and bot or of one: a full-width table (up to 1120px) grouped by state on the sheet. With a
+ * project it is that project's page: titled with its name, with the button that asks a bot about it, and with a page
+ * of its own while the project has no task (boards ProjectTasks, ProjectTasksEmpty).
+ */
+export function TasksPage(
+  props: PageProps & {
+    readonly project?: string;
+    readonly bot?: string;
+    /** The bots a project's page can ask; undefined until the list is read. */
+    readonly bots?: () => readonly AskedBot[] | undefined;
+    readonly onNewBot?: () => void;
+  },
+) {
   const scopeKey = props.project !== undefined ? `project:${props.project}` : props.bot !== undefined ? `bot:${props.bot}` : "all";
   const saved = tasksMemory.get(scopeKey);
   const filter = signal<TasksFilter>(saved?.filter ?? "active");
@@ -1776,14 +1791,9 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   let scrollRef: ScrollRef | undefined;
   let restoredScroll = false;
 
-  /** Active asks for the tasks that are open only; Done and Closed for their own. */
-  const statesOf = (state: TasksFilter): readonly TaskState[] => (state === "active" ? ACTIVE_STATES : [state]);
-  const queryOf = (state: TasksFilter): { project?: string; bot?: string; state: readonly TaskState[] } => ({
-    ...(props.project === undefined ? {} : { project: props.project }),
-    ...(props.bot === undefined ? {} : { bot: props.bot }),
-    state: statesOf(state),
-  });
   const owner = { project: props.project, bot: props.bot };
+  // The project's page is a project's alone: a bot's Tasks are titled as before.
+  const project = props.bot === undefined ? props.project : undefined;
   // Each filter keeps its last answer while the page is open: a press on a filter shows it at once, and a quiet read brings it
   // up to date. A filter reads (and follows the change stream) only while it is the one shown.
   const started = new Set<TasksFilter>();
@@ -1793,7 +1803,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
       const rowTasks = new Map<string, Signal<TaskSummary>>();
       const read = load(
         async () => {
-          const tasks = chainRows((await props.client.listTasks(queryOf(state))).tasks);
+          const tasks = chainRows((await props.client.listTasks(tasksQuery(owner, state))).tasks);
           checks.ensure(tasks);
           return { tasks };
         },
@@ -1931,11 +1941,24 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   });
 
   const ownerName = props.project ?? props.bot;
-  const from: ChatOrigin = {
-    page: "tasks",
-    ...(props.project === undefined ? {} : { project: props.project }),
-    ...(props.bot === undefined ? {} : { bot: props.bot }),
+  const projectName = (): string => props.ownerName?.({ type: "project", id: project ?? "" }) ?? project ?? "";
+  // The page of a task opened here goes back to this one, by its name.
+  const from = (): ChatOrigin =>
+    project !== undefined
+      ? { page: "project", project, name: projectName() }
+      : { page: "tasks", ...(props.bot === undefined ? {} : { bot: props.bot }) };
+
+  // Whether a project has no task in any state (a scheduled one is a task), which no one filter's list can say.
+  const all = project === undefined ? undefined : load(() => props.client.listTasks({ project }), followTasks({ project }));
+  const noTask = computed((): boolean => {
+    const now = all?.loaded();
+    return now?.state === "loaded" && now.value.tasks.length === 0;
+  });
+  const ask = (bot: AskedBot): void => {
+    putAbout(bot.chat, untracked(projectName));
+    props.go({ page: "bot", bot: bot.id, name: bot.name, chat: bot.chat });
   };
+  const newBot = (): void => props.onNewBot?.();
   const shownTasks = (): readonly TaskSummary[] => rows();
   const tasksChangeIn = (at: number): number | undefined => tableTasksChangeIn(shownTasks(), at);
   const liveNow = liveClock(
@@ -1959,24 +1982,37 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
       >
         <View class="w-full max-w-[1120px] self-center">
           <View class="flex-row flex-wrap items-center gap-[calc(var(--u)*20)]">
-            <Title text={ownerName === undefined ? WORDS.tasks : `${WORDS.tasks} · ${ownerName}`} />
+            <Title text={project !== undefined ? projectName() : ownerName === undefined ? WORDS.tasks : `${WORDS.tasks} · ${ownerName}`} />
             <View class="flex-1" />
-            {() => {
-              const withScheduled = scheduled.supported();
-              return (
-                <Tabs<TasksFilter | "scheduled">
-                  trackTestID="tasks-filter"
-                  options={withScheduled ? [...TASKS_FILTERS, "scheduled"] : TASKS_FILTERS}
-                  chosen={() => (showScheduled() ? "scheduled" : filter())}
-                  label={(state) => (state === "scheduled" ? WORDS.scheduled : state === "active" ? WORDS.active : STATE_WORDS[state])}
-                  testID={(state) => `filter:${state}`}
-                  onChoose={(state) => (state === "scheduled" ? chooseScheduled() : choose(state))}
-                />
-              );
-            }}
+            {/* The button stands nearer the pills than the title does (board ProjectTasks). */}
+            <View class="flex-row items-center gap-[calc(var(--u)*12)]">
+              {() => {
+                if (noTask()) return null;
+                const bots = project === undefined ? undefined : props.bots?.();
+                return bots === undefined || bots.length === 0 ? null : (
+                  <AskButton bots={bots} onAsk={ask} onNewBot={newBot} />
+                );
+              }}
+              {() => {
+                if (noTask()) return null;
+                const withScheduled = scheduled.supported();
+                return (
+                  <Tabs<TasksFilter | "scheduled">
+                    trackTestID="tasks-filter"
+                    options={withScheduled ? [...TASKS_FILTERS, "scheduled"] : TASKS_FILTERS}
+                    chosen={() => (showScheduled() ? "scheduled" : filter())}
+                    label={(state) => (state === "scheduled" ? WORDS.scheduled : state === "active" ? WORDS.active : STATE_WORDS[state])}
+                    testID={(state) => `filter:${state}`}
+                    onChoose={(state) => (state === "scheduled" ? chooseScheduled() : choose(state))}
+                  />
+                );
+              }}
+            </View>
           </View>
           {() =>
-            showScheduled() ? (
+            noTask() ? (
+              <NoTask bots={props.bots} onAsk={ask} onNewBot={newBot} />
+            ) : showScheduled() ? (
               <ScheduledTasks source={scheduled} client={props.client} go={props.go} scope={{ project: props.project, bot: props.bot }} />
             ) : (
           <Rows
@@ -2028,7 +2064,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                                       tasksMemory.set(scopeKey, remembered(prev?.scrollY ?? 0, task.id));
                                     }}
                                     cols={cols}
-                                    from={from}
+                                    from={from()}
                                     client={props.client}
                                     go={props.go}
                                     now={liveNow}
@@ -2059,142 +2095,23 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   );
 }
 
-/** A project's page: its tasks in the list and its actions on the sheet, both inside one sheet. A bot's is `botshell.tsx`. */
-export function ProjectPage(props: PageProps & { readonly id: string; readonly name: string; readonly chat: string }) {
-  const opened = signal(false);
-  const checks = useCheckCache(props.client);
-
-  closeOnReset(props.reset, () => opened.set(false));
-
-  // Each row reads its own task and its own waiting line: a row whose task did not change is not made again.
-  const rowTasks = new Map<string, Signal<TaskSummary>>();
-  const rowFoot = new Map<string, Signal<string | undefined>>();
-  const { loaded, reload } = load(
-    async () => {
-      const tasks = chainRows((await props.client.listTasks({ project: props.id })).tasks);
-      checks.ensure(tasks);
-      return { tasks };
-    },
-    followTasks({ project: props.id }),
-    (list) =>
-      batch(() => {
-        // Which tasks wait for a task: worked out once for the answer, not for each row.
-        const waitingFor = waitingIndex(list.tasks);
-        for (const task of list.tasks) {
-          const have = rowTasks.get(task.id);
-          if (have === undefined) rowTasks.set(task.id, signal(task));
-          else if (have() !== task) have.set(task);
-          const foot = task.state === "queued" ? undefined : waitingTasksText(waitingFor(task.id).length);
-          const shown = rowFoot.get(task.id);
-          if (shown === undefined) rowFoot.set(task.id, signal(foot));
-          else if (shown() !== foot) shown.set(foot);
-        }
-      }),
-  );
-  const askingOf = (task: TaskSummary): boolean => taskIsAsking(task, { inbox: props.inbox?.() });
-  const rows = computed(
-    (): readonly TaskSummary[] => {
-      const now = loaded();
-      return now.state === "loaded" ? taskListRows(now.value.tasks, { asking: askingOf, known: isHeld }) : [];
-    },
-  );
-  // What the list is made of: the ids of its rows in order. A change inside a row leaves it as it is.
-  const layout = computed(
-    (): Loaded<readonly string[]> => {
-      const now = loaded();
-      if (now.state !== "loaded") return now;
-      return { state: "loaded", value: groupByState(rows()).flatMap((group) => group.tasks.map((task) => task.id)) };
-    },
-    { equals: (before, next) => before.state === "loaded" && next.state === "loaded" ? before.value.length === next.value.length && before.value.every((id, index) => id === next.value[index]) : before.state === next.state && before.state !== "failed" },
-  );
-
-  const from: ChatOrigin = { page: "project", project: props.id, name: props.name, chat: props.chat };
-
-  const ids = computed((): readonly string[] => {
-    const now = layout();
-    return now.state === "loaded" ? now.value : [];
-  }, { equals: (before, next) => before.length === next.length && before.every((id, index) => id === next[index]) });
-
-  // The list is made again when how many tasks it has changes, not with every read.
-  const taskCount = computed((): number => rows().length);
-  const ownerChangeIn = (at: number): number | undefined =>
-    soonest(rows().map((task) => chainLineChangeIn(task, at)));
-  const liveNow = liveClock(
-    () => ownerChangeIn(Date.now()) !== undefined,
-    ownerChangeIn,
-  );
-
-  const list = (): JSX.Element => (
-    <ListColumn
-      heading={props.name}
-      count={() => taskCount()}
-      bare
-      sidebarClosed={props.sidebarClosed}
-      saveListWidth={props.saveListWidth}
-      action={
-        isNarrow() ? (
-          <UiButton label={WORDS.chat} testID={`open-owner:${props.id}`} kind="gho" sm onPress={() => opened.set(true)} />
-        ) : undefined
-      }
-    >
-      <RowList loaded={layout} onRetry={reload} each={ids} keyOf={(id) => id} testID="list">
-        {(item) => (
-          <View class="w-full">
-            {() => {
-              const id = item();
-              const task = rowTasks.get(id)?.();
-              if (task === undefined) return null;
-              builds.rows += 1;
-              const queued = task.state === "queued";
-            return (
-              <Row
-                testID={`row:${task.id}`}
-                title={task.title ?? task.id}
-                {...(queued ? {} : { time: ago(Date.now(), task.updatedAt) })}
-                line={() => taskNote(task, liveNow())}
-                foot={
-                  <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
-                    {() => {
-                      const check = checks.checkOf(task);
-                      const footText = rowFoot.get(id)?.();
-                      return (
-                        <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
-                          <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingOf(task)} />
-                          {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
-                        </View>
-                      );
-                    }}
-                  </View>
-                }
-                on={false}
-                onPress={() => props.go({ page: "chat", chat: task.chat, from })}
-              />
-            );
-            }}
+/** The page of a project that has no task: what opens tasks, and the one button to it. */
+function NoTask(props: { readonly bots?: () => readonly AskedBot[] | undefined; readonly onAsk: (bot: AskedBot) => void; readonly onNewBot: () => void }) {
+  return (
+    <View testID="no-task" class="mt-[calc(var(--u)*8)] items-start">
+      <Text class="text-(length:--fs-ui-15) leading-[calc(var(--u)*24)] text-mid">{WORDS.noTaskYet}</Text>
+      {() => {
+        // Until the bots are read, neither line can be said.
+        const bots = props.bots?.();
+        return bots === undefined ? null : (
+          <View class="items-start">
+            <Text class="max-w-[520px] text-(length:--fs-ui-14) leading-[calc(var(--u)*20)] text-weak">{bots.length === 0 ? WORDS.makeBotFirst : WORDS.askForFirstTask}</Text>
+            <View class="mt-[calc(var(--u)*16)]">
+              <AskButton bots={bots} onAsk={props.onAsk} onNewBot={props.onNewBot} primary />
+            </View>
           </View>
-        )}
-      </RowList>
-    </ListColumn>
-  );
-
-  const sheet = (backButton: JSX.Element | null): JSX.Element => (
-    <View class="flex-1 min-h-0">
-      <Toolbar
-        edge
-        actions={
-          <View class="flex-row gap-[calc(var(--u)*6)]">
-            <UiButton label={WORDS.tasks} testID={`tasks:${props.id}`} kind="gho" onPress={() => props.go({ page: "tasks", project: props.id })} />
-            <UiButton label={WORDS.chat} testID={`chat:${props.id}`} onPress={() => props.go({ page: "chat", chat: props.chat, from })} />
-          </View>
-        }
-      >
-        {backButton}
-        {backButton !== null ? <View class="w-2.5" /> : null}
-        <Text testID="crumb" class="text-(length:--fs-ui-13) text-weak">{props.name}</Text>
-      </Toolbar>
-      <ChatPage client={props.client} chat={props.chat} go={props.go} bare opensFrom={from} {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })} />
+        );
+      }}
     </View>
   );
-
-  return <ListAndSheet list={list} sheet={sheet} open={opened} backLabel={props.name} onBack={() => opened.set(false)} />;
 }

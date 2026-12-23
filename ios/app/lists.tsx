@@ -1,6 +1,6 @@
 // Projects (board Projects) and Bots (board Bots): plain lists, a row for each with its name, a line under it, the
 // number of what waits on it (the Inbox's items) and a chevron. A row opens the chat of the project or the bot
-// (a project's has Chat and Tasks as text tabs, ./project.tsx). The lists are the connection's, which follows the server.
+// (a project's row opens its tasks, ./project.tsx). The lists are the connection's, which follows the server.
 import { computed, network, Scroll, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { Owner } from "../../desktop/src/api/operad-api";
@@ -47,8 +47,8 @@ function OwnerList(props: {
   readonly connection: Connection;
   readonly onOpen: (opened: Opened) => void;
   readonly from: string;
-  /** The rows open a bot's page. */
-  readonly botPage?: boolean;
+  /** What a row opens: a bot's page, or a project's. */
+  readonly opens: "botPage" | "projectPage";
   /** What stands at the right of the title. */
   readonly action?: JSX.Element;
 }) {
@@ -74,7 +74,7 @@ function OwnerList(props: {
                   row={row}
                   last={at === rows.length - 1}
                   count={() => waitingOn(props.connection.inbox(), row.owner)}
-                  onPress={() => props.onOpen({ chat: row.chat, title: row.name, owner: row.owner, from: props.from, ...(props.botPage === true ? { botPage: true } : {}) })}
+                  onPress={() => props.onOpen({ chat: row.chat, title: row.name, owner: row.owner, from: props.from, [props.opens]: true })}
                 />
               ))}
             </View>
@@ -95,7 +95,7 @@ export function ProjectsPage(props: { readonly connection: Connection; readonly 
       owner: { type: "project", id: project.id },
     })),
   );
-  return <OwnerList testID="projects" title={tabTitle("projects")} rows={rows} connection={props.connection} onOpen={props.onOpen} from={tabTitle("projects")} />;
+  return <OwnerList opens="projectPage" testID="projects" title={tabTitle("projects")} rows={rows} connection={props.connection} onOpen={props.onOpen} from={tabTitle("projects")} />;
 }
 
 export function BotsPage(props: { readonly connection: Connection; readonly onOpen: (opened: Opened) => void }) {
@@ -118,5 +118,5 @@ export function BotsPage(props: { readonly connection: Connection; readonly onOp
       onPress={() => props.onOpen(wikiOpened({ at: "home" }, WORDS.wiki, tabTitle("bots")))}
     />
   );
-  return <OwnerList botPage testID="bots" title={tabTitle("bots")} rows={rows} connection={props.connection} onOpen={props.onOpen} from={tabTitle("bots")} action={wiki} />;
+  return <OwnerList opens="botPage" testID="bots" title={tabTitle("bots")} rows={rows} connection={props.connection} onOpen={props.onOpen} from={tabTitle("bots")} action={wiki} />;
 }

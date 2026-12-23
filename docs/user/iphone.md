@@ -13,7 +13,7 @@ To connect it, run `operad pair` on the computer with the server and scan the co
 - **Inbox**: what waits for the person. An open item can be read, answered or ended with **Done**.
 - **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
 - **Bots**: each bot's page: its chat, tasks, topics and scheduled tasks (see A bot's page in [bots](bots.md)). The book button opens the **Wiki**.
-- **Projects**: each project's **Chat** and **Tasks**.
+- **Projects**: a project opens its tasks. The button at the top right asks a bot about it (see [Projects](projects.md)).
 - **Settings**: the server in use, the language, the theme, the app's icon, the text size, the Tailnet node and **Unpair**.
 
 Further than a screen above the end of a chat, a round button with a down arrow takes you to the latest; a dot on it says something new came below.
@@ -22,7 +22,7 @@ A bot's chat takes files. The ring beside **Add a file** opens the model, the ef
 
 ## Only in the desktop app
 
-Make or remove a bot, change a bot's settings other than **Memory**, close a scheduled task, use a terminal, get notifications.
+Remove a bot, make a bot (but for the first one, see [Projects](projects.md)), change a bot's settings other than **Memory**, close a scheduled task, use a terminal, get notifications.
 
 ## Settings on the phone
 

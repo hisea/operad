@@ -3,7 +3,7 @@
  * talking (design: no settings page): one reads the settings in force, the
  * other proposes one change. A proposal writes nothing: it asks the person a
  * question that shows before and after, and only the person's own answer
- * applies it (ADR 0002 D9). Offered only to a bot's chat and a project's chat.
+ * applies it (ADR 0002 D9). Offered only to a session named after a bot's chat.
  */
 
 import { randomUUID } from "node:crypto";
@@ -33,7 +33,6 @@ import {
   type SettingsChange,
 } from "../tasks/index.ts";
 import { botOfChat } from "../bots/index.ts";
-import { PROJECT_CHAT_PREFIX } from "./resources.ts";
 import {
   list,
   optionalText,
@@ -62,23 +61,14 @@ export function applyQuestion(id: string, prompt: string) {
 /** Most changed lines of each side that a question shows; the rest is counted. */
 const SHOWN_LINES = 40;
 
-/** True for a session of a bot's chat or a project's own chat: the only ones that get these tools. */
+/** True for a session named after a bot's chat: the only ones that get these tools. */
 export function offersSettingsTools(grant: SessionGrant): boolean {
-  if (grant.bot !== undefined) return false;
-  const session = grant.session;
-  if (session.startsWith(PROJECT_CHAT_PREFIX)) {
-    return grant.projects.includes(session.slice(PROJECT_CHAT_PREFIX.length));
-  }
-  return botOfChat(session) !== undefined;
+  return grant.bot === undefined && botOfChat(grant.session) !== undefined;
 }
 
 function projectOf(args: Record<string, unknown>, context: ToolContext): ServedProject {
   const named = optionalText(args.project);
   if (named !== undefined) return projectNamed(context, named);
-  const session = context.grant.session;
-  if (session.startsWith(PROJECT_CHAT_PREFIX)) {
-    return projectNamed(context, session.slice(PROJECT_CHAT_PREFIX.length));
-  }
   const only = visible(context);
   const first = only[0];
   if (only.length === 1 && first !== undefined) return first;
@@ -164,7 +154,7 @@ export const SETTINGS_TOOLS: readonly ToolDefinition[] = [
     name: "read_project_settings",
     description:
       "Read a project's settings as they are in force: queues with their agents, models and places, checks (each with the queue it names, if any), review and acceptance rules, and every kind with the chain it expands to (each link's doer, queue, brief or commands, and flags), or the generated default chain when the project has no kinds. Use it to answer how tasks of the project go.",
-    inputSchema: schema({ project: string("The project id. Omit in a project's own chat.") }),
+    inputSchema: schema({ project: string("The project id. Omit when there is only one project.") }),
     run: readSettings,
   },
   {
@@ -173,7 +163,7 @@ export const SETTINGS_TOOLS: readonly ToolDefinition[] = [
       'Propose one change to the project\'s .operad/project.json. Each change is a line "<JSON pointer> = <JSON value>" or "<JSON pointer> = remove", for example "/kinds/plan/then = \\"approve\\"", "/queues/pi/places = 2", "/checks/- = \\"bun test\\"" (- adds to the end of a list) or "/kinds/approve = {\\"person\\": true, \\"then\\": \\"code\\"}". Nothing is written: the person is asked, with the changed lines and, for a chain, the chain before and after, and only their answer applies it. A change that loosens a limit (acceptByPerson, access, openerMayAccept, checks, the queue a check names, the merged check, a person or review link, rounds, doneBy, review, a queue\'s worker node) is refused: only the person changes that, by editing the file.',
     inputSchema: schema(
       {
-        project: string("The project id. Omit in a project's own chat."),
+        project: string("The project id. Omit when there is only one project."),
         changes: strings('The changes, as lines "<JSON pointer> = <JSON value>" or "<JSON pointer> = remove".'),
         reason: string("One line on why, shown to the person."),
       },

@@ -11,7 +11,7 @@ operad does four things for one person: it keeps bots, it gets tasks done in a p
 ### D1: operad does four things
 
 - **Bots.** A bot is a chat that does not end. It has its own memory and a knowledge base, and it can start work on a schedule.
-- **Tasks in a project.** A person talks to the project's chat; its agent splits the work into tasks, follows them and gets them merged.
+- **Tasks in a project.** A person tells a bot what they want in a project; it splits the work into tasks, follows them and gets them merged.
 - **Any agent.** Claude Code, Codex, pi, Grok, Antigravity (agy) and radian are used through one adapter interface. A chat, a bot or a task names the agent it runs on.
 - **Desktop and phone.** Both are clients of one server on the person's machine and do the three things above.
 
@@ -19,7 +19,7 @@ Anything that serves none of the four is not part of operad.
 
 ### D2: Everything is a chat
 
-There is one object: a chat with an agent in a folder. A bot is a chat with a memory. A project's chat is a chat in the project's folder with the tools to open and follow tasks. A task is a chat in its own worktree that ends with a check and a merge. The clients show all three with one page.
+There is one object: a chat with an agent in a folder. A bot is a chat with a memory, with the tools to open and follow tasks. A task is a chat in its own worktree that ends with a check and a merge. The clients show both with one page. A project has no chat: opening it shows its tasks, and a person asks a bot about it (owner, 2026-12-23).
 
 ### D3: No plugins and no flows for a person to write
 

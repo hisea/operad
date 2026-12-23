@@ -11,7 +11,7 @@ const sources = (change: Partial<CommandSources> = {}): CommandSources => ({
   pages: true,
   wiki: true,
   findNoteKeys: "⌘P",
-  projects: [{ id: "meridian", name: "meridian", chat: "project-meridian" }],
+  projects: [{ id: "meridian", name: "meridian" }],
   bots: [
     { id: "a", name: "Assistant", chat: "bot-a" },
     { id: "r", name: "Research", chat: "bot-r" },
@@ -135,7 +135,7 @@ describe("tasks", () => {
 
 describe("kinds of chats", () => {
   test("each kind shows three, then +N of its own, in the order projects, main chats, topics", () => {
-    const projects = ["one", "two", "three", "four", "five"].map((id) => ({ id: `${id} o`, name: `${id} o`, chat: id }));
+    const projects = ["one", "two", "three", "four", "five"].map((id) => ({ id: `${id} o`, name: `${id} o` }));
     const groups = commandList(sources({ projects, topics: new Map([["a", [1, 2, 3, 4].map((at) => topic(`a.${at}`, `o ${at}`))]]), bots: [{ id: "a", name: "Owl", chat: "bot-a" }] }), "o");
     expect(groups.at(-1)?.map((row) => row.title)).toEqual(["one o", "two o", "three o", "+2", "Owl", "o 1", "o 2", "o 3", "+1"]);
   });

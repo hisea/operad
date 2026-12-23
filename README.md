@@ -17,7 +17,7 @@ A server on your own computer keeps bots that remember, and gets tasks in your p
 operad does four things for one person:
 
 - **Bots.** A bot is a chat that does not end. It has its own memory, shares a wiki (the knowledge base) with your other bots, and can run work on a schedule.
-- **Tasks in a project.** You talk to the project's chat; its agent splits the work into tasks, follows them and gets them merged.
+- **Tasks in a project.** You tell a bot what you want in a project; it splits the work into tasks, follows them and gets them merged.
 - **Any coding agent.** Claude Code, Codex, pi, Grok and Antigravity (agy). A chat, a bot or a task names the agent it runs on.
 - **Desktop and phone.** Both are apps for the one server on your computer. No cloud service sits between them.
 
@@ -55,7 +55,7 @@ If the server does not start or answer, `operad doctor` says why. A `~/.operad` 
 1. **Open the desktop app.** If no server is running it asks to keep operad running on this computer.
 2. **Make a bot** with **New bot**: give it a name and pick its agent.
 3. **Add a project.** Ask the bot to add your repository. It proposes the folder, the test command and the agent; nothing changes until you choose **Add**.
-4. **Say what you want done** in the project's chat. Its agent opens the tasks.
+4. **Say what you want done.** Open the project, press the button that asks your bot, and write it. The bot opens the tasks.
 5. **Accept the result.** When a task waits for you it is in the inbox: read it, reply with changes, or press **Done**.
 
 ## How it works

@@ -63,7 +63,8 @@ describe("the skills of a bot's chat", () => {
 
   test("a chat that is not a bot's has no such list", async () => {
     const f = await httpFixture();
-    expect(await refused(f.api.readChatTools("project-alpha"))).toBe(409);
+    const task = (await f.api.openTask("alpha", { title: "t", text: "do t" })).id;
+    expect(await refused(f.api.readChatTools(task))).toBe(409);
     expect(await refused(f.api.readChatTools("bot-nobody"))).toBe(404);
     await f.stop();
   });

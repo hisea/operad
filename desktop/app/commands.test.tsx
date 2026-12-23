@@ -261,6 +261,8 @@ test("an ended task opens as from Tasks, and a project, a topic and a page as fr
   await app.keyboard.press("return");
   await closed(app);
   await app.waitUntil(() => app.accessibility("id:nav:project:p1")?.selected === true);
+  await app.waitFor("id:tasks-filter");
+  expect(app.spanStyle("id:title >> text:meridian").fontSize).toBe(26);
   await opened(app);
   await app.type("id:commands-input", "reading");
   await app.waitFor("id:command:topic:bot-b1.topic-1");

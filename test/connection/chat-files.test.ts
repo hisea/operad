@@ -86,14 +86,14 @@ describe("stopping a reply", () => {
     await f.stop();
   });
 
-  test("a project's chat stops too", async () => {
+  test("a chat on another agent stops too", async () => {
     const f = await httpFixture();
-    await f.api.sendMessage("project-alpha", { text: "hello" });
+    await f.api.sendMessage("bot-helper", { text: "hello" });
     await f.adapter.session();
     f.adapter.lastSession?.text("so far");
-    await outputReaches(f, "project-alpha", "so far");
-    expect(await f.api.stopChat("project-alpha")).toEqual({ chat: "project-alpha", stopped: true });
-    expect((await f.api.readChat("project-alpha")).messages.at(-1)?.text).toBe("so far");
+    await outputReaches(f, "bot-helper", "so far");
+    expect(await f.api.stopChat("bot-helper")).toEqual({ chat: "bot-helper", stopped: true });
+    expect((await f.api.readChat("bot-helper")).messages.at(-1)?.text).toBe("so far");
     await f.stop();
   });
 
@@ -207,9 +207,10 @@ describe("messages with files", () => {
 
   test("a file is read back only through the chat it belongs to, and only what lies in that chat's folder", async () => {
     const f = await httpFixture();
+    f.bots.apply({ name: "other", agent: "fake" });
     const up = await f.api.uploadFile("bot-helper", bytesOf("secret"), { name: "a.txt" });
     const message = (await f.api.sendMessage("bot-helper", { uploads: [up.id] })).message?.id ?? "";
-    expect((await refusal(f.api.readMessageFile("project-alpha", message, "0"))).status).toBe(404);
+    expect((await refusal(f.api.readMessageFile("bot-other", message, "0"))).status).toBe(404);
     expect((await refusal(f.api.readMessageFile("bot-helper", message, "1"))).status).toBe(404);
     expect((await refusal(f.api.readMessageFile("bot-helper", message, "-1"))).status).toBe(404);
     expect((await refusal(f.api.readMessageFile("bot-helper", "nothing", "0"))).status).toBe(404);
@@ -237,15 +238,16 @@ describe("messages with files", () => {
     const f = await httpFixture();
     const error = await refusal(f.api.sendMessage("bot-helper", {}));
     expect(error.status).toBe(400);
-    const up = await f.api.uploadFile("project-alpha", bytesOf("x"), { name: "a.txt" });
-    expect((await f.api.sendMessage("project-alpha", { uploads: [up.id] })).message?.text).toBe("");
+    const up = await f.api.uploadFile("bot-helper", bytesOf("x"), { name: "a.txt" });
+    expect((await f.api.sendMessage("bot-helper", { uploads: [up.id] })).message?.text).toBe("");
     await f.stop();
   });
 
   test("an upload named by another chat's message, twice, or after it is gone is refused and takes nothing", async () => {
     const f = await httpFixture();
+    f.bots.apply({ name: "other", agent: "fake" });
     const up = await f.api.uploadFile("bot-helper", bytesOf("x"), { name: "a.txt" });
-    expect((await refusal(f.api.sendMessage("project-alpha", { text: "hi", uploads: [up.id] }))).status).toBe(400);
+    expect((await refusal(f.api.sendMessage("bot-other", { text: "hi", uploads: [up.id] }))).status).toBe(400);
     expect((await refusal(f.api.sendMessage("bot-helper", { text: "hi", uploads: [up.id, up.id] }))).status).toBe(400);
     // The refused messages took nothing: the file is still waiting.
     expect(uploadsOnDisk(f)).toHaveLength(1);
@@ -323,6 +325,7 @@ describe("the upload's limits", () => {
 
   test("a chat holds at most 10 files for its next message", async () => {
     const f = await httpFixture();
+    f.bots.apply({ name: "other", agent: "fake" });
     for (let index = 0; index < 10; index += 1) {
       await f.api.uploadFile("bot-helper", bytesOf("x"), { name: `f${index}.txt` });
     }
@@ -330,7 +333,7 @@ describe("the upload's limits", () => {
     expect(error.status).toBe(413);
     expect(error.message).toBe("a message may carry at most 10 files");
     // Another chat has its own room.
-    await f.api.uploadFile("project-alpha", bytesOf("x"), { name: "a.txt" });
+    await f.api.uploadFile("bot-other", bytesOf("x"), { name: "a.txt" });
     await f.stop();
   });
 
@@ -453,6 +456,7 @@ describe("the upload's limits", () => {
 describe("an upload no message takes", () => {
   test("is taken back by the client before the message is sent", async () => {
     const f = await httpFixture();
+    f.bots.apply({ name: "other", agent: "fake" });
     const up = await f.api.uploadFile("bot-helper", bytesOf("x"), { name: "a.txt" });
     expect(uploadsOnDisk(f)).toHaveLength(1);
     expect(await f.api.removeUpload("bot-helper", up.id)).toEqual(up);
@@ -461,7 +465,7 @@ describe("an upload no message takes", () => {
     expect((await refusal(f.api.sendMessage("bot-helper", { text: "hi", uploads: [up.id] }))).status).toBe(400);
     // Another chat cannot take it back either.
     const other = await f.api.uploadFile("bot-helper", bytesOf("y"), { name: "b.txt" });
-    expect((await refusal(f.api.removeUpload("project-alpha", other.id))).status).toBe(404);
+    expect((await refusal(f.api.removeUpload("bot-other", other.id))).status).toBe(404);
     expect(uploadsOnDisk(f)).toHaveLength(1);
     await f.stop();
   });

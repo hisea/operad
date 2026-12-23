@@ -369,28 +369,28 @@ test("two calls at once end in the state of the last", async () => {
 test("a task and a local stream go on while the node stops, and the node's own stream closes", async () => {
   const binding = new FakeBinding();
   binding.node.whoisAnswers.set("100.64.0.7", { userId: 7, loginName: "owner@example.com" });
-  const w = await world({ binding, project: true });
+  const w = await world({ binding, project: true, files: { "bots.json": { bots: { helper: { agent: "claude" } } } } });
   const project = w.serve.runner.served[0]?.projects;
   if (project === undefined) throw new Error("the project is served");
   const agent = Object.keys(w.serve.runner.currentAgentsSettings().agents)[0] ?? "claude";
-  w.serve.chats.open({ id: "project-alpha", agent, folder: project.projectPath });
+  w.serve.chats.open({ id: "bot-helper", agent, folder: project.projectPath });
   await setTailnet(w, { enabled: true });
   const task = w.serve.tasks.open({
     owner: { type: "bot", id: "helper" },
     opener: { type: "session", id: "lead" },
     message: "keep working",
-    rules: {},
+    rules: { start: { kind: "at", at: Date.parse("2099-01-01T00:00:00Z") } },
   });
   const beforeState = task.state;
 
-  const local = await fetch(`${w.origin}/v1/chats/project-alpha/events`, {
+  const local = await fetch(`${w.origin}/v1/chats/bot-helper/events`, {
     headers: { authorization: `Bearer ${w.token}` },
   });
   expect(local.status).toBe(200);
   const localReader = local.body?.getReader();
   if (localReader === undefined) throw new Error("the local stream has a body");
 
-  const viaNode = await fetch(`${w.proxy()}/v1/chats/project-alpha/events`, {
+  const viaNode = await fetch(`${w.proxy()}/v1/chats/bot-helper/events`, {
     headers: {
       authorization: `Bearer ${w.token}`,
       "tailscale-user-login": "owner@example.com",
@@ -413,7 +413,7 @@ test("a task and a local stream go on while the node stops, and the node's own s
     // The proxy stopped its side of the connection.
   }
   expect(w.serve.tasks.get(task.id)?.state).toBe(beforeState);
-  await w.serve.chats.post("project-alpha", { text: "still here" });
+  await w.serve.chats.post("bot-helper", { text: "still here" });
   const decoder = new TextDecoder();
   let seen = "";
   while (!seen.includes("still here")) {

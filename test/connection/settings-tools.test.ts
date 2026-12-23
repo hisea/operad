@@ -44,7 +44,7 @@ async function world(): Promise<Fixture & { file: string; text: () => string; ch
   });
   open = f;
   openSettingsQuestions({ store: f.store, chats: f.chats, served: () => f.served, log: (line) => f.logged.push(line) });
-  const chat = "project-alpha";
+  const chat = "bot-helper";
   f.chats.open({ id: chat, agent: "fake", folder: f.alpha.projectPath });
   const file = join(f.alpha.projectPath, ".operad", "project.json");
   const { token } = createSessionToken(f.store, { session: chat, projects: ["alpha"] });
@@ -62,16 +62,15 @@ async function pendingIn(chats: Chats, chat: string) {
 }
 
 describe("who is offered the tools", () => {
-  test("a project's chat and a bot's chat are; a lead outside, a task's work agent and a review are not", async () => {
+  test("a session named after a bot's chat is; a lead outside, one named after a project, a bot's own session, a task's work agent and a review are not", async () => {
     const f = await world();
-    const bot = createSessionToken(f.store, { session: "bot-helper", projects: ["alpha"] }).token;
+    const own = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
     const task = createSessionToken(f.store, { session: "261219-abcd", projects: ["alpha"] }).token;
     const review = createSessionToken(f.store, { session: "261219-abcd-2", projects: ["alpha"] }).token;
-    const other = createSessionToken(f.store, { session: "project-beta", projects: ["alpha"] }).token;
+    const project = createSessionToken(f.store, { session: "project-alpha", projects: ["alpha"] }).token;
     const both = ["read_project_settings", "propose_settings_change"];
     expect((await toolNames(f, f.token)).filter((name) => both.includes(name))).toEqual(both);
-    expect((await toolNames(f, bot)).filter((name) => both.includes(name))).toEqual(both);
-    for (const token of [task, review, other, createSessionToken(f.store, { session: "lead", projects: ["alpha"] }).token]) {
+    for (const token of [own, task, review, project, createSessionToken(f.store, { session: "lead", projects: ["alpha"] }).token]) {
       expect(await toolNames(f, token)).not.toContain("read_project_settings");
       expect(await toolNames(f, token)).not.toContain("propose_settings_change");
       expect(await toolNames(f, token)).toContain("read_task");
@@ -89,12 +88,12 @@ describe("who is offered the tools", () => {
     });
     const body = (await response.json()) as { error?: { message: string } };
     expect(body.error?.message).toBe('unknown tool "propose_settings_change"');
-    expect((await pendingIn(f.chats, "project-alpha")).length).toBe(0);
+    expect((await pendingIn(f.chats, "bot-helper")).length).toBe(0);
   });
 });
 
 describe("reading", () => {
-  test("a project's chat reads its own project's settings and chains without naming it", async () => {
+  test("it reads the only project's settings and chains without naming it", async () => {
     const f = await world();
     const settings = await ok(f, "read_project_settings", {}, f.token);
     expect(settings.project).toBe("alpha");

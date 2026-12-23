@@ -112,7 +112,7 @@ The owner's decisions after the raised look, each on the boards named.
   family and a size, Reading and Code also a weight, and the interface
   scale. The English words on these boards are approved; the Chinese words
   on `SettingsZh` are drafts.
-- In a task and in a project's chat the message field has the text, the
+- In a task's chat the message field has the text, the
   model's name as plain text, the ring for the context used and the send
   button. `Composer` is the message field of a bot's chat and keeps the
   rest.
@@ -262,7 +262,7 @@ The strip is the owner's wish (2026-12-20). It differs from the board
 `TaskScroll`, whose toolbar shows four small bars and the state word that
 cannot be pressed: for a task with a chain the toolbar keeps the id only, and
 the strip holds the pills and the state. A task without a chain keeps the
-bars and the word. A bot's and a project's own chat have no strip. The
+bars and the word. A bot's own chat has no strip. The
 runs of a step have a count in the pill but no number; their accessible name
 is the step's name and the count ("Review 4"), as there is no word for "runs"
 in the list of words.
@@ -432,7 +432,8 @@ field, rows of 36 below, arrows, Return and Esc.
 
 - Just opened it lists Search the wiki, Find a note (with ⌘P), then Inbox,
   Tasks, Terminal, Wiki and Settings, then New bot.
-- Typing filters the commands and also finds, by name, a project's chat, a
+- Typing filters the commands and also finds, by name, a project (its row
+  opens the project's tasks), a
   bot's main chat and its topics, and tasks by title or id. The groups are
   parted by a line and have no heading. A topic's row says its bot beside the
   title; a bot's main chat is the bot's name with "Main" beside it (not drawn);
@@ -447,8 +448,8 @@ field, rows of 36 below, arrows, Return and Esc.
 
 Updated 2026-12-23: **a project has no chat of its own** (the owner's
 decision; boards and words approved the same day). A bot is where a person
-talks about a project. The board `Project`, which draws a project's chat, is
-out of date; so is the "New bot" card of `Setup`.
+talks about a project. The board `Project`, which drew a project's chat, is
+removed. The "New bot" card of `Setup` is out of date.
 
 - `ProjectTasks`, `ProjectTasksEmpty` (light and dark) and `ProjectNoBot`: a
   project opens on its tasks. It is the Tasks page of one project: the
@@ -487,3 +488,6 @@ out of date; so is the "New bot" card of `Setup`.
   每天早上 9 点，).
 - The phone's boards are `ios/design/boards/PhoneProject*` and
   `PhoneFirstChat*`.
+
+As built (`app/pages.tsx`, `app/askbutton.tsx`): the pill Scheduled stands beside the three where the server lists
+scheduled tasks, as on Tasks.

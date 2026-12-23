@@ -4,7 +4,7 @@ Answers: how a bot is made, changed and removed, what it can and cannot do, how 
 
 ## Make, change or remove one
 
-Only in the desktop app, but for **Memory**, which the iPhone has too. The plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
+In the desktop app, the plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. The iPhone has the same page only while there is no bot, from a project with no task ([Projects](projects.md)). Changing and removing a bot is only in the desktop app, but for **Memory**, which the iPhone has too. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
 
 - **Name**: 1 to 60 characters, in any language. The bot's id is made from its first name and never changes.
 - **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent keeps the chat going: the bot keeps its memory and is given the recent messages. A model is stored and sent as its value; the apps show the name its agent gives it, such as Opus 5.6 for claude's opus, which is the newest Opus.
@@ -20,6 +20,10 @@ For one chat only, the agent, the model, the effort and the access are chosen in
 The agents offered are those installed on this computer, and one that cannot work with the bot's access is dimmed. A chat on another agent starts on that agent's own model and effort, at the bot's access, and is given the recent messages; the change holds from the next message. It keeps its agent when the bot's agent is changed later, until **Default** is chosen.
 
 The settings are in `bots.json`, which no agent may write: see [Bots settings](settings-bots.md).
+
+## Ask it about a project
+
+A project's page has a button that opens the bot's Main chat with the project's name in the message field: see [Projects](projects.md).
 
 ## What a bot can do
 

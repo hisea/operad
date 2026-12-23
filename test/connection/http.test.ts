@@ -3,7 +3,7 @@ import { loadProjectSettings } from "../../src/tasks/project-settings.ts";
 import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { API, routesOf } from "../../src/connection/api.ts";
-import { BRIEF_WORK_PATH, revokeClientToken, verifyClientToken, getBot } from "../../src/index.ts";
+import { openChats, BRIEF_WORK_PATH, revokeClientToken, verifyClientToken, getBot } from "../../src/index.ts";
 import { holdMessages } from "../fixtures/held-session.ts";
 import { until } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
@@ -66,7 +66,7 @@ describe("client tokens", () => {
   test("a revoked client token is refused, and its open stream ends", async () => {
     const f = await httpFixture();
     expect((await f.api.listProjects()).projects).toHaveLength(1);
-    const stream = await follow(f, "project-alpha");
+    const stream = await follow(f, "bot-helper");
     revokeClientToken(f.store, "desktop");
     expect(verifyClientToken(f.store, f.token)).toBeUndefined();
     expect(await stream.next()).toBeUndefined();
@@ -118,8 +118,8 @@ describe("tasks", () => {
     expect(opened).toMatchObject({ title: "one", owner: { type: "project", id: "alpha" }, state: "working", step: "work", queue: "default" });
     expect(opened.chat).toBe(opened.id);
     expect(f.alpha.tasks.get(opened.id)?.opener).toEqual({ type: "chat", id: "project-alpha" });
-    // That opener is a chat that exists, on the project's agent and folder.
-    expect(await f.chats.get("project-alpha")).toMatchObject({ agent: "fake", folder: f.alpha.projectPath });
+    // The opener is a name only: a project has no chat, and none is opened.
+    expect(await f.chats.get("project-alpha")).toBeUndefined();
     const second = await openOne(f, "two");
     // Opened at the same time on the injected clock: the server orders them by id.
     expect((await f.api.listTasks()).tasks.map((task) => task.id)).toEqual([opened.id, second].sort());
@@ -151,17 +151,6 @@ describe("tasks", () => {
     const empty = await raw(f, "POST", "/v1/projects/alpha/tasks", f.token, JSON.stringify({ title: "x" }));
     expect(empty.status).toBe(400);
     expect(((await empty.json()) as { message: string }).message).toBe('the body needs "text"');
-    await f.stop();
-  });
-
-  test("a project whose chat cannot be opened opens no task", async () => {
-    const f = await httpFixture();
-    writeSettings(f.alpha.projectPath, { queues: { default: { agents: ["ghost"], places: 1 } } });
-    f.alpha.applySettings(await loadProjectSettings(f.alpha.projectPath));
-    const refused = await refusedWith(f.api.openTask("alpha", { title: "one", text: "do one" }));
-    expect(refused.status).toBe(409);
-    expect((await f.api.listTasks()).tasks).toEqual([]);
-    expect(await f.chats.get("project-alpha")).toBeUndefined();
     await f.stop();
   });
 
@@ -299,24 +288,37 @@ describe("the agents' settings", () => {
 });
 
 describe("chats", () => {
-  test("a reply in a project's chat opens it and its agent answers in the project's folder", async () => {
+  test("the chat a project had is refused on every path, and a stored one stays and breaks nothing", async () => {
     const f = await httpFixture();
-    const before = await f.api.readChat("project-alpha");
-    expect(before).toMatchObject({ id: "project-alpha", kind: "project", owner: "alpha", messages: [], questions: [] });
-    const receipt = await f.api.sendMessage("project-alpha", { text: "hello" });
-    expect(receipt).toMatchObject({ chat: "project-alpha", delivered: false, message: { from: "person", text: "hello" } });
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
     await f.adapter.session();
-    const session = f.adapter.lastSession;
-    expect(session?.request.cwd).toBe(f.alpha.projectPath);
-    session?.text("hi there");
-    session?.end();
-    await chatEvent(f, "project-alpha", "message", 2);
-    const chat = await f.api.readChat("project-alpha");
-    expect(chat.messages.map((message) => [message.from, message.text])).toEqual([
-      ["person", "hello"],
-      ["agent", "hi there"],
-    ]);
-    expect(chat.agent).toBe("fake");
+    f.adapter.lastSession?.text("hi there");
+    f.adapter.lastSession?.end();
+    await round;
+    f.chats.addServerQuestions({ owns: () => false, answer: () => false, settle: () => undefined });
+    await f.chats.ask("project-alpha", { id: "q1", prompt: "go on?", choices: [], multiple: false, freeText: true });
+    // No question of it is in the inbox.
+    expect((await f.api.readInbox()).items).toEqual([]);
+    // The server starts again on the same store: its question is closed, as every open one is.
+    const again = openChats({ store: f.store, adapters: [f.adapter] });
+    expect((await again.get("project-alpha"))?.pending).toEqual([]);
+    expect((await again.get("project-alpha"))?.messages.map((message) => message.text)).toEqual(["hello", "hi there"]);
+    expect((await f.api.readInbox()).items).toEqual([]);
+    const refusedPaths = [
+      () => f.api.readChat("project-alpha"),
+      () => f.api.chatEvents("project-alpha"),
+      () => f.api.sendMessage("project-alpha", { text: "hello" }),
+      () => f.api.stopChat("project-alpha"),
+      () => f.api.answerQuestion("project-alpha", "q1", { text: "yes" }),
+    ];
+    for (const call of refusedPaths) {
+      const refused = await refusedWith(call());
+      expect([refused.status, refused.message]).toEqual([404, 'there is no chat "project-alpha"']);
+    }
+    // An older app still reads the project's tasks.
+    expect((await f.api.listTasks({ project: "alpha" })).tasks).toEqual([]);
+    expect((await f.api.listProjects()).projects[0]?.chat).toBe("project-alpha");
     await f.stop();
   });
 
@@ -361,44 +363,41 @@ describe("chats", () => {
 
   test("a chat and its latest reply carry the context only when both numbers are known", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
-    const first = f.chats.sendMessage("project-alpha", { text: "one" });
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.alpha.projectPath });
+    const first = f.chats.sendMessage("bot-helper", { text: "one" });
     await f.adapter.session();
     const one = f.adapter.lastSession;
     if (one === undefined) throw new Error("no session");
     one.text("a");
     one.end("done", { usage: { contextUsed: 30, contextWindow: 120 } });
     await first;
-    const read = await f.api.readChat("project-alpha");
+    const read = await f.api.readChat("bot-helper");
     expect(read.context).toEqual({ used: 30, window: 120 });
     expect(read.messages.at(-1)?.context).toEqual({ used: 30, window: 120 });
     expect(read.messages[0]?.context).toBeUndefined();
 
-    const second = f.chats.sendMessage("project-alpha", { text: "two" });
+    const second = f.chats.sendMessage("bot-helper", { text: "two" });
     await f.adapter.session();
     const two = f.adapter.lastSession;
     if (two === undefined) throw new Error("no session");
     two.text("b");
     two.end("done", { usage: { contextUsed: 30, contextWindow: 0 } });
     await second;
-    const after = await f.api.readChat("project-alpha");
+    const after = await f.api.readChat("bot-helper");
     expect(after.context).toBeUndefined();
     expect(after.messages.at(-1)?.context).toBeUndefined();
     await f.stop();
   });
 
-  test("a chat not begun yet names the model it will run: the task's, the project's queue's, the bot's", async () => {
+  test("a chat not begun yet names the model it will run: the task's, the bot's", async () => {
     const f = await httpFixture();
-    // Nothing is opened yet: the project's chat has not begun when it is read.
+    // Nothing is opened yet: the chat has not begun when it is read.
     expect((await f.api.readChat("bot-helper")).model).toBe("small");
-    // A queue that lists its agent by name gets the model the agent's settings name.
-    expect((await f.api.readChat("project-alpha")).model).toBe("small");
     // A queue entry with its own model gets that one.
     writeSettings(f.alpha.projectPath, {
       queues: { default: { agents: [{ agent: "fake", models: ["queue-model"] }], places: 1 } },
     });
     f.alpha.applySettings(await loadProjectSettings(f.alpha.projectPath));
-    expect((await f.api.readChat("project-alpha")).model).toBe("queue-model");
     const task = await openOne(f);
     expect((await f.api.readChat(task)).model).toBe("queue-model");
     await f.stop();
@@ -406,8 +405,8 @@ describe("chats", () => {
 
   test("a reply's steps are on the HTTP message, and person messages have none", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
-    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.alpha.projectPath });
+    const round = f.chats.sendMessage("bot-helper", { text: "hello" });
     await f.adapter.session();
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
@@ -418,7 +417,7 @@ describe("chats", () => {
     session.text("Second");
     session.end("done");
     await round;
-    const chat = await f.api.readChat("project-alpha");
+    const chat = await f.api.readChat("bot-helper");
     expect(chat.messages[0]?.items).toBeUndefined();
     expect(chat.messages.at(-1)?.items).toEqual([
       { kind: "text", text: "First" },
@@ -431,21 +430,21 @@ describe("chats", () => {
 
   test("a reply whose agent reported no tokens has none, and a reply with no text still has a time", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.alpha.projectPath });
     f.setChatNow(5_000);
-    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+    const round = f.chats.sendMessage("bot-helper", { text: "hello" });
     await f.adapter.session();
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     const item = Promise.withResolvers<void>();
-    const stopItems = f.chats.watchItems("project-alpha", () => item.resolve());
+    const stopItems = f.chats.watchItems("bot-helper", () => item.resolve());
     session.emit({ type: "thinking", text: "ready" });
     await item.promise;
     stopItems();
     f.setChatNow(5_400);
     session.end("done", { usage: { costMicros: null } });
     await round;
-    const reply = (await f.api.readChat("project-alpha")).messages.at(-1);
+    const reply = (await f.api.readChat("bot-helper")).messages.at(-1);
     expect(reply?.tokens).toBeUndefined();
     expect(reply?.tookMs).toBe(400);
     await f.stop();
@@ -464,13 +463,13 @@ describe("chats", () => {
 
   test("a message carries the text the server added and its sender when they are stored", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
-    await f.chats.post("project-alpha", { text: "fix it" }, {
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.alpha.projectPath });
+    await f.chats.post("bot-helper", { text: "fix it" }, {
       sender: { type: "session", id: "lead" },
       appended: "Work in this folder.",
     });
-    await f.chats.post("project-alpha", { text: "and this" });
-    const [sent, plain] = (await f.api.readChat("project-alpha")).messages;
+    await f.chats.post("bot-helper", { text: "and this" });
+    const [sent, plain] = (await f.api.readChat("bot-helper")).messages;
     expect(sent).toMatchObject({
       from: "person",
       text: "fix it",
@@ -582,8 +581,8 @@ describe("the inbox", () => {
 describe("the stream", () => {
   test("delivers a reply's messages, the agent's output and a question in order, then resumes after a reconnect", async () => {
     const f = await httpFixture();
-    const stream = await follow(f, "project-alpha");
-    await f.api.sendMessage("project-alpha", { text: "hello" });
+    const stream = await follow(f, "bot-helper");
+    await f.api.sendMessage("bot-helper", { text: "hello" });
     const sent = await stream.next();
     expect(sent?.data).toMatchObject({ type: "message", message: { from: "person", text: "hello" } });
     expect(sent?.id).toMatch(/^\d+$/);
@@ -601,10 +600,10 @@ describe("the stream", () => {
     stream.close();
 
     // Missed while away: the answer and the reply.
-    await f.api.answerQuestion("project-alpha", "q1", { text: "the first" });
+    await f.api.answerQuestion("bot-helper", "q1", { text: "the first" });
     session.end();
-    await chatEvent(f, "project-alpha", "message", 2);
-    const again = await follow(f, "project-alpha", asked?.id);
+    await chatEvent(f, "bot-helper", "message", 2);
+    const again = await follow(f, "bot-helper", asked?.id);
     expect((await again.next())?.data).toEqual({ type: "question-end", question: "q1", reason: "answered" });
     expect((await again.next())?.data).toMatchObject({ type: "message", message: { from: "agent", text: "Hello" } });
     again.close();
@@ -613,28 +612,28 @@ describe("the stream", () => {
 
   test("a chat is read whole, or its newest messages and the ones before them", async () => {
     const f = await httpFixture();
-    await f.api.sendMessage("project-alpha", { text: "hello" });
+    await f.api.sendMessage("bot-helper", { text: "hello" });
     await f.adapter.session();
     f.adapter.lastSession?.text("Hello");
     f.adapter.lastSession?.end();
-    await chatEvent(f, "project-alpha", "message", 2);
-    const whole = await f.api.readChat("project-alpha");
+    await chatEvent(f, "bot-helper", "message", 2);
+    const whole = await f.api.readChat("bot-helper");
     expect(whole.earlier).toBeUndefined();
-    const newest = await f.api.readChat("project-alpha", { limit: "1" });
+    const newest = await f.api.readChat("bot-helper", { limit: "1" });
     expect(newest.messages.map((message) => message.text)).toEqual(["Hello"]);
     expect(newest.earlier).toBe(true);
-    const rest = await f.api.readChat("project-alpha", { limit: "5", before: newest.messages[0]?.id ?? "" });
+    const rest = await f.api.readChat("bot-helper", { limit: "5", before: newest.messages[0]?.id ?? "" });
     expect(rest.messages.map((message) => message.text)).toEqual(["hello"]);
     expect(rest.earlier).toBeUndefined();
-    expect((await refusedWith(f.api.readChat("project-alpha", { limit: "0" }))).status).toBe(400);
-    expect((await refusedWith(f.api.readChat("project-alpha", { before: "nobody" }))).status).toBe(400);
+    expect((await refusedWith(f.api.readChat("bot-helper", { limit: "0" }))).status).toBe(400);
+    expect((await refusedWith(f.api.readChat("bot-helper", { before: "nobody" }))).status).toBe(400);
     await f.stop();
   });
 
   test("a question says which message it follows, in its event, as open and as answered when the chat is read", async () => {
     const f = await httpFixture();
-    const stream = await follow(f, "project-alpha");
-    await f.api.sendMessage("project-alpha", { text: "hello" });
+    const stream = await follow(f, "bot-helper");
+    await f.api.sendMessage("bot-helper", { text: "hello" });
     const sent = await stream.next();
     const first = sent?.data.type === "message" ? sent.data.message.id : "";
     expect(first).not.toBe("");
@@ -644,13 +643,13 @@ describe("the stream", () => {
     session.ask({ id: "q1", prompt: "Which one?", freeText: true });
     const asked = await stream.next();
     expect(asked?.data).toMatchObject({ type: "question", question: { id: "q1", after: first } });
-    expect((await f.api.readChat("project-alpha")).questions[0]?.after).toBe(first);
-    await f.api.answerQuestion("project-alpha", "q1", { text: "the first" });
+    expect((await f.api.readChat("bot-helper")).questions[0]?.after).toBe(first);
+    await f.api.answerQuestion("bot-helper", "q1", { text: "the first" });
     session.end();
-    await chatEvent(f, "project-alpha", "message", 2);
-    await f.api.sendMessage("project-alpha", { text: "and then" });
+    await chatEvent(f, "bot-helper", "message", 2);
+    await f.api.sendMessage("bot-helper", { text: "and then" });
     // The answered question follows the person's first message, before the reply and the next message.
-    const read = await f.api.readChat("project-alpha");
+    const read = await f.api.readChat("bot-helper");
     expect(read.answered.map((one) => [one.id, one.after])).toEqual([["q1", first]]);
     expect(read.messages[0]?.id).toBe(first);
     expect(read.messages.length).toBeGreaterThanOrEqual(3);
@@ -660,8 +659,8 @@ describe("the stream", () => {
 
   test("a question that ended without an answer is read again with the message it follows and stays out of the answered ones", async () => {
     const f = await httpFixture();
-    const stream = await follow(f, "project-alpha");
-    await f.api.sendMessage("project-alpha", { text: "hello" });
+    const stream = await follow(f, "bot-helper");
+    await f.api.sendMessage("bot-helper", { text: "hello" });
     const sent = await stream.next();
     const first = sent?.data.type === "message" ? sent.data.message.id : "";
     await f.adapter.session();
@@ -670,9 +669,9 @@ describe("the stream", () => {
     session.ask({ id: "q1", prompt: "Which one?", freeText: true });
     await stream.next();
     session.end();
-    await chatEvent(f, "project-alpha", "message", 2);
-    await f.api.sendMessage("project-alpha", { text: "and then" });
-    const read = await f.api.readChat("project-alpha");
+    await chatEvent(f, "bot-helper", "message", 2);
+    await f.api.sendMessage("bot-helper", { text: "and then" });
+    const read = await f.api.readChat("bot-helper");
     expect(read.questions).toEqual([]);
     expect(read.answered).toEqual([]);
     expect(read.closed).toEqual([expect.objectContaining({ id: "q1", text: "Which one?", after: first })]);
@@ -682,8 +681,8 @@ describe("the stream", () => {
 
   test("streams each step of the running reply as an item event", async () => {
     const f = await httpFixture();
-    const stream = await follow(f, "project-alpha");
-    await f.api.sendMessage("project-alpha", { text: "hello" });
+    const stream = await follow(f, "bot-helper");
+    await f.api.sendMessage("bot-helper", { text: "hello" });
     expect((await stream.next())?.data).toMatchObject({ type: "message" });
     await f.adapter.session();
     const session = f.adapter.lastSession;
@@ -955,7 +954,7 @@ describe("the order of what came at the same time", () => {
     const project = f.alpha.openTask({
       id: "zzzzzz-0001",
       owner: { type: "project", id: "alpha" },
-      opener: { type: "chat", id: "project-alpha" },
+      opener: { type: "chat", id: "bot-helper" },
       message: "do it",
       rules: {},
     });

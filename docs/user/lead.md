@@ -43,14 +43,14 @@ The session is told when a task it opened waits, ends or reports.
 
 ## Change a project's settings
 
-A session named after the project's chat gets two tools more:
+A session named after a bot's chat, `bot-` and the bot's id, gets two tools more:
 
 ```sh
-operad serve token --project greeter --session project-greeter
+operad serve token --project greeter --session bot-helper
 ```
 
 - `read_project_settings` gives the settings in force.
-- `propose_settings_change` asks the person, in the project's chat and the inbox, with the changed lines. **Apply** writes them. A change that loosens a limit is refused: the list is in [Project settings](settings-project.md).
+- `propose_settings_change` asks the person, in that bot's chat and the inbox, with the changed lines. **Apply** writes them. A change that loosens a limit is refused: the list is in [Project settings](settings-project.md).
 
 ## What it may not do
 

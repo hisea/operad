@@ -112,7 +112,7 @@ export interface ChatPageProps {
   readonly onRefusal?: (message: string) => void;
   /** An open question of this chat was answered or ended: the app's inbox drops it. */
   readonly onQuestionClosed?: (chat: string, question: string) => void;
-  /** No toolbar and no large title of its own: a page that draws its header (the Project board) mounts the chat under it. */
+  /** No toolbar and no large title of its own: a page that draws its header mounts the chat under it. */
   readonly bare?: boolean;
   /** What stands in place of the messages while the chat has none (a new topic's line). */
   readonly empty?: () => JSX.Element;

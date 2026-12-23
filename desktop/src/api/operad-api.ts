@@ -361,7 +361,10 @@ export type DoneRule = "accept" | "checks";
 export interface Project {
   readonly id: string;
   readonly name?: string;
-  /** The id of the project's chat. */
+  /**
+   * The id a project's chat had. A project has no chat: a request for this one is refused. An
+   * older app reads it.
+   */
   readonly chat: string;
   readonly queues: readonly string[];
   readonly defaultQueue: string;
@@ -2130,7 +2133,7 @@ export interface OperadClient {
   makeTopic(bot: string, body?: NewTopic, signal?: AbortSignal): Promise<Topic>;
   /** Move to front: put the task before the other queued tasks of its queue. */
   moveTaskToFront(task: string, signal?: AbortSignal): Promise<TaskSummary>;
-  /** Open a task in a project. The project's chat is recorded as its opener. */
+  /** Open a task in a project. */
   openTask(project: string, body: OpenTask, signal?: AbortSignal): Promise<TaskSummary>;
   /** Open a closed topic of a bot again. Opening an open topic changes nothing. */
   openTopic(chat: string, signal?: AbortSignal): Promise<Topic>;
@@ -2164,8 +2167,8 @@ export interface OperadClient {
    */
   readBotPage(bot: string, signal?: AbortSignal): Promise<BotPage>;
   /**
-   * One chat of a project, a bot or a task: its messages and questions, and the event id to
-   * follow it from. With no limit and no before it is the whole chat.
+   * One chat of a bot or a task: its messages and questions, and the event id to follow it
+   * from. With no limit and no before it is the whole chat.
    */
   readChat(chat: string, query?: { readonly limit?: string; readonly before?: string }, signal?: AbortSignal): Promise<Chat>;
   /**
@@ -2294,10 +2297,10 @@ export interface OperadClient {
   searchWiki(query?: { readonly q?: string; readonly limit?: string }, signal?: AbortSignal): Promise<WikiHits>;
   /**
    * Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
-   * new task that follows it. In a chat of a bot or a project, a message sent while a reply
-   * runs waits: the answer carries it as `waiting`, and it is sent with the others when the
-   * reply ends, as one turn. Stopping the reply leaves them waiting; they go with the next
-   * message the person sends, or by sendWaiting.
+   * new task that follows it. In a chat of a bot, a message sent while a reply runs waits: the
+   * answer carries it as `waiting`, and it is sent with the others when the reply ends, as one
+   * turn. Stopping the reply leaves them waiting; they go with the next message the person
+   * sends, or by sendWaiting.
    */
   sendMessage(chat: string, body: NewMessage, signal?: AbortSignal): Promise<MessageReceipt>;
   /**

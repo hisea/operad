@@ -50,14 +50,6 @@ export interface ServedProject {
   readonly projects: Projects;
 }
 
-/** What a project's own chat's session id starts with (`PROJECT_CHAT_PREFIX` in resources.ts). */
-const PROJECT_CHAT_SESSION = "project-";
-
-/** True for a session of a bot's chat or a project's own chat, where the person is the one asking. */
-export function inPersonsChat(grant: SessionGrant): boolean {
-  return grant.bot !== undefined || grant.session.startsWith(PROJECT_CHAT_SESSION);
-}
-
 export interface ToolContext {
   readonly store: Store;
   readonly chats: Chats;
@@ -622,9 +614,9 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
       sender: sessionSender(context),
       ...named,
     },
-    // Asked for in a bot's or a project's own chat, a repeating task is the person's own word:
+    // Asked for in a bot's chat, a repeating task is the person's own word:
     // it runs at once. Any other session's waits for the person to confirm it.
-    start !== undefined && inPersonsChat(context.grant) ? { confirmed: true } : {},
+    start !== undefined && context.grant.bot !== undefined ? { confirmed: true } : {},
   );
   startWaiting(context, project);
   return receipt(project, task.id);

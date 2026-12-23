@@ -103,7 +103,7 @@ describe("client tokens over HTTP", () => {
   test("revoking refuses the next request and ends its open stream", async () => {
     const f = await httpFixture();
     expect((await f.api.listProjects()).projects).toHaveLength(1);
-    const stream = await follow(f, "project-alpha");
+    const stream = await follow(f, "bot-helper");
     expect((await f.api.revokeClientToken("desktop")).name).toBe("desktop");
     expect(await stream.next()).toBeUndefined();
     expect((await refusedWith(f.api.listProjects())).status).toBe(401);

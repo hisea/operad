@@ -45,6 +45,8 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     ],
     tasksWait: [["3", words.tasksWait(3)]],
     messageAgent: [["Claude", words.messageAgent("Claude")]],
+    askBot: [["Assistant", words.askBot("Assistant")]],
+    aboutProject: [["operad", words.aboutProject("operad")]],
     sentGoesOn: [["Claude", words.sentGoesOn("Claude")]],
     sentWorkingAgain: [["Claude", words.sentWorkingAgain("Claude")]],
     mergingStarts: [["the next task t2", words.mergingStarts("t2")]],

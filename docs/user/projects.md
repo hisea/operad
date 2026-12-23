@@ -1,6 +1,6 @@
 # Projects
 
-Answers: how a git repository is added to operad, removed, renamed or moved, where its settings and its brief are, and what its chat can do.
+Answers: how a git repository is added to operad, removed, renamed or moved, where its settings and its brief are, and what its page shows.
 
 ## Add or remove one
 
@@ -28,9 +28,11 @@ With no file, a project has one queue, `default`, that runs one task at a time, 
 
 Every field is in [Project settings](settings-project.md), with what only the person may change. A session with the settings tools can propose the rest: see [Lead tasks from an agent session](lead.md).
 
-## Its chat
+## Its page
 
-A chat with an agent that works in the repository's folder: the first agent of the default [queue](queues.md). It has no tools for tasks and opens none. Tasks are opened by a [bot](bots.md) or by [an agent session](lead.md).
+Opening a project, on either app, shows its tasks: the Tasks page of that project alone. A project has no chat. Tasks are opened by a [bot](bots.md) or by [an agent session](lead.md).
+
+To ask a bot about the project, press the button at the top that names it, or **Ask a bot** and choose one when there are several. The bot's Main chat opens with "About greeter: " (the project's name) in the message field; write the rest and send it. What was already written there is kept, after those words. With no bot, both apps offer **New bot** while the project has no task. On the iPhone it opens a page with the name, the agent, the model, the effort, the access, the folder and the skills; **Create** makes the bot and opens its page.
 
 ## The brief
 

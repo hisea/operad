@@ -33,7 +33,7 @@ import { startNotifications } from "./notifications";
 import { startUpdates } from "./updates";
 import { BotSettingsPage, NewBotPage } from "./botform";
 import { ChatPage } from "./chat";
-import { InboxPage, isNarrow, ProjectPage, TasksPage, type ChatOrigin, type Route } from "./pages";
+import { InboxPage, isNarrow, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
 import { editorCalls, mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
@@ -611,7 +611,7 @@ function goCommand(target: CommandTarget): void {
   if (target.kind === "page") openPage({ page: target.page });
   else if (target.kind === "new-bot") openNewBot();
   else if (target.kind === "find-note") openWikiAsk({ kind: "find" });
-  else if (target.kind === "project") openPage({ page: "project", project: target.project, name: target.name, chat: target.chat });
+  else if (target.kind === "project") openPage({ page: "project", project: target.project, name: target.name });
   else if (target.kind === "bot") openPage({ page: "bot", bot: target.bot, name: target.name, chat: target.chat });
   else if (target.kind === "topic") openPage({ page: "topic", bot: target.bot, name: target.name, chat: target.chat });
   // As from Tasks: its Back leads there.
@@ -624,7 +624,9 @@ function Sidebar() {
     const now = effectiveRoute();
     if (page === "bot" && id !== undefined) return botOfRoute(now) === id;
     // One scheduled task is a page of the Tasks, unless it is a bot's.
-    if (page === "tasks" && now.page === "scheduled") return botOfRoute(now) === undefined;
+    // One of a project's is that project's page.
+    if (page === "tasks" && now.page === "scheduled") return botOfRoute(now) === undefined && now.project === undefined;
+    if (page === "project" && now.page === "scheduled") return botOfRoute(now) === undefined && now.project === id;
     if (now.page !== page) return false;
     return id === undefined || (now.page === "project" && now.project === id);
   };
@@ -682,7 +684,7 @@ function Sidebar() {
                         testID: `nav:project:${project.id}`,
                         label,
                         on: at("project", project.id),
-                        onPress: () => openPage({ page: "project", project: project.id, name: label, chat: project.chat }),
+                        onPress: () => openPage({ page: "project", project: project.id, name: label }),
                       };
                     });
               // The 72px sidebar has no groups, no lines and no closing: every item is shown, as an icon or the project's initial.
@@ -772,6 +774,11 @@ function botChatOf(id: string): string {
   return bots().find((bot) => bot.id === id)?.chat ?? `bot-${id}`;
 }
 
+/** The bots a project's page can ask; undefined until this server's list is read. */
+function askedBots(): readonly Bot[] | undefined {
+  return botCount() === undefined ? undefined : bots();
+}
+
 function Page(props: { readonly client: OperadClient }) {
   // The topics for a topic's page and All topics: read when another bot's opens, and again on each change of them.
   effect(() => {
@@ -788,6 +795,11 @@ function Page(props: { readonly client: OperadClient }) {
   // The route whose rename was ended: a later draw of the same page does not open the field again.
   const go = (next: Route): void => {
     if (next.page !== "chat") streamReconnecting.set(false);
+    // The Tasks of a project are that project's page, however the way there names them.
+    if (next.page === "tasks" && next.project !== undefined && next.bot === undefined) {
+      route.set({ page: "project", project: next.project, name: ownerName({ type: "project", id: next.project }) });
+      return;
+    }
     // A topic's message field names its own chat; a bot's settings go back to the bot's.
     route.set(next.page === "botsettings" ? { ...next, chat: botChatOf(next.bot) } : next);
   };
@@ -867,7 +879,7 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
-        if (now.page === "project") return <ProjectPage {...common} id={now.project} name={now.name} chat={now.chat} />;
+        if (now.page === "project") return <TasksPage {...common} project={now.project} bots={askedBots} onNewBot={openNewBot} />;
         if (now.page === "tasks" || now.page === "projects" || now.page === "bots") {
           const scope: { readonly project?: string; readonly bot?: string } = now.page === "tasks" ? now : {};
           return (

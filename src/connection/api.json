@@ -220,7 +220,7 @@
     "/v1/projects/{project}/tasks": {
       "post": {
         "operationId": "openTask",
-        "summary": "Open a task in a project. The project's chat is recorded as its opener.",
+        "summary": "Open a task in a project.",
         "parameters": [{ "$ref": "#/components/parameters/project" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OpenTask" } } } },
         "responses": {
@@ -447,7 +447,7 @@
     "/v1/chats/{chat}": {
       "get": {
         "operationId": "readChat",
-        "summary": "One chat of a project, a bot or a task: its messages and questions, and the event id to follow it from. With no limit and no before it is the whole chat.",
+        "summary": "One chat of a bot or a task: its messages and questions, and the event id to follow it from. With no limit and no before it is the whole chat.",
         "parameters": [
           { "$ref": "#/components/parameters/chat" },
           { "name": "limit", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Only this many of the newest messages, a whole number of 1 or more. The answered and closed questions are those asked among them; the open questions and the waiting messages are all of them. A server from before this gives the whole chat." },
@@ -462,7 +462,7 @@
     "/v1/chats/{chat}/messages": {
       "post": {
         "operationId": "sendMessage",
-        "summary": "Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a new task that follows it. In a chat of a bot or a project, a message sent while a reply runs waits: the answer carries it as `waiting`, and it is sent with the others when the reply ends, as one turn. Stopping the reply leaves them waiting; they go with the next message the person sends, or by sendWaiting.",
+        "summary": "Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a new task that follows it. In a chat of a bot, a message sent while a reply runs waits: the answer carries it as `waiting`, and it is sent with the others when the reply ends, as one turn. Stopping the reply leaves them waiting; they go with the next message the person sends, or by sendWaiting.",
         "parameters": [{ "$ref": "#/components/parameters/chat" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewMessage" } } } },
         "responses": {
@@ -1203,7 +1203,7 @@
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string" },
-          "chat": { "type": "string", "description": "The id of the project's chat." },
+          "chat": { "type": "string", "description": "The id a project's chat had. A project has no chat: a request for this one is refused. An older app reads it." },
           "queues": { "type": "array", "items": { "type": "string" } },
           "defaultQueue": { "type": "string" },
           "doneBy": { "$ref": "#/components/schemas/DoneRule" }

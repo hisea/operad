@@ -15,7 +15,7 @@ export type CommandTarget =
   | { readonly kind: "find-note" }
   | { readonly kind: "page"; readonly page: "inbox" | "tasks" | "terminal" | "wiki" | "settings" }
   | { readonly kind: "new-bot" }
-  | { readonly kind: "project"; readonly project: string; readonly name: string; readonly chat: string }
+  | { readonly kind: "project"; readonly project: string; readonly name: string }
   | { readonly kind: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly kind: "topic"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly kind: "task"; readonly chat: string }
@@ -57,7 +57,7 @@ export interface CommandSources {
   readonly wiki: boolean;
   /** How the keyboard writes the shortcut of Find a note. */
   readonly findNoteKeys: string;
-  readonly projects: readonly Pick<Project, "id" | "name" | "chat">[];
+  readonly projects: readonly Pick<Project, "id" | "name">[];
   readonly bots: readonly Pick<Bot, "id" | "name" | "chat">[];
   /** The open and closed topics of the bots, by the bot's id, each the most recently used first. */
   readonly topics: ReadonlyMap<string, readonly Topic[]>;
@@ -134,7 +134,7 @@ function chatRows(sources: CommandSources, query: string, expanded: ReadonlySet<
     return [
       {
         key: `project:${project.id}`,
-        target: { kind: "project", project: project.id, name, chat: project.chat },
+        target: { kind: "project", project: project.id, name },
         title: name,
         marks: matchPositions(query, nameEntry(name)),
         icon: "stack",

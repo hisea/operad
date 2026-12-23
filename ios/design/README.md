@@ -56,7 +56,7 @@ Where the phone differs from the desktop:
   button is `well` with a `weak` arrow while the field is empty and turns
   `pri` when it has text.
 - **The message field.** The boards draw Add a file, the text and the send
-  button only. A task's and a project's chat keep that. A bot's chat has files,
+  button only. A task's chat keeps that. A bot's chat has files,
   Stop, waiting messages and the context ring too (the sections below).
 - **A pending task.** Run checks again and Done are two buttons above the
   message field; Close is in the More menu.
@@ -77,7 +77,7 @@ No board shows files, Stop or waiting messages on the phone: the board of the me
 text and the send button only. The desktop's `Composer` is followed in the phone's own measures, with the desktop's
 words (no new word):
 
-- **Where.** A bot's chat only; a task's and a project's chat keep the field the boards draw. The foot of a bot's
+- **Where.** A bot's chat only; a task's chat keeps the field the boards draw. The foot of a bot's
   chat is the strip of waiting messages, then the field.
 - **The field.** A raised pill 52 tall: Add a file (`plus`), Add a picture (`clip`), the text, and the send button
   (44, round). While files are in it the field is a card of radius 20 with the chips above the row. A chip is 44
@@ -133,7 +133,7 @@ words (no new word):
 from canvas version 1797778296-1e90; approved by the owner.
 
 - A task with a chain has its steps as a row of text tabs fixed under the bar,
-  the same tabs as a project's Chat and Tasks: 44px high, 15px, 24px between
+  text tabs of 44px: 44px high, 15px, 24px between
   them, a hairline below. A tap changes what is below. The code step is the
   chat, which keeps its place.
 - A step that ran more than once has its count after the name. The earlier runs
@@ -242,8 +242,8 @@ and "This computer 0.7.2792". A press copies both lines as one text. No new word
 
 ## A project has no chat of its own (2026-12-23)
 
-The owner's decision; boards and words approved the same day. The board `Project`, which draws a project's chat beside
-its tasks, is out of date. The words and their Chinese are in `desktop/design/README.md`.
+The owner's decision; boards and words approved the same day. The board `Project`, which drew a project's chat beside
+its tasks, is removed. The words and their Chinese are in `desktop/design/README.md`.
 
 `PhoneProject` and `PhoneProjectDark`, five phones each: a project opens on its tasks, as Tasks draws them, with the
 pills Active, Done and Closed. A bot button at the top right asks a bot about the project; with several bots a sheet
@@ -254,3 +254,9 @@ bot's name, or "New bot" when there is no bot.
 `PhoneFirstChat` and `PhoneFirstChatDark`: before its first message a bot's chat shows the bot's name with "is ready",
 one line and the three rows of the desktop's `FirstBotChat`; a press puts the start of a message in the field. The
 phone has no step that makes the first bot: that is on the computer's first run.
+
+As built (`ios/app/project.tsx`): the pill Scheduled stands beside the three where the server lists scheduled tasks, as
+on Tasks. With no bot the empty page's button is "New bot"; it opens `ios/app/botnew.tsx`, built from the board `BotNew`
+(light only; dark is the theme's tokens). No board draws the sheets its rows open: they are the radio rows of the chat
+controls' sheet, a field for the folder and for a typed model, and the desktop's skill list. The way in that `BotsNew`
+draws on the Bots list is not built.

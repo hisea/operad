@@ -322,10 +322,12 @@ export function TasksPage(props: {
   readonly scope?: TasksScope;
   /** The word on the way back from a task opened here. */
   readonly from: string;
+  /** A page that has its own title above (a project's). */
+  readonly titled?: boolean;
 }) {
   return (
-    // Under its own title the header's padding is the gap above; under a project's text tabs the page has its own.
-    <View testID="page:tasks" class={`min-h-0 flex-1 bg-sheet ${props.scope === undefined ? "" : "pt-3"}`}>
+    // Under a title its padding is the gap above; a bot's Tasks, with none, have their own.
+    <View testID="page:tasks" class={`min-h-0 flex-1 bg-sheet ${props.scope === undefined || props.titled === true ? "" : "pt-3"}`}>
       {props.scope === undefined ? <PageHeader title={WORDS.tasks} /> : null}
       {() => {
         const client = props.connection.client();

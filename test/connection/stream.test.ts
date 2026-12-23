@@ -53,7 +53,7 @@ function counted(f: HttpFixture) {
   return { held, store, chats };
 }
 
-/** A project's chat stream on the fixture's parts; `ended` resolves when the server closes it. */
+/** A bot chat's stream on the fixture's parts; `ended` resolves when the server closes it. */
 function openStream(
   f: HttpFixture,
   limits: { heartbeatMs: number; streamLimitBytes?: number; streamHardLimitBytes?: number },
@@ -69,7 +69,7 @@ function openStream(
   const response = chatEventStream(
     { ...f.resources, ...limits, ...(parts.store === undefined ? {} : { store: parts.store }), ...(parts.chats === undefined ? {} : { chats: parts.chats }) },
     {
-      chat: "project-alpha",
+      chat: "bot-helper",
       lastEventId: parts.lastEventId ?? null,
       authorised: parts.authorised ?? (() => true),
       track: () => () => {
@@ -102,10 +102,10 @@ async function rest(reader: ReturnType<typeof readerOf>): Promise<{ bytes: numbe
 
 const SLICE = 64 * 1024;
 
-/** A project's chat with a reply under way. */
+/** A bot's chat with a reply under way. */
 async function replying(f: HttpFixture) {
-  f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
-  const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+  f.chats.open({ id: "bot-helper", agent: "fake", folder: f.alpha.projectPath });
+  const round = f.chats.sendMessage("bot-helper", { text: "hello" });
   await f.adapter.session();
   const session = f.adapter.lastSession;
   if (session === undefined) throw new Error("no session");
@@ -134,17 +134,17 @@ describe("a chat's stream", () => {
 
   test("a client that never reads is closed two beats after it falls behind, and resumes from its last id", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.root });
     const from = String(f.store.lastSeq());
     const stream = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 }, { lastEventId: from });
-    for (let note = 0; note < 20; note += 1) f.chats.note("project-alpha", `note ${note} ${"x".repeat(200)}`);
+    for (let note = 0; note < 20; note += 1) f.chats.note("bot-helper", `note ${note} ${"x".repeat(200)}`);
     expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
     expect(stream.closed()).toBe(false);
     expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
     expect(stream.closed()).toBe(true);
     // Only what was already handed over is left.
     expect((await rest(readerOf(stream.response))).text).toBe(": open\n\n");
-    const again = await follow(f, "project-alpha", from);
+    const again = await follow(f, "bot-helper", from);
     for (let note = 0; note < 20; note += 1) {
       expect((await again.next())?.data).toMatchObject({ type: "message", message: { text: expect.stringMatching(new RegExp(`^note ${note} `)) } });
     }
@@ -160,11 +160,11 @@ describe("a chat's stream", () => {
     const reader = readerOf(stream.response);
     await reader.read();
     session.text("y".repeat(100_000));
-    await outputReaches(f, "project-alpha", "y".repeat(100_000));
+    await outputReaches(f, "bot-helper", "y".repeat(100_000));
     const first = await reader.read();
     expect(first.done).toBe(false);
     session.text("z".repeat(2 * 1024 * 1024));
-    await outputReaches(f, "project-alpha", "y".repeat(100_000) + "z".repeat(2 * 1024 * 1024));
+    await outputReaches(f, "bot-helper", "y".repeat(100_000) + "z".repeat(2 * 1024 * 1024));
     // The beat after the piece was taken, then one quiet beat.
     expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
     expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
@@ -181,11 +181,11 @@ describe("a chat's stream", () => {
 
   test("a reader that keeps taking stays open above the limit, also inside one large event", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.root });
     const stream = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 }, { lastEventId: String(f.store.lastSeq()) });
     const reader = readerOf(stream.response);
     await reader.read();
-    f.chats.note("project-alpha", "x".repeat(10 * SLICE));
+    f.chats.note("bot-helper", "x".repeat(10 * SLICE));
     let taken = 0;
     for (let beat = 0; beat < 9; beat += 1) {
       const next = await reader.read();
@@ -207,11 +207,11 @@ describe("a chat's stream", () => {
     const reader = readerOf(stream.response);
     await reader.read();
     session.text("y".repeat(200_000));
-    await outputReaches(f, "project-alpha", "y".repeat(200_000));
+    await outputReaches(f, "bot-helper", "y".repeat(200_000));
     await reader.read();
     expect(stream.closed()).toBe(false);
     session.text("z".repeat(200_000));
-    await outputReaches(f, "project-alpha", "y".repeat(200_000) + "z".repeat(200_000));
+    await outputReaches(f, "bot-helper", "y".repeat(200_000) + "z".repeat(200_000));
     expect(stream.closed()).toBe(true);
     expect((await rest(reader)).bytes).toBeLessThanOrEqual(SLICE);
     session.end("done");
@@ -236,14 +236,14 @@ describe("a chat's stream", () => {
 
   test("a replay over the hard limit sends a part, releases both watchers and resumes further on", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
-    for (let note = 0; note < 30; note += 1) f.chats.note("project-alpha", `note ${note} ${"x".repeat(200)}`);
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.root });
+    for (let note = 0; note < 30; note += 1) f.chats.note("bot-helper", `note ${note} ${"x".repeat(200)}`);
     const parts = counted(f);
     const limits = { heartbeatMs: 15_000, streamHardLimitBytes: 2_000 };
     const stream = openStream(f, limits, { ...parts, lastEventId: "0" });
     expect(parts.held).toEqual({ facts: 0, output: 0 });
     // A later fact reaches no stream: nothing is left registered.
-    f.chats.note("project-alpha", "later");
+    f.chats.note("bot-helper", "later");
     expect(parts.held).toEqual({ facts: 0, output: 0 });
     const { text } = await rest(readerOf(stream.response));
     await stream.ended;
@@ -252,7 +252,7 @@ describe("a chat's stream", () => {
     const sent = [...new Set([...text.matchAll(/"text":"note (\d+) /g)].map((match) => Number(match[1])))];
     expect(sent.length).toBeGreaterThan(1);
     expect(sent).toEqual([...sent.keys()]);
-    const again = await follow(f, "project-alpha", last);
+    const again = await follow(f, "bot-helper", last);
     expect((await again.next())?.data).toMatchObject({ type: "message", message: { text: expect.stringMatching(new RegExp(`^note ${sent.length} `)) } });
     again.close();
     // An open stream does hold both, so the count means something.
@@ -265,8 +265,8 @@ describe("a chat's stream", () => {
 
   test("a part of a replay that its reader does not take is dropped after two quiet beats", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
-    for (let note = 0; note < 30; note += 1) f.chats.note("project-alpha", `note ${note} ${"x".repeat(200)}`);
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.root });
+    for (let note = 0; note < 30; note += 1) f.chats.note("bot-helper", `note ${note} ${"x".repeat(200)}`);
     const stream = openStream(f, { heartbeatMs: 15_000, streamHardLimitBytes: 2_000 }, { lastEventId: "0" });
     expect(stream.closed()).toBe(false);
     expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
@@ -279,7 +279,7 @@ describe("a chat's stream", () => {
 
   test("a failed event closes the stream once what was queued is sent", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.root });
     let fail = false;
     const stream = openStream(
       f,
@@ -292,10 +292,10 @@ describe("a chat's stream", () => {
         },
       },
     );
-    f.chats.note("project-alpha", "queued");
+    f.chats.note("bot-helper", "queued");
     fail = true;
     renameClientToken(f.store, "desktop", "mac");
-    f.chats.note("project-alpha", "after");
+    f.chats.note("bot-helper", "after");
     const { text } = await rest(readerOf(stream.response));
     expect(text).toContain("queued");
     expect(text).not.toContain("after");
@@ -306,7 +306,7 @@ describe("a chat's stream", () => {
   test("a client closed during a reply resumes it with nothing shown twice and nothing missing", async () => {
     const f = await httpFixture();
     const { round, session } = await replying(f);
-    const read = chatView(await f.api.readChat("project-alpha"));
+    const read = chatView(await f.api.readChat("bot-helper"));
     let view: ChatView = read;
     const apply = (event: StreamEvent<ChatEvent>): void => {
       view = applyEvent(view, event);
@@ -320,23 +320,23 @@ describe("a chat's stream", () => {
         apply(next.value);
       }
     };
-    f.chats.note("project-alpha", "one");
+    f.chats.note("bot-helper", "one");
     session.emit({ type: "thinking", text: "first thought" });
     session.text("Hello ");
     await until(() => view.output === "Hello ", events);
     // The reader stops; more comes than the limit holds.
     const long = "w".repeat(500_000);
     session.text(long);
-    await outputReaches(f, "project-alpha", "Hello " + long);
+    await outputReaches(f, "bot-helper", "Hello " + long);
     // Both wait behind the output, so only the resume can bring them.
-    f.chats.note("project-alpha", "two");
+    f.chats.note("bot-helper", "two");
     session.emit({ type: "thinking", text: "second thought" });
     for (let beat = 0; beat < 3; beat += 1) f.beats.fireTimeoutsOf(15_000);
     expect(first.closed()).toBe(true);
     // What was on the way arrives; the event cut short is dropped by the client's reader.
     for await (const event of events) apply(event);
     session.text(" end");
-    await outputReaches(f, "project-alpha", "Hello " + long + " end");
+    await outputReaches(f, "bot-helper", "Hello " + long + " end");
 
     const second = openStream(f, { heartbeatMs: 15_000 }, { lastEventId: view.lastEventId });
     const resumed = readEvents<ChatEvent>(second.response);
@@ -349,7 +349,7 @@ describe("a chat's stream", () => {
     session.end("done");
     await round;
     await until(() => view.messages.at(-1)?.from === "agent", resumed);
-    expect(view.messages.map((message) => message.id)).toEqual((await f.api.readChat("project-alpha")).messages.map((message) => message.id));
+    expect(view.messages.map((message) => message.id)).toEqual((await f.api.readChat("bot-helper")).messages.map((message) => message.id));
     expect(view.output).toBe("");
     await resumed.return(undefined);
     await f.stop();
@@ -400,14 +400,14 @@ describe("a chat's stream", () => {
 
   test("a large reply stays open for a slower reader across a heartbeat", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.alpha.projectPath });
     const stream = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 });
     const body = stream.response.body;
     if (body === null) throw new Error("no body");
     const reader = body.getReader();
     const decoder = new TextDecoder();
     expect(decoder.decode((await reader.read()).value)).toBe(": open\n\n");
-    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+    const round = f.chats.sendMessage("bot-helper", { text: "hello" });
     await f.adapter.session();
     f.adapter.lastSession?.text("y".repeat(10_000));
     let sofar = "";
@@ -436,8 +436,8 @@ describe("a chat's stream", () => {
 
   test("a slow reader is not closed for a replay above 1 MiB at the item limit", async () => {
     const f = await httpFixture();
-    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
-    const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.alpha.projectPath });
+    const round = f.chats.sendMessage("bot-helper", { text: "hello" });
     await f.adapter.session();
     const session = f.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
@@ -446,7 +446,7 @@ describe("a chat's stream", () => {
       session.emit({ type: "thinking", text: longThought });
       session.text(".");
     }
-    await outputReaches(f, "project-alpha", ".".repeat(250));
+    await outputReaches(f, "bot-helper", ".".repeat(250));
     const stream = openStream(f, { heartbeatMs: 15_000 });
     expect(stream.closed()).toBe(false);
     const body = stream.response.body;

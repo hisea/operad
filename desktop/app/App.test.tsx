@@ -353,10 +353,6 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
           w.lastEventIds.push(request.headers["last-event-id"] ?? "");
           const streamed = w.chatStreams.get(id);
           if (streamed !== undefined) return streamed;
-          if (id === "chat-p1") {
-            const reply = message("m2", "The **release** plan.", { time: 2 });
-            return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message: reply })}\n\n`, open: true };
-          }
           return { body: "", open: true };
         }),
       ]),
@@ -372,16 +368,6 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       if (response !== undefined) return response();
       const custom = w.chats.get(id);
       if (custom !== undefined) return { body: custom };
-      if (id === "chat-p1") {
-        return {
-          body: chat({
-            id: "chat-p1",
-            kind: "project",
-            owner: "p1",
-            messages: [message("m1", "Plan the release", { from: "person" })],
-          }),
-        };
-      }
       const taskId = id.replace(/^chat-/, "");
       const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
       const found = all.find((entry) => (entry as { id?: string }).id === taskId) ?? task(taskId, "pending");
@@ -1117,32 +1103,24 @@ test("Settings in the menu bar opens the settings page in the main window", asyn
   await app.waitFor("id:section:language:item");
 });
 
-test("a page's link to a chat opens the chat page, read and then live", async () => {
-  const w = world();
-  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
-  w.items.set(LOCAL, "t-local");
+test("a row of a project's page opens the task's chat, read and then live, and Back says the project's name", async () => {
+  const w = running();
   const app = await openOn("project:p1", w);
-  await app.waitFor("text:Alpha");
-  // The project's chat is already beside its list (the Project board); its Chat button opens it full width, read again.
-  await app.waitFor("text:Plan the release");
-  expect(app.shows("id:message-field")).toBe(true);
-  // One header, as the board draws it: the page's own, with no second toolbar and no large title from the chat.
-  expect(app.shows("id:toolbar")).toBe(false);
-  expect(app.shows("id:chat-header")).toBe(false);
-  expect(app.shows("id:title")).toBe(false);
-  await app.press("id:chat:p1");
-  await app.waitUntil(() => w.lastEventIds.length === 2);
-  await app.waitFor("id:message:m2");
-  expect(w.lastEventIds).toEqual(["5", "5"]);
-  expect(app.shows("text:Project · p1")).toBe(true);
+  await app.waitFor("id:open:t1");
+  expect(app.spanStyle("id:title >> text:Alpha").fontSize).toBe(26);
+  await app.press("id:open:t1");
+  await app.waitFor("id:message:m1");
+  await app.waitUntil(() => w.lastEventIds.length === 1);
+  expect(w.lastEventIds).toEqual(["1"]);
+  await app.press("id:back");
+  await app.waitFor("id:tasks-filter");
 });
 
-test("the chat beside a project's list tells the app when its stream is reconnecting, as the full-width chat does", async () => {
-  const w = world();
-  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
-  w.items.set(LOCAL, "t-local");
-  w.chatStreams.set("chat-p1", { body: "" });
+test("a task's chat opened from a project's page tells the app when its stream is reconnecting", async () => {
+  const w = running();
+  w.chatStreams.set("chat-t1", { body: "" });
   const app = await openOn("project:p1", w);
+  await app.press("id:open:t1");
   await app.waitFor("id:nav:server >> text:Reconnecting…");
 });
 
@@ -1458,7 +1436,7 @@ for (const theme of FOUR) {
     expect(app.viewStyle("id:nav:terminal")?.backgroundColor).toBe(theme.hov);
     expect(app.spanStyle("id:nav:terminal >> text:Terminal").fontWeight).toBe(500);
     await app.press("id:nav:project:p1");
-    await app.waitFor("id:tasks:p1");
+    await app.waitFor("id:tasks-filter");
     expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(theme.hov);
     expect(app.spanStyle("id:nav:project:p1 >> text:Alpha").fontWeight).toBe(500);
     await app.press("id:nav:bot:b1");
@@ -1605,7 +1583,7 @@ test("the empty Inbox says its line in Chinese, with and without working tasks",
   }
 });
 
-test("the narrow window: icons only, the list alone, back from Inbox and from Project/Bot sheet", async () => {
+test("the narrow window: icons only, the list alone, back from Inbox, and a project's tasks", async () => {
   const w = running();
   w.inbox = [{ kind: "task", task: task("t1", "pending") }];
   const app = await openApp(w, { width: 700 });
@@ -1622,15 +1600,11 @@ test("the narrow window: icons only, the list alone, back from Inbox and from Pr
   await app.press("id:back");
   await app.waitFor("id:row:task:t1");
 
-  // Project page in narrow mode can open its sheet (Tasks, Chat) and go back.
+  // A project's page is one page at any width: its tasks, with no list and sheet.
   await app.press("id:nav:project:p1");
-  await app.waitFor("id:open-owner:p1");
+  await app.waitFor("id:task:t1");
   expect(app.shows("id:detail")).toBe(false);
-  await app.press("id:open-owner:p1");
-  await app.waitFor("id:tasks:p1");
-  expect(app.shows("id:chat:p1")).toBe(true);
-  await app.press("id:back");
-  await app.waitFor("id:open-owner:p1");
+  expect(app.shows("id:back")).toBe(false);
 });
 
 test("first open asks in the board's words", async () => {
@@ -1693,15 +1667,12 @@ test("a long Inbox list and a long Tasks list scroll to their last row", async (
   await app.waitUntil(() => app.layout("id:task:t40")?.clipped === false);
 });
 
-test("a project's page and a bot's list their tasks and offer their actions", async () => {
+test("a project's page lists its own tasks, and a bot's page and Tasks list the bot's", async () => {
   const w = running();
   w.tasks = [task("t1", "pending"), task("t8", "working", { title: "the bot's own", owner: { type: "bot", id: "b1" } })];
   const app = await openOn("project:p1", w);
-  await app.waitFor("id:row:t1");
-  expect(app.shows("id:tasks:p1")).toBe(true);
-  expect(app.shows("id:chat:p1")).toBe(true);
-  await app.press("id:tasks:p1");
   await app.waitFor("id:group:pending");
+  expect(tasksReads(app, "project=p1")).toBeGreaterThan(0);
   await app.press("id:nav:bot:b1");
   await app.waitFor("id:bot-row:task:t8");
   expect(app.shows("id:bot-column >> id:group:tasks >> text:Tasks")).toBe(true);
@@ -1967,13 +1938,14 @@ test("a task in review shows under Working in Tasks and the project page, and no
   expect(app.shows("id:group:working")).toBe(true);
   expect(app.shows("id:task:t5 >> text:in review")).toBe(true);
   await app.press("id:nav:project:p1");
-  await app.waitFor("id:row:t5");
-  expect(app.shows("id:row:t5 >> text:in review")).toBe(true);
+  await app.waitFor("id:tasks-filter");
+  await app.waitFor("id:task:t5");
+  expect(app.shows("id:task:t5 >> text:in review")).toBe(true);
 });
 
 for (const { owner, page, others, row, by } of [
   // With many other rows the count is read from the list, not from what is drawn.
-  { owner: "project", page: "project:p1", others: 20, row: "id:row:", by: { type: "project", id: "p1" } as const },
+  { owner: "project", page: "project:p1", others: 20, row: "id:task:", by: { type: "project", id: "p1" } as const },
   { owner: "bot", page: "bot:b1", others: 0, row: "id:bot-row:task:", by: { type: "bot", id: "b1" } as const },
 ]) {
   test(`a review is not a row or a count on a ${owner}'s page until it needs the person`, async () => {
@@ -1995,8 +1967,8 @@ for (const { owner, page, others, row, by } of [
     await app.waitFor(`${row}r1`);
     expect(app.shows(`${counted}text:${others + 2}`)).toBe(true);
     if (owner === "project") {
-      expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
-      expect(app.count("id:row:r1 >> id:bar:done")).toBe(0);
+      expect(app.count("id:task:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+      expect(app.count("id:task:r1 >> id:bar:done")).toBe(0);
     }
   });
 }
@@ -2388,12 +2360,12 @@ test("clicking the current page's sidebar item returns Inbox, Project and Tasks 
   expect(narrow.shows("id:back")).toBe(false);
 
   await narrow.press("id:nav:project:p1");
-  await narrow.waitFor("id:open-owner:p1");
-  await narrow.press("id:open-owner:p1");
-  await narrow.waitFor("id:tasks:p1");
+  await narrow.waitFor("id:filter:done");
+  await narrow.press("id:filter:done");
+  await narrow.waitFor("id:group:done");
   await narrow.press("id:nav:project:p1");
-  await narrow.waitFor("id:open-owner:p1");
-  expect(narrow.shows("id:tasks:p1")).toBe(false);
+  await narrow.waitFor("id:group:working");
+  expect(narrow.accessibility("id:filter:active")?.selected).toBe(true);
 
   // Wide window: clicking current Tasks sidebar item resets filter to Active and scrolls back to top.
   const wide = await openApp(w);
@@ -2562,7 +2534,7 @@ test("sidebar closes to the 72px rail with project initials and now dot, navigat
   await app.waitFor("id:group:pending");
   expect(app.viewStyle("id:nav:tasks")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
   await app.press("id:nav:project:p1");
-  await app.waitFor("id:tasks:p1");
+  await app.waitFor("id:tasks-filter");
   expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(`${FOUR[2].ink.slice(0, 7)}17`);
   await app.press("id:nav:bot:b1");
   await app.waitFor("id:bot-menu:b1");
@@ -2831,7 +2803,8 @@ test("two or more waiting tasks show '<count> tasks wait for this' in Inbox, Tas
   await app.waitFor("id:task:t1 >> text:Waiting for acceptance, 2 tasks wait for this");
 
   await app.press("id:nav:project:p1");
-  await app.waitFor("id:row:t1 >> text:2 tasks wait for this");
+  await app.waitFor("id:tasks-filter");
+  await app.waitFor("id:task:t1 >> text:Waiting for acceptance, 2 tasks wait for this");
 });
 
 test("Try again reloads failed loads on Inbox, Tasks, Project and Terminal pages", async () => {
@@ -2868,7 +2841,8 @@ test("Try again reloads failed loads on Inbox, Tasks, Project and Terminal pages
   expect(app.shows("id:retry-load >> text:Try again")).toBe(true);
   failTasks = false;
   await app.press("id:retry-load");
-  await app.waitFor("id:row:t1");
+  await app.waitFor("id:tasks-filter");
+  await app.waitFor("id:task:t1");
 
   failInbox = true;
   await app.press("id:nav:inbox");
@@ -3698,8 +3672,8 @@ for (const theme of FOUR) {
     expect(ring(lifted)).toBe(RINGS[theme.id].card);
     expect(ring(card)).toBe(RINGS[theme.id].soft);
     for (const id of ["id:runChecksAgain:t1", "id:task-card", "id:question-card:q1"]) expect(app.viewStyle(id)?.backgroundColor).toBe(theme.lift);
-    // The message field of a project's chat has it too.
-    await app.press("id:nav:project:p1");
+    // The message field of a bot's chat has it too.
+    await app.press("id:nav:bot:b1");
     await app.waitFor("id:message-field");
     expect(app.viewStyle("id:message-field")?.boxShadow).toEqual(card);
   });
@@ -4120,7 +4094,7 @@ test("language: the main pages in Chinese show no English word outside the allow
   await app.press("id:open:t4");
   look("opened task");
   await app.press("id:nav:project:p1");
-  await app.waitFor("text:Plan the release");
+  await app.waitFor("id:ask-bot");
   look("project");
   await app.press("id:nav:terminal");
   await app.waitFor("id:new-terminal");
@@ -4237,17 +4211,6 @@ test("a row that has only a waiting-for note shows it on the middle line, not be
   expect(note !== null && steps !== null && note.y + note.height <= steps.y).toBe(true);
 });
 
-test("a project's tasks use the same row: 88 high, the waiting-for note on the middle line", async () => {
-  const app = await openApp(rowsWorld());
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
-  await app.waitFor("id:row:t3");
-  expect(["t1", "t2", "t3", "t4"].map((id) => app.layout(`id:row:${id}`)?.height)).toEqual([88, 88, 88, 88]);
-  const note = app.layout("id:row:t3 >> text:waiting for tasks: t1");
-  const line = app.layout("id:row:t3 >> id:row-line");
-  expect(note !== null && line !== null && note.y >= line.y && note.y + note.height <= line.y + line.height).toBe(true);
-});
-
 const settingsOf = (w: World): Record<string, unknown> => JSON.parse(w.files.get(SETTINGS) ?? "{}") as Record<string, unknown>;
 
 test("the edge is dragged: the list follows it, keeps its place and the sheet what it shows, and the width is written once, at the end, with the other keys", async () => {
@@ -4313,9 +4276,9 @@ test("the saved width comes back: one for every page with a list, a missing or b
     const app = await openApp(w, { width: 1500 });
     await app.waitFor("id:row:task:t4");
     await app.waitUntil(() => app.layout("id:list")?.width === shown);
-    await app.press("id:nav:project:p1");
-    await app.waitFor("id:row:t4");
-    expect(app.layout("id:list")?.width).toBe(shown);
+    await app.press("id:nav:bot:b1");
+    await app.waitFor("id:bot-column");
+    await app.waitUntil(() => app.layout("id:bot-column")?.width === shown);
   }
 });
 
@@ -4940,7 +4903,7 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
 
 const ASKING_PAGES = [
   { name: "Tasks", nav: "id:nav:tasks", row: "id:task:t2" },
-  { name: "the project list", nav: "id:nav:project:p1", row: "id:row:t2" },
+  { name: "a project's page", nav: "id:nav:project:p1", row: "id:task:t2" },
 ] as const;
 
 for (const page of ASKING_PAGES) {
@@ -6165,7 +6128,7 @@ test("a change of another owner makes a list read nothing, and a page that is no
   const w = running();
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t9", { type: "project", id: "p2" }) }, { after: 1_000, event: taskChange("t1") }, { after: 20_000, event: taskChange("t1") })];
   const app = await openOn("project:p1", w);
-  await app.waitFor("id:row:t1");
+  await app.waitFor("id:task:t1");
   const before = tasksReads(app, "project=p1");
   await app.clock?.runFor(10_000);
   expect(tasksReads(app, "project=p1")).toBe(before);
@@ -6465,17 +6428,17 @@ test("a project's list, with its scroll position, stays while a task is added to
   w.tasks = many;
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t31") })];
   const app = await openOn("project:p1", w);
-  await app.waitFor("id:row:t1");
+  await app.waitFor("id:task:t1");
   // Only the rows near the visible part are made.
-  expect(app.shows("id:row:t30")).toBe(false);
-  await app.scroll("id:list-scroll", 10_000);
-  await app.waitUntil(() => app.layout("id:row:t30")?.clipped === false);
-  const at = app.layout("id:row:t30")?.y;
+  expect(app.shows("id:task:t30")).toBe(false);
+  await app.scroll("id:tasks-scroll", 10_000);
+  await app.waitUntil(() => app.layout("id:task:t30")?.clipped === false);
+  const at = app.layout("id:task:t30")?.y;
   w.tasks = [...many, task("t31", "pending", { title: "item 31" })];
   await app.clock?.runFor(10_000);
-  await app.waitFor("id:row:t31");
-  expect(app.layout("id:row:t30")?.y).toBe(at);
-  expect(app.shows("id:list >> text:31")).toBe(true);
+  await app.waitFor("id:task:t31");
+  expect(app.layout("id:task:t30")?.y).toBe(at);
+  expect(app.shows("id:group:pending >> text:31")).toBe(true);
 });
 
 test("an answer of the Inbox page that comes after the page is gone is shown nowhere", async () => {
@@ -6627,8 +6590,8 @@ test("an open Inbox page takes what a newer read of the menu bar showed while it
 });
 
 for (const { list, page, row, made } of [
-  // One row of a project's list is made again (some seventy items); the 29 others made again would be some two thousand.
-  { list: "a project's list", page: "project:p1", row: "row", made: 150 },
+  // One row is made again; the 29 others made again would be some thousands of items.
+  { list: "a project's page", page: "project:p1", row: "task", made: 250 },
   { list: "the Tasks list", page: "tasks", row: "task", made: 250 },
 ]) {
   test(`${list} keeps the rows of the tasks that did not change when another task changes`, async () => {
@@ -7083,10 +7046,10 @@ test("a running link's time in a project's list row follows the manual clock", a
   w.tasks = [runningTask];
   const app = await openApp(w, { time: t0 });
   await app.press("id:nav:project:p1");
-  await app.waitFor("id:row:t1");
-  expect(app.shows("id:row:t1 >> text:Image · 30s")).toBe(true);
+  await app.waitFor("id:task:t1");
+  expect(app.shows("id:task:t1 >> text:Image · 30s")).toBe(true);
   await app.clock?.runFor(500);
-  expect(app.shows("id:row:t1 >> text:Image · 31s")).toBe(true);
+  expect(app.shows("id:task:t1 >> text:Image · 31s")).toBe(true);
 });
 
 test("After it: the check mark of an id in the line belongs to the task whose view shows it, not to the next task's view of the same id", async () => {
@@ -7385,19 +7348,6 @@ for (const scale of [100, 125]) {
     await app.waitFor(`id:chip:${B}`);
     await app.waitUntil(() => app.count(`id:chip:${B} >> id:bar:bad`) === 1);
     expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(1);
-  });
-
-  test("a chip in a project's chat opens the task and goes back to the project's page, which holds its ended tasks too", async () => {
-    const w = running();
-    w.tasks = [task(D, "done", { updatedAt: 2 })];
-    w.chats.set("chat-p1", chat({ id: "chat-p1", kind: "project", owner: "p1", messages: [message("m1", `Finished ${D}.`)] }));
-    const app = await openOn("project:p1", w);
-    await app.waitFor(`id:chip:${D}`);
-    await app.press(`id:chip-id:${D}`);
-    await app.waitFor("id:back");
-    expect(app.shows("id:back >> text:Alpha")).toBe(true);
-    await app.press("id:back");
-    await app.waitFor(`id:chip:${D}`);
   });
 
   test("a task that changes before its id is written in a streaming reply is a chip with the new state when the id comes", async () => {
@@ -8168,7 +8118,7 @@ for (const theme of [FOUR[0], FOUR[1]]) {
     w.tasks = [task("t2", "working", { title: "In Alpha" })];
     w.inbox = [{ kind: "task", task: task("t2", "pending", { title: "In Alpha" }) }];
     const app = await openOn("project:p1", w, { colorScheme: theme.scheme });
-    await app.waitFor("id:tasks:p1");
+    await app.waitFor("id:tasks-filter");
     // Open, the heading is plain: the item is the current one.
     expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(theme.hov);
     expect(app.viewStyle("id:group-heading:projects")?.backgroundColor).not.toBe(theme.hov);
@@ -8180,7 +8130,7 @@ for (const theme of [FOUR[0], FOUR[1]]) {
     expect(app.spanStyle("id:group-heading:projects >> text:Projects").color).toBe(theme.ink);
     expect(app.viewStyle("id:group-heading:bots")?.backgroundColor).not.toBe(theme.hov);
     // A page of the project opened from its list leaves the group closed and the heading marked.
-    await app.press("id:row:t2");
+    await app.press("id:open:t2");
     await app.waitFor("id:messages");
     expect(itemsShown(app, "projects")).toBe(false);
     expect(app.viewStyle("id:group-heading:projects")?.backgroundColor).toBe(theme.hov);
@@ -9439,23 +9389,13 @@ const centreY = (box: { readonly y: number; readonly height: number } | null): n
   return box.y + box.height / 2;
 };
 
-test("the list column's name row is the toolbar's 56 high and its text is centred on the breadcrumb's, in the Inbox and a project", async () => {
-  for (const [open, name, ready] of [
-    ["", "Inbox", "id:done:t1"],
-    ["id:nav:project:p1", "Alpha", "id:nav:project:p1"],
-  ] as const) {
-    const app = await openApp(open === "" ? inboxDetail() : running(), { width: 1500 });
-    await app.waitFor(ready);
-    if (open !== "") {
-      await app.press(open);
-      await app.waitFor("id:crumb");
-      await app.waitFor("text:task t1");
-    }
-    expect(app.layout("id:list-head")?.height).toBe(56);
-    expect(app.layout("id:list-head")?.y).toBe(app.layout("id:list")?.y);
-    expect(centreY(app.layout(`id:list >> text:${name}`))).toBe(centreY(app.layout("id:crumb")));
-    expect(centreY(app.layout("id:list-head"))).toBe(centreY(app.layout("id:crumb")));
-  }
+test("the list column's name row is the toolbar's 56 high and its text is centred on the breadcrumb's, in the Inbox", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:done:t1");
+  expect(app.layout("id:list-head")?.height).toBe(56);
+  expect(app.layout("id:list-head")?.y).toBe(app.layout("id:list")?.y);
+  expect(centreY(app.layout("id:list >> text:Inbox"))).toBe(centreY(app.layout("id:crumb")));
+  expect(centreY(app.layout("id:list-head"))).toBe(centreY(app.layout("id:crumb")));
 });
 
 test("a list row has 12 on all four sides, and its steps line stands 8 under the line above; the row title is 14", async () => {
@@ -9534,40 +9474,14 @@ test("an opened task in the narrow layout: the back button's box at 13, the Done
   expect(inPane(app, "id:sheet", "id:done:t1").right).toBe(-12);
 });
 
-test("a project's chat and a bot's chat: the name starts at 32 and the Chat pill ends at 32 (a bot's: its menu after the pill, as the task's menu), narrower and wider than 824", async () => {
-  for (const [nav, last, right] of [["id:nav:project:p1", "id:chat:p1", -TOOLBAR_SIDE], ["id:nav:bot:b1", "id:bot-menu:b1", -TOOLBAR_SIDE - ICON_END_SHIFT]] as const) {
-    for (const width of [1000, 1500]) {
-      const app = await openApp(running(), { width });
-      await app.waitFor(nav);
-      await app.press(nav);
-      await app.waitFor(last);
-      expect(inPane(app, "id:detail", "id:crumb").x).toBe(TOOLBAR_SIDE);
-      expect(inPane(app, "id:detail", last).right).toBe(right);
-    }
-  }
-});
-
-test("a project's chat in the narrow layout is not changed: the back button's box at 13, the Chat pill 12 from the edge", async () => {
-  const app = await openApp(running(), { width: 640 });
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
-  await app.waitFor("id:open-owner:p1");
-  await app.press("id:open-owner:p1");
-  await app.waitFor("id:back");
-  expect(inPane(app, "id:detail", "id:back").x).toBe(13);
-  expect(inPane(app, "id:detail", "id:chat:p1").right).toBe(-12);
-});
-
-test("Chat from a project's Chat button (no task): the back chevron's box starts at 32, narrower and wider than 824", async () => {
-  for (const [width, under] of [[1000, true], [1500, false]] as const) {
+test("a bot's chat: the name starts at 32 and its menu ends at 32, as the task's menu, narrower and wider than 824", async () => {
+  for (const width of [1000, 1500]) {
     const app = await openApp(running(), { width });
-    await app.waitFor("id:nav:project:p1");
-    await app.press("id:nav:project:p1");
-    await app.waitFor("id:chat:p1");
-    await app.press("id:chat:p1");
-    await app.waitFor("id:toolbar");
-    expect((((app.layout("id:sheet")?.width ?? 0) - 2) < 824)).toBe(under);
-    expect(inPane(app, "id:sheet", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
+    await app.waitFor("id:nav:bot:b1");
+    await app.press("id:nav:bot:b1");
+    await app.waitFor("id:bot-menu:b1");
+    expect(inPane(app, "id:detail", "id:crumb").x).toBe(TOOLBAR_SIDE);
+    expect(inPane(app, "id:detail", "id:bot-menu:b1").right).toBe(-TOOLBAR_SIDE - ICON_END_SHIFT);
   }
 });
 
@@ -10391,10 +10305,10 @@ test("language: a task's waiting reason comes from its server code, and an unkno
 
 test("language: a note in a chat comes from its server code, and an unknown code shows the server's English", async () => {
   const w = speaking("zh-Hans");
-  w.chats.set("chat-p1", chat({
-    id: "chat-p1",
-    kind: "project",
-    owner: "p1",
+  w.chats.set("chat-b1", chat({
+    id: "chat-b1",
+    kind: "bot",
+    owner: "b1",
     messages: [
       message("m1", "Accepted after review r1.", { from: "note", line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" }, time: 1_000 }),
       message("m2", "A future line.", { from: "note", line: { code: "future-note", text: "A future line." }, time: 2_000 }),
@@ -10406,7 +10320,7 @@ test("language: a note in a chat comes from its server code, and an unknown code
     ],
     lastEventId: "2",
   }));
-  const app = await openOn("project:p1", w);
+  const app = await openOn("bot:b1", w);
   await app.waitFor("text:已按审查 r1 验收。");
   expect(app.shows("text:A future line.")).toBe(true);
   expect(app.shows("text:任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。")).toBe(true);
@@ -10419,10 +10333,10 @@ test("language: a person's message sent by the server uses its line code in Chin
     ["en", "Accepted after review r1."],
   ] as const) {
     const w = speaking(language);
-    w.chats.set("chat-p1", chat({
-      id: "chat-p1",
-      kind: "project",
-      owner: "p1",
+    w.chats.set("chat-b1", chat({
+      id: "chat-b1",
+      kind: "bot",
+      owner: "b1",
       messages: [
         message("m1", "Accepted after review r1.", { from: "person", sender: { type: "server" }, line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" }, time: 1_000 }),
         message("m2", "A future line.", { from: "person", sender: { type: "server" }, line: { code: "future-note", text: "A future line." }, time: 2_000 }),
@@ -10430,7 +10344,7 @@ test("language: a person's message sent by the server uses its line code in Chin
       ],
       lastEventId: "2",
     }));
-    const app = await openOn("project:p1", w);
+    const app = await openOn("bot:b1", w);
     await app.waitFor(`text:${known}`);
     expect(app.shows("text:A future line.")).toBe(true);
     expect(app.shows("text:t1 “one” 已关闭")).toBe(language === "zh-Hans");
@@ -11067,20 +10981,27 @@ async function openQueuesCard(app: Awaited<ReturnType<typeof openApp>>): Promise
   await app.waitFor("id:card-row:p1/claude:t1");
 }
 
+/** A world whose bot's chat holds one message. */
+function releaseChat(): World {
+  const w = running();
+  w.chats.set("chat-b1", chat({ id: "chat-b1", kind: "bot", owner: "b1", messages: [message("m1", "Plan the release", { from: "person" })] }));
+  return w;
+}
+
 test("the card of /queues is gone after another chat is opened, from its line or from the sidebar", async () => {
-  const app = await openOn("project:p1", running(), { network: queueRoutes() });
+  const app = await openOn("bot:b1", releaseChat(), { network: queueRoutes() });
   await app.waitFor("text:Plan the release");
   await openQueuesCard(app);
   await app.press("id:card-row:p1/claude:t1");
-  await app.waitFor("id:back");
-  await app.press("id:back");
+  await app.waitFor("text:Do the work");
+  await app.press("id:nav:bot:b1");
   await app.waitFor("text:Plan the release");
   expect(app.shows("id:command-card")).toBe(false);
 
   await openQueuesCard(app);
   await app.press("id:nav:inbox");
   await app.waitFor("id:command-card", { state: "gone" });
-  await app.press("id:nav:project:p1");
+  await app.press("id:nav:bot:b1");
   await app.waitFor("text:Plan the release");
   expect(app.shows("id:command-card")).toBe(false);
 });
@@ -11099,11 +11020,11 @@ test("the card of a bot's chat is gone after one of its topics is opened", async
 });
 
 test("the card of /usage shows at once what the menu bar last read, also when its own read fails", async () => {
-  const w = running();
+  const w = releaseChat();
   w.usage = [CLAUDE];
   let away = false;
   const usage: StubResponse = { status: 500, body: { message: "the providers are away" } };
-  const app = await openOn("project:p1", w, {
+  const app = await openOn("bot:b1", w, {
     network: { [`GET ${LOCAL}/v1/settings/agents/usage`]: () => (away ? usage : { body: { usage: w.usage } }) },
   });
   await app.waitFor("text:Plan the release");
@@ -11113,4 +11034,99 @@ test("the card of /usage shows at once what the menu bar last read, also when it
   await app.press("id:command:/usage");
   await app.waitFor("id:card-failed");
   expect(app.shows("id:usage-row:claude:0")).toBe(true);
+});
+
+// A project's page: its tasks, and the one button that asks a bot about it (boards ProjectTasks, ProjectAsk, ProjectTasksEmpty, ProjectNoBot).
+const sentBy = (app: TestApp): number => app.requests().filter((request) => request.method === "POST" && request.url.endsWith("/messages")).length;
+const draftText = (app: TestApp): string | null => app.value("id:draft");
+
+test("a project's page with tasks and one bot: Ask {bot} opens the bot's chat with the text in the field, before the draft and once, and sends nothing", async () => {
+  const w = running();
+  w.chats.set("chat-b1", chat({ id: "chat-b1", kind: "bot", owner: "b1", messages: [message("m1", "Hello", { from: "agent" })] }));
+  // A draft already written in the bot's field.
+  const app = await openOn("bot:b1", w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "is it red?");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:ask-bot >> text:Ask Scout");
+  expect(app.shows("id:group:pending")).toBe(true);
+  expect(app.shows("id:no-task")).toBe(false);
+  await app.press("id:ask-bot");
+  await app.waitFor("id:draft");
+  expect(draftText(app)).toBe("About Alpha: is it red?");
+  // The cursor is after the text, not at the draft's end.
+  await app.type("id:draft", "the build: ");
+  await app.waitUntil(() => draftText(app) === "About Alpha: the build: is it red?");
+  // The text goes in once.
+  await app.press("id:nav:project:p1");
+  await app.press("id:ask-bot");
+  await app.waitFor("id:draft");
+  expect(draftText(app)).toBe("About Alpha: the build: is it red?");
+  expect(sentBy(app)).toBe(0);
+});
+
+test("a project's page with several bots: Ask a bot lists them, and the one chosen is asked", async () => {
+  const w = running();
+  w.botsResponse = () => ({ body: { bots: [bot(), bot({ id: "b2", name: "Lint", chat: "chat-b2" })] } });
+  w.chats.set("chat-b2", chat({ id: "chat-b2", kind: "bot", owner: "b2", messages: [] }));
+  const app = await openOn("project:p1", w);
+  await app.waitFor("id:ask-bot >> text:Ask a bot");
+  expect(app.shows("id:ask-bot >> id:icon:down")).toBe(true);
+  await app.press("id:ask-bot");
+  await app.waitFor("id:ask:b2 >> text:Lint");
+  await app.press("id:ask:b2");
+  await app.waitFor("id:draft");
+  expect(draftText(app)).toBe("About Alpha: ");
+  expect(app.accessibility("id:nav:bot:b2")?.selected).toBe(true);
+});
+
+test("a project's page with tasks and no bot has no button", async () => {
+  const w = running();
+  w.botsResponse = () => ({ body: { bots: [] } });
+  const app = await openOn("project:p1", w);
+  await app.waitFor("id:group:pending");
+  expect(app.shows("id:tasks-filter")).toBe(true);
+  expect(app.shows("id:ask-bot")).toBe(false);
+  expect(app.shows("id:ask-new-bot")).toBe(false);
+});
+
+test("a project with no task, and a bot: No task yet, one line and one button, with no filters", async () => {
+  const w = running();
+  w.tasks = [];
+  w.chats.set("chat-b1", chat({ id: "chat-b1", kind: "bot", owner: "b1", messages: [] }));
+  const app = await openOn("project:p1", w);
+  await app.waitFor("id:no-task >> text:No task yet");
+  expect(app.shows("text:Tasks are opened by your bots. Ask one to open the first task.")).toBe(true);
+  expect(app.shows("id:tasks-filter")).toBe(false);
+  expect(app.count("id:ask-bot")).toBe(1);
+  await app.press("id:no-task >> id:ask-bot");
+  await app.waitFor("id:draft");
+  expect(draftText(app)).toBe("About Alpha: ");
+});
+
+test("a project with no task and no bot: the line says to make a bot, and the button is New bot", async () => {
+  const w = running();
+  w.tasks = [];
+  w.botsResponse = () => ({ body: { bots: [] } });
+  const app = await openOn("project:p1", w);
+  await app.waitFor("id:no-task >> text:No task yet");
+  expect(app.shows("text:Tasks are opened by your bots. Make a bot first.")).toBe(true);
+  await app.press("id:no-task >> id:ask-new-bot >> text:New bot");
+  await app.waitFor("id:no-task", { state: "gone" });
+  expect(app.accessibility("id:nav:bot:b1")).toBeNull();
+});
+
+test("Back from a scheduled task of a project's page leads to that page, with its button, and the sidebar keeps the project marked", async () => {
+  const w = running();
+  w.scheduled = [repeating({ owner: { type: "project", id: "p1" } })];
+  const app = await openOn("project:p1", w);
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:open:s1");
+  await app.press("id:open:s1");
+  await app.waitFor("id:back");
+  expect(app.accessibility("id:nav:project:p1")?.selected).toBe(true);
+  await app.press("id:back");
+  await app.waitFor("id:ask-bot");
+  expect(app.spanStyle("id:title >> text:Alpha").fontSize).toBe(26);
+  expect(app.accessibility("id:nav:project:p1")?.selected).toBe(true);
 });

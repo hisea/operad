@@ -77,15 +77,14 @@ import { replyToTask } from "../tasks/reply.ts";
 import { noteLine, scheduleZone } from "./lines.ts";
 import {
   BOT_CHAT_PREFIX,
-  PROJECT_CHAT_PREFIX,
   botChatId,
   messageJson,
   optional,
-  projectChatId,
+  formerProjectChatId,
   questionJson,
   taskSummary,
 } from "./shapes.ts";
-export { BOT_CHAT_PREFIX, PROJECT_CHAT_PREFIX, botChatId, projectChatId } from "./shapes.ts";
+export { BOT_CHAT_PREFIX, botChatId } from "./shapes.ts";
 import { inboxRead } from "./inbox.ts";
 import type { DoctorAnswer } from "./doctor.ts";
 import { queueStatus } from "./queues.ts";
@@ -370,16 +369,11 @@ function scheduledTasks(options: ResourcesOptions): FoundTask[] {
 
 type ChatTarget =
   | { readonly kind: "task"; readonly found: FoundTask }
-  | { readonly kind: "project"; readonly project: ServedProject }
   | { readonly kind: "bot"; readonly bot: Bot };
 
 function chatTarget(options: ResourcesOptions, id: string): ChatTarget {
   const task = findTask(options, id);
   if (task !== undefined) return { kind: "task", found: task };
-  if (id.startsWith(PROJECT_CHAT_PREFIX)) {
-    const project = options.projects.find((item) => item.id === id.slice(PROJECT_CHAT_PREFIX.length));
-    if (project !== undefined) return { kind: "project", project };
-  }
   const botName = botOfChat(id);
   if (botName !== undefined) {
     const bot = options.bots?.find(botName);
@@ -511,7 +505,7 @@ function projectJson(project: ServedProject): Json {
   return {
     id: project.id,
     ...optional("name", settings.name),
-    chat: projectChatId(project.id),
+    chat: formerProjectChatId(project.id),
     queues: Object.keys(settings.queues),
     defaultQueue: settings.defaultQueue,
     doneBy: settings.doneBy,
@@ -546,15 +540,10 @@ export function messageZone(options: ResourcesOptions, message: Omit<ChatMessage
   return found === undefined ? undefined : scheduleZone(found.task);
 }
 
-/** The model a chat not begun yet will run: the task's, the project's default queue's, the bot's. */
+/** The model a chat not begun yet will run: the task's or the bot's. */
 function unopenedModel(options: ResourcesOptions, target: ChatTarget): string | undefined {
   if (target.kind === "task") return target.found.tasks.modelOf(target.found.task);
-  if (target.kind === "bot") return target.bot.model;
-  try {
-    return projectChatAgent(options, target.project).model;
-  } catch {
-    return undefined;
-  }
+  return target.bot.model;
 }
 
 /** The agent a chat not begun yet will run. */
@@ -562,17 +551,11 @@ function unopenedAgent(options: ResourcesOptions, target: ChatTarget): string | 
   if (target.kind === "task") {
     return target.found.tasks.agentOf(target.found.task) ?? (target.found.task.owner.type === "bot" ? options.bots?.find(target.found.task.owner.id)?.agent : undefined);
   }
-  if (target.kind === "bot") return target.bot.agent;
-  try {
-    return projectChatAgent(options, target.project).agent;
-  } catch {
-    return undefined;
-  }
+  return target.bot.agent;
 }
 
 function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, chat: Chat | undefined, lastEventId: number): Json {
-  const owner =
-    target.kind === "task" ? target.found.task.id : target.kind === "project" ? target.project.id : target.bot.id;
+  const owner = target.kind === "task" ? target.found.task.id : target.bot.id;
   const zone = target.kind === "task" ? scheduleZone(target.found.task) : undefined;
   const lineZone = (message: Omit<ChatMessage, "seq">): string | undefined => messageZone(options, message, zone);
   const agent = chat?.chosen?.agent ?? chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined);
@@ -732,42 +715,9 @@ function afterAction(options: ResourcesOptions, found: FoundTask): Json {
   return taskSummary(found.tasks, task, options.bots, options.models);
 }
 
-/** The agent a project's chat runs: the first of its default queue, on that queue's model for it. */
-function projectChatAgent(options: ResourcesOptions, project: ServedProject): { agent: string; model?: string } {
-  const settings = project.projects.settings();
-  const named = settings.queues[settings.defaultQueue]?.agents;
-  const entry = (named === DEFAULT_AGENT_NAMES ? options.defaultAgent?.() : undefined) ?? named?.[0];
-  if (entry === undefined) throw new HttpRefusal(409, `project "${project.id}" names no agent in its default queue`);
-  const agent = typeof entry === "string" ? entry : entry.agent;
-  // The queue's own model for the agent, else the model its settings name.
-  const model = (typeof entry === "string" ? undefined : entry.models?.[0]) ?? agentSettingsFor(options.agents, agent).model;
-  return { agent, ...(model === undefined ? {} : { model }) };
-}
-
-/** Opens a project's or a bot's chat on its first message; a bot's chat is brought in line with its settings at each one. */
+/** Opens a bot's chat on its first message and brings it in line with the bot's settings at each one; a task's chat is its task's. */
 async function ensureOwnChat(options: ResourcesOptions, id: string, target: ChatTarget): Promise<void> {
-  if (target.kind === "bot") {
-    await syncBotChat(options.chats, target.bot, id, options.home, options.bots?.list() ?? []);
-    return;
-  }
-  const chat = await options.chats.get(id);
-  if (chat !== undefined) {
-    if (target.kind !== "project") return;
-    // A chat opened before the home's files were protected takes the rule at its next message, as it is.
-    const access = withHomeFilesProtected(chat.access, options.home);
-    if (JSON.stringify(access) !== JSON.stringify(chat.access)) {
-      options.chats.configure(id, { agent: chat.agent, folder: chat.folder, access, ...(chat.model === undefined ? {} : { model: chat.model }) });
-    }
-    return;
-  }
-  if (target.kind === "project") {
-    options.chats.open({
-      id,
-      folder: target.project.projects.projectPath,
-      access: withHomeFilesProtected(defaultAccess(), options.home),
-      ...projectChatAgent(options, target.project),
-    });
-  }
+  if (target.kind === "bot") await syncBotChat(options.chats, target.bot, id, options.home, options.bots?.list() ?? []);
 }
 
 async function sendMessage(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
@@ -815,7 +765,7 @@ export const SAVE_MEMORY_REFUSED = "Only a bot's chat has a memory to save.";
 /** The person's message that saves memory, in the words of the button (ADR 0002 D2). */
 export const SAVE_MEMORY_TEXT = "Save memory";
 
-/** The chat of a bot or a project, opened; a task's chat is refused with the words of `why`. */
+/** A bot's chat, opened; a task's chat is refused with the words of `why`. */
 async function ownChat(input: HandlerInput, options: ResourcesOptions, why: string): Promise<string> {
   const id = param(input, "chat");
   const target = chatTarget(options, id);
@@ -1235,14 +1185,11 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
   const project = projectNamed(options, param(input, "project"));
   const given = body(input);
   const { start, named } = openAsk(given);
-  // The project's chat is the task's opener, so it exists, before the task, for what the task tells its opener.
-  const chat = projectChatId(project.id);
-  await ensureOwnChat(options, chat, { kind: "project", project });
   const task = project.projects.openTask(
     {
       owner: { type: "project", id: project.id },
-      // A person opens a task from the project's page, so the project's chat is its opener.
-      opener: { type: "chat", id: chat },
+      // A person opened it in the app: no chat hears of it, and the name stored is the one such tasks have.
+      opener: { type: "chat", id: formerProjectChatId(project.id) },
       title: String(given.title),
       message: String(given.text),
       ...named,
@@ -1606,7 +1553,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     return clientTokenJson(grant);
   },
   listSessionTokens: (_input, options) => ({
-    // A bot's token is listed like a task's and a project chat's: its name is its session, `bot:<id>`.
+    // A bot's token is listed like a task's: its name is its session, `bot:<id>`.
     sessions: listSessionTokens(options.store).map(sessionTokenJson),
   }),
   revokeSessionToken: (input, options) => {

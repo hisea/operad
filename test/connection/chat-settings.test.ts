@@ -95,11 +95,12 @@ describe("the model, effort and access of one bot's chat", () => {
     await f.stop();
   });
 
-  test("a chat of a project or a task, and one that does not exist, has no such choices", async () => {
+  test("a task's chat, and one that does not exist, has no such choices", async () => {
     const f = await httpFixture();
-    expect((await refusal(f.api.changeChatSettings("project-alpha", { access: "full" }))).status).toBe(409);
+    const task = (await f.api.openTask("alpha", { title: "t", text: "do t" })).id;
+    expect((await refusal(f.api.changeChatSettings(task, { access: "full" }))).status).toBe(409);
     expect((await refusal(f.api.changeChatSettings("bot-nobody", { access: "full" }))).status).toBe(404);
-    expect((await f.api.readChat("project-alpha")).settings).toBeUndefined();
+    expect((await f.api.readChat(task)).settings).toBeUndefined();
     await f.stop();
   });
 });
@@ -115,8 +116,8 @@ describe("only a person's client raises the access", () => {
     }
     expect((await f.api.readChat("bot-helper")).settings?.access).toEqual({ value: "edits", isDefault: true });
     expect((await f.api.readChat("bot-helper")).newSession).toBeUndefined();
-    // Every tool a bot's session, a project's chat and a task's agent are offered: none takes the access, the effort or a new session of a chat.
-    for (const session of ["bot-helper", "project-alpha", "task-1"]) {
+    // Every tool a bot's session, a leading session and a task's agent are offered: none takes the access, the effort or a new session of a chat.
+    for (const session of ["bot-helper", "lead", "task-1"]) {
       for (const tool of toolsOffered({ session, projects: ["alpha"], createdAt: 0 })) {
         const names = Object.keys(tool.inputSchema.properties ?? {});
         expect(names.filter((name) => ["access", "effort", "newSession"].includes(name)), `${session}: ${tool.name}`).toEqual([]);

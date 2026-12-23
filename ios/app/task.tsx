@@ -46,16 +46,10 @@ import { hasCard, TaskCard } from "./taskcard";
 import { botOfTopic, Problem, TelegramMark, topicMaker, topicsFeed, TopicSheet, type TopicChoice, type TopicSheetMode } from "./topics";
 import { placeRecords, reportRows, resultRow, type TaskRow } from "./records";
 import { EndedRow, MessageRow, OutputRow, ReportRow, ResultRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
-import { ActionButton, NavBar, ReconnectingLine, RoundButton, TextTabs } from "./ui";
+import { ActionButton, NavBar, ReconnectingLine, RoundButton } from "./ui";
 import { toggled, cellKey } from "../../desktop/src/logic/transcript";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
-/** A project's page has its Chat and its Tasks as text tabs: the tab in view, and the Tasks the second tab shows. The chat stays while the other tab is in view. */
-export interface ProjectTabs {
-  readonly tab: Signal<"chat" | "tasks">;
-  readonly tasks: () => JSX.Element;
-}
 
 /** How many rows the page made, for a check of the page to count. */
 export const builds = { rows: 0 };
@@ -156,7 +150,6 @@ function TaskBody(props: {
   readonly onOpen: (opened: Opened) => void;
   /** Opens a page above this one, with the way back to it as it is: the chat of a step that runs elsewhere. */
   readonly onOpenAbove?: ((opened: Opened) => void) | undefined;
-  readonly tabs?: ProjectTabs | undefined;
   readonly newTopic?: boolean | undefined;
   readonly active?: (() => boolean) | undefined;
 }) {
@@ -256,7 +249,6 @@ function TaskBody(props: {
   };
   // "Main" from the list and a topic have their name in the middle of the bar; a topic with nothing said says what it is.
   const named = topicChat || opened.main === true;
-  const onTasks = (): boolean => props.tabs?.tab() === "tasks";
   const insets = safeAreaInsets();
   const controls = phoneTaskControls(session);
   const draft = signal("");
@@ -611,19 +603,8 @@ function TaskBody(props: {
       />
       <Problem line={() => (sheet() === "rename" ? undefined : problem())} />
       {() => (bot() === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} onDismiss={() => problem.set(undefined)} />)}
-      {props.tabs === undefined ? null : (
-        <TextTabs
-          tabs={[
-            { id: "chat", label: WORDS.chat },
-            { id: "tasks", label: WORDS.tasks },
-          ]}
-          chosen={props.tabs.tab}
-          onChoose={(id) => props.tabs?.tab.set(id)}
-        />
-      )}
       {() => (tabs().length === 0 ? null : <StepTabs tabs={tabs} shown={() => shown()?.kind} onChoose={chooseTab} onWidth={nameWidth} />)}
-      {() => (onTasks() ? <View class="min-h-0 flex-1">{props.tabs?.tasks()}</View> : null)}
-      <View class={onTasks() ? "hidden" : "min-h-0 flex-1"}>
+      <View class="min-h-0 flex-1">
       {() =>
         content() === "own" ? null : (
           <StepPanel
@@ -794,8 +775,6 @@ export function TaskPage(props: {
   readonly onOpenAbove?: (opened: Opened) => void;
   /** When the stream's events are shown: the next display frame, unless a test brings its own. */
   readonly schedule?: Schedule;
-  /** A project's page: its Chat and Tasks tabs. */
-  readonly tabs?: ProjectTabs;
   /** The bot's chat stands where its page would, which the server cannot give: its "⋯" makes a topic. */
   readonly newTopic?: boolean;
   /** Whether no page is open over this one. */
@@ -814,7 +793,7 @@ export function TaskPage(props: {
           });
           cleanup(() => session.dispose());
           cleanup(props.connection.changes.subscribe((change) => session.changed(change)));
-          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} newTopic={props.newTopic} active={props.active} />;
+          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} newTopic={props.newTopic} active={props.active} />;
         });
       }}
     </>
