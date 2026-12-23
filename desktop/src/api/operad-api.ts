@@ -1440,7 +1440,10 @@ export interface QueuesChange {
   readonly type: "queues";
 }
 
-/** An agent's state or whether git is there changed: read the agents' settings again. */
+/**
+ * An agent's state or whether git is there changed, or an agent's list of models arrived:
+ * read the agents' settings, or a form's or a chat's choices, again.
+ */
 export interface AgentsChange {
   readonly type: "agents";
 }

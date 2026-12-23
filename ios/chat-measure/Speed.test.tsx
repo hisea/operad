@@ -1,10 +1,11 @@
 // How long a made chat takes to open on the phone, printed, not asserted: run it
-// by hand (`nsh test speed.test.tsx`). No check runs it.
+// by hand (in this folder, `nsh test`). No check runs it: a timing that waits for quiet frames has no end on a
+// busy machine.
 import { open, test, type StubRequest } from "nsh/test";
 import { madeMessages } from "../../desktop/test/bigchat";
 import { chat } from "../../desktop/test/fixtures";
 import { partOf } from "../../desktop/test/partof";
-import { SERVER } from "./stand-in";
+import { SERVER } from "../app/stand-in";
 
 const CHAT = `${SERVER}/v1/chats/chat-made`;
 
@@ -17,7 +18,7 @@ for (const count of [30, 300]) {
       bytes = String(answer.body).length;
       return answer;
     };
-    const app = await open("./speed-check.tsx", {
+    const app = await open("./App.tsx", {
       platform: "ios",
       network: {
         [`GET ${CHAT}`]: read,

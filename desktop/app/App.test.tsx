@@ -4,6 +4,7 @@
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 import { MOTION_MS } from "../src/logic/motion";
+import { START_GAP_MS, START_TRIES } from "../src/logic/service";
 import { UPDATE_CHECK_MS } from "../src/logic/update";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 import darkIcon from "./icons/dark.png";
@@ -483,6 +484,8 @@ async function openApp(
     // The system's preferred languages, most preferred first.
     readonly languages?: string[];
     readonly reducedMotion?: boolean;
+    /** The question about this computer's server is left open. */
+    readonly unanswered?: boolean;
     // Routes beside those of the two servers.
     readonly network?: Record<string, (request: StubRequest) => StubResponse>;
   } = {},
@@ -579,13 +582,6 @@ async function openApp(
           w.items.delete(account);
         },
       },
-      "nsh/base": {
-        "AlertDialog.show": (options: { title?: string }) => {
-          w.asked += 1;
-          w.askedWith = options.title ?? "";
-          return { action: w.answer };
-        },
-      },
       "nsh/updater": {
         checkForPackage: () => (w.packageBuild === undefined ? null : { version: `0.7.${w.packageBuild}`, build: w.packageBuild }),
         checkForUpdate: () => null,
@@ -615,6 +611,12 @@ async function openApp(
     const pick = w.picks.shift();
     return pick === undefined ? null : [{ name: pick.name, data: pick.size === undefined ? new TextEncoder().encode(pick.text ?? "") : new Uint8Array(pick.size) }];
   });
+  // The person answers the question about this computer's server, when the app asks it at its start.
+  if (options.unanswered !== true && app.shows("id:keep-running")) {
+    w.asked += 1;
+    w.askedWith = app.accessibility("id:keep-running")?.label ?? "";
+    await app.press(`id:keep-${w.answer}`);
+  }
   return app;
 }
 
@@ -662,33 +664,53 @@ test("a build that carries the server copies it out first and runs every command
   ]);
 });
 
-test("after Yes, and until the server answers, the window says it is not connected yet and shows no pairing page", async () => {
-  const w = world();
-  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
-  w.install = "slow";
-  const app = await openApp(w);
-  await app.waitFor("id:this-computer");
-  expect(app.shows("id:starting-page")).toBe(false);
-  await app.press("id:this-computer");
-  await app.waitFor("id:starting-page");
-  expect(w.asked).toBe(1);
-  expect(app.shows("id:pair")).toBe(false);
-  expect(app.texts()).toContain("Reconnecting…");
-  expect(app.viewStyle("id:conn-dot")?.borderWidths).toEqual([1.5, 1.5, 1.5, 1.5]);
-  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
-  await app.wait(50);
-  await app.waitFor("id:nav:inbox");
-  expect(app.shows("id:starting-page")).toBe(false);
-});
+const installs = (w: World): number => w.ran.filter((args) => args.includes("install")).length;
 
-test("a start that fails after Yes goes back to the pairing page with why", async () => {
-  const w = world();
-  w.install = "fails";
-  const app = await openApp(w);
-  await app.waitFor("id:pair");
-  expect(app.shows("id:starting-page")).toBe(false);
-  expect(app.texts()).toContain("the server could not start: operad: it would not load");
-});
+// The two ways to the question: the first open, and "This computer" on the pairing page.
+for (const way of ["at the first open", "from the pairing page"] as const) {
+  test(`asked ${way}, a yes leaves the dialog busy until the server answers, with no pairing page`, async () => {
+    const w = world();
+    w.install = "slow";
+    if (way === "from the pairing page") w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+    const app = await openApp(w, { unanswered: true });
+    if (way === "from the pairing page") await app.press("id:this-computer");
+    await app.waitFor("id:keep-yes");
+    expect(app.shows("id:keep-dot")).toBe(false);
+    expect(app.accessibility("id:keep-yes")?.busy).toBe(false);
+    // Return says yes at the first open, where the focus is on Yes.
+    if (way === "at the first open") await app.keyboard.press("Enter");
+    else await app.press("id:keep-yes");
+    expect(app.shows("id:keep-dot")).toBe(true);
+    expect(app.accessibility("id:keep-yes")?.busy).toBe(true);
+    expect(app.accessibility("id:keep-no")?.disabled).toBe(true);
+    expect(app.shows("id:pair")).toBe(false);
+    await app.press("id:keep-yes");
+    await app.keyboard.press("escape");
+    await expect(app.press("id:keep-no")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+    expect(app.shows("id:keep-dot")).toBe(true);
+    expect(installs(w)).toBe(1);
+    w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+    await app.wait(50);
+    await app.waitFor("id:nav:inbox");
+    await app.waitUntil(() => !app.shows("id:keep-running"));
+  });
+}
+
+for (const failure of [
+  { what: "a server that does not load", install: "fails" as const, wait: 0, message: "the server could not start: operad: it would not load" },
+  { what: "a server that never answers", install: "slow" as const, wait: START_GAP_MS * START_TRIES, message: "the server started but does not answer" },
+]) {
+  test(`${failure.what} ends the dialog, and the pairing page says why`, async () => {
+    const w = world();
+    w.install = failure.install;
+    const app = await openApp(w);
+    // A timer of the manual clock fires on a display frame, so the tries take longer on it than their gaps add up to.
+    if (failure.wait > 0) await app.clock?.runFor(failure.wait * 2);
+    await app.waitFor("id:pair");
+    await app.waitUntil(() => !app.shows("id:keep-running"));
+    expect(app.texts()).toContain(failure.message);
+  });
+}
 
 test("asks only once: declined, it shows pairing now and on the next open", async () => {
   const w = world();
@@ -9009,6 +9031,18 @@ test("the working dot of a turn is there, and its pulse is low in the middle of 
     await pulse.press("id:read");
     await pulse.waitFor("id:value");
     const value = Number(pulse.texts().find((text) => text !== "read"));
+    if (reducedMotion) expect(value).toBe(1);
+    else expect(value).toBeLessThan(1);
+  }
+});
+
+test("the busy Yes dot is low in the middle of a round while the dialog waits, but stands at full with reduced motion", async () => {
+  for (const reducedMotion of [false, true]) {
+    const app = await open("./keeprunning-check.tsx", { platform: "macos", clock: {}, reducedMotion });
+    await app.press("id:keep-yes");
+    await app.waitFor("id:value");
+    const value = Number(app.texts().find((text) => /^\d\.\d\d$/.test(text)));
+    expect(app.shows("id:keep-dot")).toBe(true);
     if (reducedMotion) expect(value).toBe(1);
     else expect(value).toBeLessThan(1);
   }

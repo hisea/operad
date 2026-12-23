@@ -45,6 +45,11 @@ export interface ChatView {
   /** The place of the first message among those the page has held, below 0 once older ones came: a message keeps its place. */
   readonly base?: number;
   /**
+   * Messages the page showed before older ones came, whose head stays as it was: none goes under the sender named
+   * above it, and none turns into the chat's first. Otherwise its height would change under the person reading it.
+   */
+  readonly settled?: readonly string[];
+  /**
    * The messages that wait for the reply to end, in the order they are sent. Absent when the server does not
    * tell (an older one): the page then shows none and offers nothing for them.
    */
@@ -139,12 +144,15 @@ export function withEarlier(view: ChatView, read: Chat): ChatView {
   const older = read.messages.filter((message) => !held.has(message.id));
   const known = new Set(view.ended.map((ended) => ended.id));
   const messages = [...older, ...view.messages];
+  // What was at the top of the page, and the first message of a person there, look as they did.
+  const heads = older.length === 0 ? [] : [view.messages[0], view.messages.find((message) => message.from === "person")].flatMap((message) => (message === undefined ? [] : [message.id]));
   const { earlier: _was, ...rest } = view;
   return {
     ...rest,
     ...(read.earlier === true ? { earlier: true } : {}),
     base: (view.base ?? 0) - older.length,
     messages,
+    ...(heads.length === 0 ? {} : { settled: [...new Set([...(view.settled ?? []), ...heads])] }),
     ended: [...endedOf(read).filter((ended) => !known.has(ended.id)), ...view.ended],
     // A new session that began with what was the first message held is now placed after the one before it.
     begins: [...new Set([...beginsOf(messages), ...view.begins.filter((after) => after !== "")])],

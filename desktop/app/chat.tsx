@@ -13,6 +13,7 @@
 import type { Crumb } from "./botshell";
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { AgentCircle } from "./agentmark";
+import { changes } from "./changes";
 import { FILL, fadeIn, openClose, revealed, rules } from "./motion";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
@@ -902,6 +903,7 @@ export function ChatPage(props: ChatPageProps) {
     held: () => heldOf(chat),
   });
   cleanup(() => session.dispose());
+  cleanup(changes.subscribe((change) => session.changed(change)));
   const { view, failure, live, refusal, status, dependents, running, turnStartedAt } = session;
   const detailLoad = session.detail;
   const detail = (): TaskDetail | undefined => {

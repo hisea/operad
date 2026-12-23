@@ -1,20 +1,21 @@
 // The phone's task page behind a button, on the real client against a server the
-// measurement stubs (./speed.test.tsx), never part of the app: how long a made
+// measurement stubs (./Speed.test.tsx), never part of the app: how long a made
 // chat takes to open, timed inside the app (../../desktop/chat-measure/timing.ts).
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { operadClient } from "../../desktop/src/api/operad-api";
 import { timeOpening } from "../../desktop/chat-measure/timing";
-import type { Connection } from "./connection";
-import { QuestionDrafts } from "./drafts";
-import { SERVER, TOKEN } from "./stand-in";
-import { builds, TaskPage } from "./task";
+import type { Connection } from "../app/connection";
+import { QuestionDrafts } from "../app/drafts";
+import { SERVER, TOKEN } from "../app/stand-in";
+import { builds, TaskPage } from "../app/task";
 
 const client = operadClient({ baseUrl: SERVER, token: TOKEN });
 // What the page reads of the app's connection, and nothing else of it.
 const connection = {
   client: () => client,
   drafts: new QuestionDrafts(),
+  changes: { subscribe: () => () => undefined },
   inbox: () => ({ items: [] }),
   ownerName: () => "made",
 } as unknown as Connection;

@@ -3153,6 +3153,21 @@ test("a long list of models scrolls in the menu at its greatest height and keeps
   expect(shown.length).toBeLessThanOrEqual(10);
 });
 
+test("a list of models that arrives while the menu is open is shown in it, without opening it again", async () => {
+  const settings = (models: readonly string[]) => ({ ...SETTINGS, model: { value: "anthropic/opus", isDefault: false }, options: { models, typed: false, efforts: ["low"], access: ["plan", "edits", "full"] } });
+  const w = menuWorld({}, settings(["anthropic/opus"]));
+  const { app } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.press("id:menu:model");
+  await app.waitFor("id:choice:model:default");
+  expect(app.shows("id:choice:model:anthropic/sonnet")).toBe(false);
+  w.read = menuWorld({}, settings(["anthropic/opus", "anthropic/sonnet"])).read;
+  await app.host.send("models", null);
+  await app.waitFor("id:choice:model:anthropic/sonnet");
+  expect(app.shows("id:choice:model:default")).toBe(true);
+});
+
 test("a short list of models in the menu keeps the agent's order, the chosen model first in its group", async () => {
   const w = menuWorld({}, { ...SETTINGS, model: { value: "anthropic/sonnet", isDefault: false } });
   const { app } = await openChat(w);
@@ -4298,7 +4313,8 @@ test("jump: a long page of a link, at its top as it opens, has the button, and t
 
 // A chat of 120 messages, read as a server reads it: its newest ones first, the ones before them when they are asked.
 test("older messages come when scrolled to, the place stays", async () => {
-  const messages = Array.from({ length: 120 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
+  // The 80th and 81st are one run of the agent: the name stands over the 81st while it is the first one held, and stays.
+  const messages = Array.from({ length: 120 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 && index !== 80 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
   const w = world(chat({ messages }));
   const asked: unknown[] = [];
   w.answers["readChat"] = (args) => {
@@ -4318,11 +4334,13 @@ test("older messages come when scrolled to, the place stays", async () => {
   await app.scroll("id:messages", -100_000);
   await app.waitUntil(() => asked.length === 2);
   expect(asked[1]).toEqual({ limit: "40", before: "m81" });
-  const before = boxOf(app, "id:message:m81").y;
+  const before = boxOf(app, "id:message:m81");
+  const next = boxOf(app, "id:message:m82").y;
   expect(app.shows("id:message:m80")).toBe(false);
   await app.wait(5_000);
   // What is read stays where it was, and the older ones are above it.
-  expect(boxOf(app, "id:message:m81").y).toBe(before);
+  expect(boxOf(app, "id:message:m81")).toEqual(before);
+  expect(boxOf(app, "id:message:m82").y).toBe(next);
   await app.scroll("id:messages", -300);
   await app.waitFor("id:message:m75");
 });

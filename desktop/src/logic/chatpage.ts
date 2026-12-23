@@ -321,6 +321,7 @@ export function chatRows(view: ChatView, options: { readonly turn?: boolean } = 
   const base = view.base ?? 0;
   const begin = (after: string): ChatRow => ({ kind: "begin", key: `begin:${after}` });
   const rows: ChatRow[] = [];
+  const settled = new Set(view.settled);
   // A question that ended stays where it was asked: after the message before it. One whose place is not known (an older server, a message not in the chat) comes last.
   const known = new Set(["", ...view.messages.map((message) => message.id)]);
   const endedRow = (ended: EndedQuestion): ChatRow => ({ kind: "ended", key: `ended:${ended.id}`, ended });
@@ -333,8 +334,8 @@ export function chatRows(view: ChatView, options: { readonly turn?: boolean } = 
       key: `message:${message.id}`,
       message,
       index: base + index,
-      continued: sameSenderRun(view.messages[index - 1], message),
-      first: index === firstPersonIndex,
+      continued: !settled.has(message.id) && sameSenderRun(view.messages[index - 1], message),
+      first: index === firstPersonIndex && !settled.has(message.id),
     });
     rows.push(...endedAfter(message.id));
     // A new session began after this message, or begins with the next one.

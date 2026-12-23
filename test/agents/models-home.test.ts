@@ -49,6 +49,38 @@ test("with no pi on PATH, the home's pi is the one asked for its models", async 
   expect(ran.map((argv) => [argv[0], argv.at(-2), argv.at(-1)])).toEqual([[process.execPath, join(dir, "dist", "cli.js"), "--list-models"]]);
 });
 
+test("a pi on PATH that does not run is passed over for the home's pi, as for the login check", async () => {
+  const root = await tempRoot();
+  const home = join(root, "home");
+  const dir = homePiPackageDir(home);
+  mkdirSync(join(dir, "dist"), { recursive: true });
+  const manifest = { name: PI_PACKAGE, version: PI_VERSION, exports: { ".": { import: "./dist/index.js" } }, bin: { pi: "dist/cli.js" } };
+  writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
+  writeFileSync(join(dir, "dist", "index.js"), "");
+  const table = "provider model context max-out thinking images\ngoogle gemini-x 1M 1K yes yes\n";
+  writeFileSync(join(dir, "dist", "cli.js"), `if (process.argv.includes("--list-models")) process.stdout.write(${JSON.stringify(table)});\n`);
+  // A wrapper that is no pi package, whose interpreter is not there.
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "pi"), "#!/bin/sh\nexit 127\n");
+  chmodSync(join(bin, "pi"), 0o755);
+  // The shell the commands are run through, and nothing else of this machine.
+  symlinkSync("/bin/sh", join(bin, "sh"));
+  const path = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    const catalog = createModelCatalog({ log: () => undefined, clock: systemClock, home });
+    const listed = new Promise<void>((resolve) => catalog.watch?.(resolve));
+    expect(catalog.read("pi")).toEqual({ kind: "waiting" });
+    await listed;
+    expect(catalog.read("pi")).toEqual({ kind: "listed", models: [{ value: "google/gemini-x" }] });
+    await catalog.close?.();
+  } finally {
+    if (path === undefined) delete process.env.PATH;
+    else process.env.PATH = path;
+  }
+});
+
 test("a new pi release is asked for its models again", async () => {
   const root = await tempRoot();
   const agent = join(root, ".pi", "agent");

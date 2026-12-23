@@ -1230,14 +1230,17 @@ test("older messages come when scrolled to, the place stays", async () => {
   w.chatDelay = 5_000;
   await app.scroll("id:messages", -100_000);
   await app.waitUntil(() => w.chatReads === 2);
-  const before = app.layout("id:message:m80")?.y;
-  expect(before).toBeDefined();
+  // The 80th is in the run of the agent that began before it: its name stands over it while it is the first held, and stays.
+  const before = app.layout("id:message:m80");
+  const next = app.layout("id:message:m81")?.y;
+  expect(before).not.toBeNull();
   expect(app.shows("id:message:m79")).toBe(false);
   // What was reported before the messages the page holds is not put above them.
   expect(app.shows("text:halfway")).toBe(false);
   await clockOf(app).runFor(5_000);
   await app.waitFor("id:message:m79");
-  expect(app.layout("id:message:m80")?.y).toBe(before);
+  expect(app.layout("id:message:m80")).toEqual(before);
+  expect(app.layout("id:message:m81")?.y).toBe(next);
   w.chatDelay = 0;
   // Up to the chat's start, where the report stands.
   await app.scroll("id:messages", -100_000);

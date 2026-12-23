@@ -6,6 +6,7 @@
 import type { ChatEvent, MessageReceipt, OperadClient, StreamEvent, TaskDetail, TaskSummary } from "../api/operad-api";
 import { outgoing, replyRuns, turnStartIn, type Chip } from "./botfield";
 import { changeOf, chatRefusalLine, type MenuList } from "./botmenu";
+import { touchesModels, type Change } from "./changes";
 import { draftToSend, withSent } from "./chatpage";
 import { applyEvent, chatView, followChat, withEarlier, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "./chatstate";
 import { perFrame, type PerFrame, type Schedule } from "./frames";
@@ -109,6 +110,10 @@ export class ChatSession {
   /** The read of older messages under way. */
   private reading: Promise<void> | undefined;
   private readonly events: PerFrame<StreamEvent<ChatEvent>>;
+  /** Counts the reads and choices of the chat's settings: only the newest one's answer is shown. */
+  private settingsAsked = 0;
+  /** A list may have arrived while the chat was still being read. */
+  private settingsStale = false;
 
   constructor(
     private readonly cells: Cells,
@@ -183,6 +188,7 @@ export class ChatSession {
         if (stop.aborted) return;
         this.view.set(chatView(read));
         this.noteOwnTask();
+        if (this.settingsStale) void this.readSettings();
         if (read.task !== undefined) this.loadDetail(read.task.id);
         void followChat({
           client: this.client,
@@ -231,6 +237,28 @@ export class ChatSession {
         this.reading = undefined;
       });
     return this.reading;
+  }
+
+  /** The app's change stream said something: what the model menu offers is read again when a list may have arrived. */
+  changed(change: Change): void {
+    if (touchesModels(change)) void this.readSettings();
+  }
+
+  /** Reads what the chat runs with and offers; its messages come from its own stream. A chat with no choices is left alone. */
+  private async readSettings(): Promise<void> {
+    const now = this.cells.untracked(this.view);
+    this.settingsStale = now === undefined;
+    if (now?.settings === undefined) return;
+    const asked = ++this.settingsAsked;
+    try {
+      // One message is enough: the settings are the chat's, whichever of its messages come with them.
+      const { settings } = await this.client.readChat(this.chat, { limit: "1" }, this.stop.signal);
+      if (this.aborted || asked !== this.settingsAsked || settings === undefined) return;
+      // An answer that offers the same draws nothing again.
+      if (JSON.stringify(this.cells.untracked(this.view)?.settings) !== JSON.stringify(settings)) this.change((view) => withSettings(view, settings));
+    } catch {
+      // The menu stays as it is.
+    }
   }
 
   /** Reads the task's detail and the tasks that wait for it; an answer that differs only in what the page does not show changes nothing. */
@@ -362,6 +390,8 @@ export class ChatSession {
     this.refusal.set(undefined);
     try {
       const settings = await this.client.changeChatSettings(this.chat, changeOf(list, value), this.stop.signal);
+      // A read of the settings made before this answer may be older than the choice.
+      this.settingsAsked += 1;
       if (!this.aborted) this.change((now) => withSettings(now, settings));
     } catch (error) {
       this.refuse(error);

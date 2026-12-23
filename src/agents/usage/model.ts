@@ -54,6 +54,8 @@ export interface StartCommandOptions {
   readonly argv: readonly string[];
   readonly cwd: string;
   readonly clock: Clock;
+  /** Once it ended, a stop of the program kills it at once, also a stop that already waits out its grace. */
+  readonly signal?: AbortSignal | undefined;
   /** Called once for each complete line the command printed on stdout. */
   readonly onLine: (line: string) => void;
   /** Called once when the command ends, closes its output, or fails to start. */
@@ -67,8 +69,8 @@ export interface StartCommandOptions {
 export interface CommandRunner {
   /** Whether a program name is on PATH, or a path names a program that can run. */
   exists(command: string): boolean;
-  /** Runs `argv` to its end and gives its output; a slow one is stopped. */
-  run(argv: readonly string[], timeoutMs: number, clock: Clock, cwd?: string): Promise<CommandResult>;
+  /** Runs `argv` to its end and gives its output; a slow one is stopped, one whose `signal` ends is killed at once. */
+  run(argv: readonly string[], timeoutMs: number, clock: Clock, cwd?: string, signal?: AbortSignal): Promise<CommandResult>;
   /** Starts a command that speaks lines on stdin and stdout, such as `codex app-server`. */
   start(options: StartCommandOptions): StartedCommand;
 }

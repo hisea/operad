@@ -182,8 +182,8 @@ test("Settings has three left edges: 12 for the wells and the swatches, 20 for t
   const app = await openApp(w);
   await toSettings(app);
   const edges = (selectors: readonly string[]): number[] => selectors.map((selector) => frameOf(app, selector).x);
-  expect(edges(["id:well:computer", "id:themes", "id:theme:light", "id:well:fonts", "id:well:tailnet", "id:well:unpair"])).toEqual([12, 12, 12, 12, 12, 12]);
-  expect(edges(["id:page-title", "id:heading:computer", "id:heading:theme", "id:heading:fonts", "id:heading:tailnet"])).toEqual([20, 20, 20, 20, 20]);
+  expect(edges(["id:well:computer", "id:well:language", "id:themes", "id:theme:light", "id:app-icons", "id:well:fonts", "id:well:tailnet", "id:well:unpair"])).toEqual([12, 12, 12, 12, 12, 12, 12, 12]);
+  expect(edges(["id:page-title", "id:heading:computer", "id:heading:language", "id:heading:theme", "id:heading:appIcon", "id:heading:fonts", "id:heading:tailnet"])).toEqual([20, 20, 20, 20, 20, 20, 20]);
   expect(edges(["text:Address", "text:Size", "id:dot:node-stopped", "id:tailnet-caption", "text:Unpair"])).toEqual([32, 32, 32, 32, 32]);
   // A well and the swatches run the same width, 12 from each side.
   expect(frameOf(app, "id:well:computer").width).toBe(WIDTH - 24);
@@ -210,11 +210,15 @@ test("8 between a heading and what is under it, the same for a well and for the 
   await toSettings(app);
   const heading = (name: string): Frame => frameOf(app, `id:heading:${name}`);
   expect(frameOf(app, "id:well:computer").y - bottom(heading("computer"))).toBe(8);
+  expect(frameOf(app, "id:well:language").y - bottom(heading("language"))).toBe(8);
   expect(frameOf(app, "id:theme:light").y - bottom(heading("theme"))).toBe(8);
+  expect(frameOf(app, "id:app-icons").y - bottom(heading("appIcon"))).toBe(8);
   expect(frameOf(app, "id:well:fonts").y - bottom(heading("fonts"))).toBe(8);
   expect(frameOf(app, "id:well:tailnet").y - bottom(heading("tailnet"))).toBe(8);
-  expect(heading("theme").y - bottom(frameOf(app, "id:well:computer"))).toBe(28);
-  expect(heading("fonts").y - bottom(frameOf(app, "id:themes"))).toBe(28);
+  expect(heading("language").y - bottom(frameOf(app, "id:well:computer"))).toBe(28);
+  expect(heading("theme").y - bottom(frameOf(app, "id:well:language"))).toBe(28);
+  expect(heading("appIcon").y - bottom(frameOf(app, "id:themes"))).toBe(28);
+  expect(heading("fonts").y - bottom(frameOf(app, "id:app-icons"))).toBe(28);
   expect(heading("tailnet").y - bottom(frameOf(app, "id:well:fonts"))).toBe(28);
   expect(frameOf(app, "id:well:unpair").y - bottom(frameOf(app, "id:tailnet-caption"))).toBe(28);
 });
@@ -340,11 +344,13 @@ test("Log out stays while a login is kept: after the node ran and was switched o
 
 // The height of the page's title says the text size in force: 34 at 100 %, line heights in px following the scale.
 const titleHeight = (app: App): number => frameOf(app, "id:page-title").height;
+// What the Size row says. Language has a "Follow the system" of its own, so the page's texts do not tell the two apart.
+const sizeShown = (app: App): string => app.accessibility("id:text-size-value")?.name ?? "";
 
 test("the text size: System first, each step from the one next to what is shown, both ends dimmed, and System goes back", async () => {
   const app = await openApp(makeStandIn(), { fontScale: 1.5 });
   await toSettings(app);
-  const value = (): string => app.texts().find((line) => line === "Follow the system" || /^\d+%$/.test(line)) ?? "";
+  const value = (): string => sizeShown(app);
   expect(value()).toBe("Follow the system");
   expect(app.shows("id:text-system")).toBe(false);
   expect(app.accessibility("id:text-smaller")?.name).toBe("Smaller");
@@ -401,11 +407,11 @@ test("the text size is kept over a new start and read before the first page is d
   expect(frameOf(again, "id:page-title").height).toBe(43);
   await again.press("id:go:settings");
   await again.waitFor("id:settings");
-  expect(again.texts()).toContain("125%");
+  expect(sizeShown(again)).toBe("125%");
   for (const broken of ["", "banana", "130", "0", "-100", "NaN", "{}", "1.25", " 125", "99999999999999999999"]) {
     const app = await openApp(makeStandIn(), { storage: { scale: broken } });
     await toSettings(app);
-    expect(app.texts()).toContain("Follow the system");
+    expect(sizeShown(app)).toBe("Follow the system");
     expect(app.shows("id:text-system")).toBe(false);
     expect(frameOf(app, "id:page-title").height).toBe(34);
   }
@@ -414,12 +420,16 @@ test("the text size is kept over a new start and read before the first page is d
 test("the text size's words are the desktop's: Fonts, Size, Smaller, Larger, Follow the system, and in Chinese 字体 字号 缩小 放大 跟随系统", async () => {
   const app = await openApp(makeStandIn(), { languages: ["zh-Hans"], storage: { scale: "110" } });
   await toSettings(app);
-  for (const line of ["字体", "字号", "110%", "跟随系统"]) expect(app.texts()).toContain(line);
+  for (const line of ["字体", "字号"]) expect(app.texts()).toContain(line);
+  expect(sizeShown(app)).toBe("110%");
+  expect(app.accessibility("id:text-system")?.name).toBe("跟随系统");
   expect(app.accessibility("id:text-smaller")?.name).toBe("缩小");
   expect(app.accessibility("id:text-larger")?.name).toBe("放大");
   const english = await openApp(makeStandIn(), { storage: { scale: "110" } });
   await toSettings(english);
-  for (const line of ["Fonts", "Size", "110%", "Follow the system"]) expect(english.texts()).toContain(line);
+  for (const line of ["Fonts", "Size"]) expect(english.texts()).toContain(line);
+  expect(sizeShown(english)).toBe("110%");
+  expect(english.accessibility("id:text-system")?.name).toBe("Follow the system");
 });
 
 const ID = "261220-cge6";

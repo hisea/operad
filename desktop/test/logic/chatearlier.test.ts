@@ -73,6 +73,23 @@ describe("the rows of a chat read in part", () => {
     const output = chatRows(view).find((row) => row.kind === "output");
     expect(output?.kind === "output" ? output.index : undefined).toBe(2);
   });
+
+  // Each row's head as the page drew it: whether it stands under the sender named above it, and whether it is the chat's first.
+  const heads = (view: ReturnType<typeof chatView>) => chatRows(view).flatMap((row) => (row.kind === "message" ? [`${row.message.id}${row.continued ? " continued" : ""}${row.first ? " first" : ""}`] : [])).reverse();
+
+  test("a message that was at the top keeps its head when older ones of the same run come, and again with the ones before those", () => {
+    const held = chatView(chat({ messages: [said("m5", "agent"), said("m6", "agent")], earlier: true }));
+    expect(heads(held)).toEqual(["m5", "m6 continued"]);
+    const more = withEarlier(held, chat({ messages: [said("m3", "agent"), said("m4", "agent")], earlier: true }));
+    expect(heads(more)).toEqual(["m3", "m4 continued", "m5", "m6 continued"]);
+    const all = withEarlier(more, chat({ messages: [said("m1"), said("m2", "agent")] }));
+    expect(heads(all)).toEqual(["m1 first", "m2", "m3", "m4 continued", "m5", "m6 continued"]);
+  });
+
+  test("a person's message that was on the page does not turn into the chat's first when no older one of a person comes", () => {
+    const held = chatView(chat({ messages: [said("m3", "agent"), said("m4")], earlier: true }));
+    expect(heads(withEarlier(held, chat({ messages: [said("m2", "agent")] })))).toEqual(["m2", "m3", "m4"]);
+  });
 });
 
 const cells: Cells = {
