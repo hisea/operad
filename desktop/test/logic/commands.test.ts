@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { TaskSummary, Topic } from "../../src/api/operad-api";
-import { commandList, markParts, movedRow, rowName, selectedRow, type CommandKind, type CommandRow, type CommandSources } from "../../src/logic/commands";
+import { commandList, movedRow, rowName, selectedRow, type CommandKind, type CommandRow, type CommandSources } from "../../src/logic/commands";
+import { markedRuns } from "../../src/logic/fuzzy";
 import { setWordsLanguage, type Language } from "../../src/logic/words";
 import { task } from "../fixtures";
 
@@ -127,9 +128,12 @@ describe("tasks", () => {
     expect(listed("pairing", { tasks: hidden, scheduled: new Set(["261208-hhhh"]) }).at(-1)).toEqual(["pairing 261206-ffff"]);
   });
 
-  test("a task with no title says its id; a bot's task says the bot; one that asks shows it", () => {
-    const rows = flat(commandList(sources({ tasks: [task("261209-iiii", { owner: { type: "bot", id: "a" }, state: "queued" })], asking: () => true }), "261209"));
-    expect(rows[0]).toMatchObject({ title: "261209-iiii", beside: "Assistant", state: { name: "state-asking" } });
+  test("a task with no title says its id; a bot's task says the bot; only one that works and asks shows it", () => {
+    const owner = { type: "bot" as const, id: "a" };
+    const working = flat(commandList(sources({ tasks: [task("261209-iiii", { owner, state: "working" })], asking: () => true }), "261209"));
+    expect(working[0]).toMatchObject({ title: "261209-iiii", beside: "Assistant", state: { name: "state-asking" } });
+    const queued = flat(commandList(sources({ tasks: [task("261209-iiii", { owner, state: "queued" })], asking: () => true }), "261209"));
+    expect(queued[0]).toMatchObject({ state: { name: "state-queued" } });
   });
 });
 
@@ -168,7 +172,7 @@ test("a row is told by all its texts", () => {
 });
 
 test("marks are cut by character, a two-unit one too", () => {
-  expect(markParts("𠮷in", [1])).toEqual([
+  expect(markedRuns("𠮷in", [1])).toEqual([
     { text: "𠮷", marked: false },
     { text: "i", marked: true },
     { text: "n", marked: false },

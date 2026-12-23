@@ -242,19 +242,6 @@ export function modelRowsOf(groups: readonly ModelGroup[]): readonly ModelRow[] 
   return groups.flatMap((group) => group.rows);
 }
 
-/** A row's label cut into runs, those the search matched marked (bold and underlined, as the old palette marked them, in the text's own colour). */
-export function markedRuns(label: string, marked: readonly number[]): readonly { readonly text: string; readonly marked: boolean }[] {
-  const at = new Set(marked);
-  const runs: { text: string; marked: boolean }[] = [];
-  [...label].forEach((char, index) => {
-    const on = at.has(index);
-    const last = runs[runs.length - 1];
-    if (last !== undefined && last.marked === on) last.text += char;
-    else runs.push({ text: char, marked: on });
-  });
-  return runs;
-}
-
 /** What a waiting message shows of itself on its line: its text, or the names of its files when it has none. */
 export function waitingLine(message: Message): string {
   return message.text.trim() !== "" ? message.text : message.attachments.map((file) => file.name).join(", ");

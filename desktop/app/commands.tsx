@@ -5,7 +5,8 @@
 import { announce, cleanup, computed, effect, keymap, Scroll, signal, Text, token, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { Bot, OperadClient, Project, TaskSummary, Topic, WikiHit } from "../src/api/operad-api";
-import { commandList, markParts, movedRow, rowName, WIKI_PAUSE_MS, type CommandKind, type CommandRow, type CommandTarget } from "../src/logic/commands";
+import { commandList, movedRow, rowName, selectedRow, WIKI_PAUSE_MS, type CommandKind, type CommandRow, type CommandTarget } from "../src/logic/commands";
+import { markedRuns } from "../src/logic/fuzzy";
 import { messageOf } from "../src/logic/host";
 import { folderLine, markedParts } from "../src/logic/wiki";
 import { WORDS } from "../src/logic/words";
@@ -151,10 +152,7 @@ export function CommandsPanel(props: {
       ? (hits()?.notes ?? []).map((hit) => ({ key: `note:${hit.path}`, hit }))
       : groups().flatMap((group) => group.map((command) => ({ key: command.key, command }))),
   );
-  const selected = computed((): string | undefined => {
-    const now = rows();
-    return (now.find((row) => row.key === chosen()) ?? now[0])?.key;
-  });
+  const selected = computed((): string | undefined => selectedRow(rows(), chosen())?.key);
 
   const refs = new Map<string, ViewRef>();
   // The selected row is told and kept in view, also the first one when the panel opens.
@@ -233,7 +231,7 @@ export function CommandsPanel(props: {
   });
 
   const marked = (text: string, marks: readonly number[]): JSX.Element =>
-    markParts(text, marks).map((part) => (part.marked ? <Text class="font-semibold text-now">{part.text}</Text> : part.text));
+    markedRuns(text, marks).map((part) => (part.marked ? <Text class="font-semibold text-now">{part.text}</Text> : part.text));
 
   const commandRow = (row: Shown & { readonly command: CommandRow }): JSX.Element => {
     const command = row.command;

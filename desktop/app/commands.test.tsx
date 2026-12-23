@@ -70,7 +70,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`GET ${origin}/v1/scheduled`]: () => ({ body: { scheduled: [] } }),
     [`GET ${origin}/v1/events`]: () => ({ body: "", open: true }),
     [`GET ${origin}/v1/bots/*/topics`]: (request) => ({ body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
-    [`GET ${origin}/v1/wiki/find*`]: () => 
+    [`GET ${origin}/v1/wiki/find*`]: () =>
       w.noWiki ? { status: 409, body: { error: "this server has no wiki" } } : { delay: w.findDelay, body: { notes: w.notes } },
     [`GET ${origin}/v1/wiki/search*`]: (request) => w.search(new URL(request.url).searchParams.get("q") ?? ""),
     [`GET ${origin}/v1/wiki`]: () => ({ body: { notes: w.notes.map(({ path, name }) => ({ path, name })) } }),

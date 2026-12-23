@@ -1178,6 +1178,17 @@ test("a waiting update is a row of the sidebar above Settings, on every page and
   ]);
   await app.setColorScheme("light");
   await app.waitUntil(() => app.spanStyle("id:nav:update >> text:Restart to update").color === "#1c583bff");
+  const ringed = (): boolean => (app.viewStyle("id:nav:update")?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
+  await app.hover("id:nav:update");
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#1d7a4b3d");
+  await app.hover("id:nav:settings");
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#1d7a4b24");
+  // The open row takes the keyboard's focus ring too.
+  expect(ringed()).toBe(false);
+  for (let tabs = 0; tabs < 60 && !ringed(); tabs += 1) await app.keyboard.press("Tab");
+  expect(ringed()).toBe(true);
+  await app.keyboard.press("Tab");
+  expect(ringed()).toBe(false);
   const row = box(app, "id:nav:update");
   const settings = box(app, "id:nav:settings");
   const scroll = box(app, "id:sidebar-scroll");
@@ -1206,7 +1217,6 @@ test("a waiting update is a row of the sidebar above Settings, on every page and
   await app.waitFor("text:Restart to update");
   expect(w.restarts).toBe(0);
   // It has not taken the focus. Tab reaches it: its focus ring shows in now like the other rows, and Return presses it.
-  const ringed = (): boolean => (app.viewStyle("id:nav:update")?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
   expect(ringed()).toBe(false);
   for (let tabs = 0; tabs < 60 && !ringed(); tabs += 1) await app.keyboard.press("Tab");
   expect(ringed()).toBe(true);

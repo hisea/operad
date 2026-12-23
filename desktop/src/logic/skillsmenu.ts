@@ -21,8 +21,7 @@ export function namesTools(tools: ChatTools): boolean {
 }
 
 /**
- * Whether the agent can take skills, by the server's options for a bot (the agents that take skills are the ones that
- * take tool servers). An empty list alone does not say it.
+ * Whether the agent can take skills, by the server's options for a bot. An empty list alone does not say it.
  */
 export function agentTakesTools(agents: readonly AgentOption[], agent: string | undefined): boolean {
   return agents.some((one) => one.name === agent && one.skills);
