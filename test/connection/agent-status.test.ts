@@ -46,12 +46,19 @@ describe("the agents' status over HTTP", () => {
       installUrl: "https://code.claude.com/docs/en/setup",
     });
     writeProgram(join(f.root, "status-bin"), "claude", "#!/bin/sh\nexit 0\n");
+    // The app-wide change stream alone does not poll: nobody is looking at the agents page yet.
+    expect(f.beats.timers.filter((timer) => timer.ms === AGENT_STATUS_REFRESH_MS)).toHaveLength(0);
+    const watchAbort = new AbortController();
+    const watching = await f.api.watchAgentStatus(watchAbort.signal);
+    expect(watching.headers.get("content-type")).toContain("text/event-stream");
+    expect(f.beats.timers.filter((timer) => timer.ms === AGENT_STATUS_REFRESH_MS)).toHaveLength(1);
     expect(f.beats.fireTimeoutsOf(AGENT_STATUS_REFRESH_MS)).toBe(1);
     const changed = await stream.next();
     expect(changed.data).toEqual({ type: "agents" });
     expect(changed.id).toBeDefined();
     const after = await f.api.readAgentSettings();
     expect(after.agents[0]).toMatchObject({ name: "claude", state: "logged-in", installed: true });
+    watchAbort.abort();
     stream.close();
     await f.stop();
   });

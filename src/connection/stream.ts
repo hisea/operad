@@ -429,6 +429,19 @@ export interface ChangeStreamInput {
   readonly track: (stream: OpenStream) => () => void;
 }
 
+// The settings agents page holds this stream while it is visible: the agents' statuses are asked again while it is
+// open, and it sends an agents change when a state changed. It holds nothing once the client closes it.
+export function agentWatchStream(options: ResourcesOptions, input: ChangeStreamInput): Response {
+  return serveStream(options, input.track, (stream) => {
+    const stopHold = options.agentStatus?.hold();
+    const stopWatch = options.agentStatus?.watch(() => stream.send({ type: "agents" }, options.store.lastSeq()));
+    stream.own(() => {
+      stopHold?.();
+      stopWatch?.();
+    });
+  });
+}
+
 /**
  * The stream of changes in what the lists show (`changeEvents`). An event names
  * what changed and carries no content: a task by its id and owner, a chat whose

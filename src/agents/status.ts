@@ -10,9 +10,8 @@
 // macOS today, with the page they came from.
 
 import { homedir, tmpdir } from "node:os";
-import { findProgram, runLine, systemClock, type Clock, type CommandProgram } from "../platform/index.ts";
+import { findOnPath, findProgram, isCommandPath, runLine, systemClock, type Clock, type CommandProgram } from "../platform/index.ts";
 import { findGit } from "../platform/git-program.ts";
-import { isRecord } from "../platform/support.ts";
 import { DEFAULT_PI_COMMAND, findPi, signInCommandFor, type PiInstall } from "./pi/pi-install.ts";
 import { AGENT_PROGRAMS, agentSearchPath, findAgentProgram } from "./programs.ts";
 
@@ -76,7 +75,7 @@ const SETUP: Readonly<Record<string, AgentSetup>> = {
   },
   grok: {
     loginCommand: "grok login",
-    checkName: "whoami --format json",
+    checkName: "whoami",
     // https://docs.grok.com/build/overview#install
     installCommand: "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
     installUrl: "https://docs.grok.com/build/overview",
@@ -117,10 +116,11 @@ async function runStatus(
   clock: Clock,
   cwd: string,
   signal: AbortSignal,
+  env?: Readonly<Record<string, string>>,
 ): Promise<RunOutcome | undefined> {
   const line = argv.map(shellWord).join(" ");
   try {
-    const outcome = await runLine({ line, cwd, signal, timeoutMs, clock });
+    const outcome = await runLine({ line, cwd, signal, timeoutMs, clock, ...(env === undefined ? {} : { env }) });
     if (outcome.spawnError !== undefined || outcome.timedOut || outcome.cancelled || outcome.stalled) return undefined;
     return { code: outcome.exitCode, tail: outcome.tail.join("\n") };
   } catch {
@@ -134,25 +134,20 @@ function exitState(code: number | null, loggedIn: number, needsLogin: readonly n
   return "unknown";
 }
 
-function grokState(outcome: RunOutcome): LoginState {
-  if (outcome.code !== 0) return "unknown";
-  const lines = outcome.tail
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  for (let at = lines.length - 1; at >= 0; at -= 1) {
-    const line = lines[at];
-    if (line === undefined) continue;
-    try {
-      const value: unknown = JSON.parse(line);
-      if (!isRecord(value)) continue;
-      if (value["isAuthenticated"] === true) return "logged-in";
-      if (value["isAuthenticated"] === false) return "needs-login";
-    } catch {
-      // A notice before the answer is not the answer.
-    }
-  }
+const GROK_SIGNED_OUT = /not logged in|not signed in|not authenticated|authentication required|run [`'"]?grok login/i;
+const GROK_LOGGED_IN = /logged in as|✓/i;
+
+// What `grok whoami` says of the person: signed out, signed in, or something this does not know.
+export function grokWhoamiState(text: string): LoginState {
+  if (GROK_SIGNED_OUT.test(text)) return "needs-login";
+  if (GROK_LOGGED_IN.test(text)) return "logged-in";
   return "unknown";
+}
+
+function grokState(outcome: RunOutcome): LoginState {
+  const state = grokWhoamiState(outcome.tail);
+  if (state === "logged-in" && outcome.code !== 0) return "unknown";
+  return state;
 }
 
 // Options of the status service; a test injects its own programs, clock and folders.
@@ -176,6 +171,8 @@ export interface AgentStatusOptions {
   readonly git?: (() => string | undefined) | undefined;
   // The configured model of an agent, for pi's provider.
   readonly modelOf?: ((agent: string) => string | undefined) | undefined;
+  // The environment a status command runs with; defaults to the process's own.
+  readonly env?: Readonly<Record<string, string>> | undefined;
 }
 
 interface Entry {
@@ -191,8 +188,10 @@ export interface AgentStatusService {
   read(agent: string, model?: string | undefined): AgentStatus;
   // Whether a git that runs is there now.
   readGit(): GitStatus;
-  // Calls `listener` when a status changes; while one listens, the statuses are asked again.
+  // Calls `listener` when a status changes; it does not start the refresh timer.
   watch(listener: () => void): () => void;
+  // Keeps the statuses asked again until the returned function is called.
+  hold(): () => void;
   close(): void;
 }
 
@@ -210,6 +209,7 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
   const entries = new Map<string, Entry>();
   const models = new Map<string, string | undefined>();
   const listeners = new Set<() => void>();
+  let holds = 0;
   const abort = new AbortController();
   let timer: unknown;
   let closed = false;
@@ -236,11 +236,24 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
     }
   };
 
+  const locatedWords = (command: string): readonly string[] | undefined => {
+    const located = findOnPath(command, searchPath, cwd);
+    if (located !== undefined) {
+      const found = findProgram(located.path, { platform, path: searchPath, cwd });
+      return found === undefined ? [located.path] : [...found.argv];
+    }
+    const found = findProgram(command, { platform, path: searchPath, cwd });
+    return found === undefined ? undefined : [...found.argv];
+  };
+
   const piWords = (): readonly string[] | undefined => {
     const install = piInstallOf();
-    if (install !== undefined) return [install.command, ...install.args];
-    const found = findProgram(DEFAULT_PI_COMMAND, { platform, path: searchPath, cwd });
-    return found === undefined ? undefined : [...found.argv];
+    if (install !== undefined) {
+      if (isCommandPath(install.command, platform)) return [install.command, ...install.args];
+      const words = locatedWords(install.command);
+      if (words !== undefined) return [...words, ...install.args];
+    }
+    return locatedWords(DEFAULT_PI_COMMAND);
   };
 
   const providerOf = (agent: string): string => {
@@ -325,7 +338,7 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
           const outcome =
             words === undefined
               ? undefined
-              : await runStatus([...words, "auth", "check", "--provider", provider], timeoutMs, clock, cwd, abort.signal);
+              : await runStatus([...words, "auth", "check", "--provider", provider], timeoutMs, clock, cwd, abort.signal, options.env);
           entry.loginState = outcome === undefined ? "unknown" : exitState(outcome.code, 0, [1, 2]);
         }
       } else {
@@ -336,11 +349,12 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
         } else if (setup?.checkName === undefined) {
           entry.loginState = "unknown";
         } else if (agent === "grok") {
-          const outcome = await runStatus([...found.argv, "whoami", "--format", "json"], timeoutMs, clock, cwd, abort.signal);
+          const args = setup.checkName.split(" ");
+          const outcome = await runStatus([...found.argv, ...args], timeoutMs, clock, cwd, abort.signal, options.env);
           entry.loginState = outcome === undefined ? "unknown" : grokState(outcome);
         } else {
           const args = setup.checkName.split(" ");
-          const outcome = await runStatus([...found.argv, ...args], timeoutMs, clock, cwd, abort.signal);
+          const outcome = await runStatus([...found.argv, ...args], timeoutMs, clock, cwd, abort.signal, options.env);
           entry.loginState = outcome === undefined ? "unknown" : exitState(outcome.code, 0, [1]);
         }
       }
@@ -370,10 +384,10 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
   };
 
   const arm = (): void => {
-    if (closed || listeners.size === 0 || entries.size === 0 || timer !== undefined) return;
+    if (closed || holds === 0 || entries.size === 0 || timer !== undefined) return;
     timer = clock.setTimeout(() => {
       timer = undefined;
-      if (closed || listeners.size === 0 || entries.size === 0) return;
+      if (closed || holds === 0 || entries.size === 0) return;
       refresh();
       arm();
     }, refreshMs);
@@ -421,10 +435,19 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
     },
     watch(listener) {
       listeners.add(listener);
-      arm();
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) stopTimer();
+      };
+    },
+    hold() {
+      holds += 1;
+      arm();
+      let stopped = false;
+      return () => {
+        if (stopped) return;
+        stopped = true;
+        holds = Math.max(0, holds - 1);
+        if (holds === 0) stopTimer();
       };
     },
     close() {
@@ -432,6 +455,7 @@ export function createAgentStatusService(options: AgentStatusOptions = {}): Agen
       closed = true;
       stopTimer();
       abort.abort();
+      holds = 0;
       listeners.clear();
       entries.clear();
     },

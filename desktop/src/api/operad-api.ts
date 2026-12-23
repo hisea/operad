@@ -2328,6 +2328,12 @@ export interface OperadClient {
    */
   uploadFile(chat: string, bytes: Blob, query?: { readonly name?: string }, signal?: AbortSignal): Promise<Upload>;
   /**
+   * The stream the settings agents page holds while it is visible, as server-sent events.
+   * While it is open the agents' statuses are asked again; an event says an agent's state
+   * changed. Closing it stops the checks.
+   */
+  watchAgentStatus(signal?: AbortSignal): Promise<Response>;
+  /**
    * Withdraw a message that waits for the reply to end, and delete its files as an upload no
    * message takes is deleted. The refusals are those of changeWaiting.
    */
@@ -2530,6 +2536,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/input`, body, {}, signal)),
     uploadFile: (chat, bytes, query, signal) =>
       json<Upload>(send("POST", `/v1/chats/${segment(chat)}/uploads` + search(query), undefined, {}, signal, bytes)),
+    watchAgentStatus: (signal) =>
+      send("GET", "/v1/settings/agents/watch", undefined, { accept: "text/event-stream",  }, signal),
     withdrawWaiting: (chat, message, signal) =>
       json<Message>(send("DELETE", `/v1/chats/${segment(chat)}/waiting/${segment(message)}`, undefined, {}, signal)),
     writeTailnetSettings: (body, signal) =>

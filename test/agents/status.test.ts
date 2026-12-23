@@ -8,6 +8,7 @@ import {
   type AgentState,
   type AgentStatusService,
 } from "../../src/agents/index.ts";
+import { grokWhoamiState } from "../../src/agents/status.ts";
 import { findGit, type GitFinderHost } from "../../src/platform/git-program.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
 
@@ -22,9 +23,9 @@ function writeProgram(bin: string, name: string, script: string): void {
 
 function scriptFor(agent: string, state: "logged-in" | "needs-login" | "unknown"): string {
   if (agent === "grok") {
-    if (state === "logged-in") return "#!/bin/sh\nprintf '%s\\n' '{\"isAuthenticated\":true}'\n";
-    if (state === "needs-login") return "#!/bin/sh\nprintf '%s\\n' '{\"isAuthenticated\":false}'\n";
-    return "#!/bin/sh\nprintf '%s\\n' 'not json'\n";
+    if (state === "logged-in") return "#!/bin/sh\nprintf '%s\\n' '✓ Logged in as person@example.com'\n";
+    if (state === "needs-login") return "#!/bin/sh\nprintf '%s\\n' 'Not logged in: run grok login' >&2\n";
+    return "#!/bin/sh\nprintf '%s\\n' 'something else'\n";
   }
   if (state === "logged-in") return "#!/bin/sh\nexit 0\n";
   if (state === "needs-login") return "#!/bin/sh\nexit 1\n";
@@ -106,7 +107,7 @@ const LOGIN = {
   claude: { loginCommand: "claude auth login", loginCheck: "claude auth status" },
   codex: { loginCommand: "codex login", loginCheck: "codex login status" },
   pi: { loginCommand: "pi auth login opencode-go", loginCheck: "pi auth check --provider opencode-go" },
-  grok: { loginCommand: "grok login", loginCheck: "grok whoami --format json" },
+  grok: { loginCommand: "grok login", loginCheck: "grok whoami" },
   agy: { loginCommand: "agy login", loginCheck: "agy login --status" },
 } as const;
 
@@ -219,18 +220,68 @@ describe("the agents' status", () => {
     }
   });
 
-  test("it does not poll while nobody watches, and stops its timer when the last watcher goes", async () => {
+  test("it does not poll while nobody holds a watch, and stops its timer when the last hold goes", async () => {
     const root = await tempRoot();
     const clock = manualClock();
     const { service } = await serviceAt(root, { clock });
     try {
       service.read("claude");
       expect(clock.timers.filter((timer) => timer.ms === AGENT_STATUS_REFRESH_MS)).toHaveLength(0);
-      const stop = service.watch(() => undefined);
+      const stopWatch = service.watch(() => undefined);
       service.read("claude");
-      expect(clock.timers.filter((timer) => timer.ms === AGENT_STATUS_REFRESH_MS)).toHaveLength(1);
-      stop();
       expect(clock.timers.filter((timer) => timer.ms === AGENT_STATUS_REFRESH_MS)).toHaveLength(0);
+      const stopHold = service.hold();
+      expect(clock.timers.filter((timer) => timer.ms === AGENT_STATUS_REFRESH_MS)).toHaveLength(1);
+      stopHold();
+      expect(clock.timers.filter((timer) => timer.ms === AGENT_STATUS_REFRESH_MS)).toHaveLength(0);
+      stopWatch();
+    } finally {
+      service.close();
+    }
+  });
+
+  test("grok whoami text says signed out, signed in, or unknown", () => {
+    expect(grokWhoamiState("✓ Logged in as person@example.com")).toBe("logged-in");
+    expect(grokWhoamiState("Logged in as person@example.com")).toBe("logged-in");
+    expect(grokWhoamiState("Not logged in: no credential")).toBe("needs-login");
+    expect(grokWhoamiState("not signed in; run grok login")).toBe("needs-login");
+    expect(grokWhoamiState("authentication required")).toBe("needs-login");
+    expect(grokWhoamiState("something else")).toBe("unknown");
+    expect(grokWhoamiState("")).toBe("unknown");
+  });
+
+  test("pi found in a usual folder is run by its absolute path with a short PATH", async () => {
+    const root = await tempRoot();
+    const clock = manualClock();
+    const userHome = join(root, "user");
+    const agent = join(userHome, ".pi", "agent");
+    const launcher = join(agent, "bin", "pi");
+    mkdirSync(join(agent, "bin"), { recursive: true });
+    writeFileSync(launcher, "#!/bin/sh\n[ \"$1\" = auth ] && [ \"$2\" = check ] && exit 0\nexit 1\n");
+    chmodSync(launcher, 0o755);
+    const version = "1.10.0";
+    const pkg = join(agent, "install", "releases", version, "node_modules", "@earendil-works", "pi-coding-agent");
+    mkdirSync(join(pkg, "dist", "bundle"), { recursive: true });
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "@earendil-works/pi-coding-agent", version, exports: { ".": "./dist/index.js" }, bin: { pi: "dist/bundle/cli.js" } }),
+    );
+    writeFileSync(join(pkg, "dist", "index.js"), "");
+    writeFileSync(join(pkg, "dist", "bundle", "cli.js"), "#!/usr/bin/env node\n");
+    mkdirSync(join(agent, "install"), { recursive: true });
+    writeFileSync(join(agent, "install", "current-version"), `${version}\n`);
+    const { service } = await serviceAt(root, {
+      clock,
+      path: "",
+      userHome,
+      folders: [],
+      env: { PATH: "/usr/bin:/bin" },
+    });
+    try {
+      expect(service.read("pi")).toMatchObject({ state: "checking", installed: true });
+      const status = await settled(service, "pi", "logged-in");
+      expect(status).toMatchObject({ state: "logged-in", installed: true });
+      expect(status.loginCommand).toStartWith("pi auth login ");
     } finally {
       service.close();
     }
