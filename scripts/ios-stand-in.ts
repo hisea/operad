@@ -115,7 +115,7 @@ const chats = new Map<string, Json>([
       owner: "261219-pend",
       agent: "claude",
       task: pendTask,
-      messages: [person("p1", "Build the native module.", 30), agent("p2", "The module is in desktop/native/. It keeps a token in the keychain and draws a mermaid block as a picture.", 12, { tookMs: 228_000, tokens: 86_000, items: steps })],
+      messages: [person("p1", "Build the native module.", 30), agent("p2", "The module is in desktop/native/. It keeps a token in the keychain and sets the icon of the app.", 12, { tookMs: 228_000, tokens: 86_000, items: steps })],
       questions: [],
       answered: [],
       lastEventId: "1",
@@ -151,7 +151,7 @@ const details = new Map<string, Json>([
         commit: "abc",
         findings: [
           { severity: "major", file: "desktop/native/nsh-keychain/src/lib.rs", line: 41, summary: "The token is logged on a failed read", fix: "Leave the token out of the log line." },
-          { severity: "nit", file: "desktop/native/nsh-mermaid/src/lib.rs", line: 9, summary: "A name could be shorter", fix: "" },
+          { severity: "nit", file: "desktop/native/nsh-apps/src/lib.rs", line: 9, summary: "A name could be shorter", fix: "" },
         ],
       },
       links: [{ number: 1, kind: "check", state: "passed", startedAt: start - 20 * MINUTE, endedAt: start - 20 * MINUTE + 228_000 }],

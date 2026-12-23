@@ -250,13 +250,34 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
  */
 const BUN_HOLDER = "Copyright (c) the authors of Bun, https://github.com/oven-sh/bun. Bun states no copyright line of its own; it is under the MIT licence:";
 
+/** A module of another maker that the desktop app is built with: nsh fetches its source, so it is no package of the server's. */
+export interface AppModule {
+  readonly name: string;
+  readonly version: string;
+  readonly license: string;
+  readonly source: string;
+  readonly commit: string;
+  readonly text: string;
+}
+
+/** nsh-mermaid as the app's lock file pins it, with the licence kept in `scripts/notices/`. */
+export function mermaidModule(lock: string, text: string): AppModule {
+  const { packages } = JSON.parse(lock) as { packages?: { name?: unknown; version?: unknown; source?: unknown; commit?: unknown }[] };
+  const found = packages?.find((one) => one.name === "nsh-mermaid");
+  const { version, source, commit } = found ?? {};
+  if (typeof version !== "string" || typeof source !== "string" || typeof commit !== "string") {
+    throw new Error("desktop/app/nsh.lock pins no nsh-mermaid commit");
+  }
+  return { name: "nsh-mermaid", version, license: "Apache-2.0", source: source.replace(/^git\+/, "").replace(/\?.*$/, ""), commit, text };
+}
+
 /**
  * The notices of everything a release ships that others made: Bun, the
- * tailscale library and every package. A package with no licence file of its
+ * tailscale library, the app's modules and every package. A package with no licence file of its
  * own gets the standard text of its licence; one whose licence has no text
  * here stops the build.
  */
-export function noticesText(server: string, bunNotices: string, libraryNotices: readonly string[]): string {
+export function noticesText(server: string, bunNotices: string, libraryNotices: readonly string[], modules: readonly AppModule[]): string {
   const packages = packagesIn(join(server, "node_modules")).sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
   const apache = packages.filter((one) => one.license === "Apache-2.0").flatMap((one) => one.texts).find((text) => text.includes("TERMS AND CONDITIONS FOR USE"));
   const standard: Record<string, string | undefined> = { MIT, "Apache-2.0": apache };
@@ -264,6 +285,7 @@ export function noticesText(server: string, bunNotices: string, libraryNotices: 
     "# Third-party notices\n\nThe server this app carries holds the work below, each under its own licence.",
     `# Bun ${BUN_VERSION}\n\n${BUN_HOLDER}\n\n${MIT}\n\n${bunNotices.trim()}`,
     `# The tailscale library\n\n${libraryNotices.map((text) => text.trim()).join("\n\n")}`,
+    ...modules.map((one) => `# ${one.name} ${one.version} (${one.license}), built into the app\n\n${one.source} at ${one.commit}\n\n${one.text.trim()}`),
     "# Packages",
   ];
   const used = new Set<string>();
@@ -319,6 +341,7 @@ export function stageServer(options: StageServerOptions): void {
     server,
     mustRun(["git", "-C", repo, "show", `${sha}:scripts/notices/bun-LICENSE.md`]),
     [readFileSync(join(tailnet, "LICENSE"), "utf8"), readFileSync(join(tailnet, "THIRD-PARTY-NOTICES"), "utf8")],
+    [mermaidModule(mustRun(["git", "-C", repo, "show", `${sha}:desktop/app/nsh.lock`]), mustRun(["git", "-C", repo, "show", `${sha}:scripts/notices/nsh-mermaid-LICENSE`]))],
   );
   writeFileSync(join(server, "THIRD-PARTY-NOTICES"), notices);
 }

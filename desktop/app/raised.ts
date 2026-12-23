@@ -14,6 +14,13 @@ export function showTheme(theme: ResolvedTheme): void {
   shown.set(theme);
 }
 
+/** The theme in force, as a view that makes its own colors reads it. */
+export function themeShown(): ResolvedTheme {
+  const theme = shown() ?? builtIns.themes.get(colorScheme());
+  if (theme === undefined) throw new Error("no built-in theme");
+  return theme;
+}
+
 /** The shadow of the button that jumps to the end, as the boards ChatJump draw it: the message field's raised look, its ring 9% of the ink on a light sheet and 11% on a dark one. */
 export function jumpShadow(): string {
   const theme = shown() ?? builtIns.themes.get(colorScheme());

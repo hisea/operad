@@ -16,7 +16,6 @@ imported. The old app is retired.
 | `chat-check/` | the chat page alone on a fake of the generated client, for `nsh test` |
 | `chat-measure/` | how long a made chat of 30 and of 300 messages takes to open; prints, asserts nothing, run by hand |
 | `operad-path-check/` | the check that `app/operad.ts` finds `operad` through PATH's absolute folders |
-| `native/nsh-mermaid/` | the nsh module (Rust) that draws mermaid diagrams as SVG |
 | `native/nsh-keychain/` | the nsh module (Rust) that keeps secrets in the system keychain |
 | `native/nsh-appicon/` | the nsh module (Rust) that sets the running app's icon and says where its bundle's Resources are |
 | `native/nsh-apps/` | the nsh module (Rust) that says which apps are installed and shows the system's panel for choosing one |
@@ -106,8 +105,13 @@ asked).
   pieces apply at their `from` and clear when the agent's message comes, and
   a message, question or sent reply is shown once by its id. Messages are
   nsh's `TextView` (streamed Markdown, code highlighted by its language); a
-  `mermaid` block is drawn by the native module through the code block hook
-  once the message is whole, and stays code when it cannot be drawn. Links
+  `mermaid` block is drawn through the code block hook by the open source
+  package [nsh-mermaid](https://github.com/2fa0/nsh-mermaid) (Apache-2.0),
+  once the message is whole, in the theme's colors
+  (`src/logic/diagramtheme.ts`), at its own size and at most as wide as the
+  column, and stays code while it is drawn or when it cannot be. `nsh.json`
+  pins one commit of a fork's `nsh-0.11` branch until the package's own
+  release builds with nsh 0.11. Links
   in an agent's message only report a press: nothing opens. The list opens at
   its end and keeps its place while a reply grows. The page reads the newest
   40 messages (`?limit=`) and the ones before them as the person scrolls up

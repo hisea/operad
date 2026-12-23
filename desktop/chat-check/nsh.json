@@ -5,7 +5,8 @@
   "build": 1,
   "dependencies": {
     "nsh-mermaid": {
-      "path": "../native/nsh-mermaid"
+      "github": "hisea/nsh-mermaid-2fa0",
+      "rev": "68a7d903ec8b539c15cb810fad928c7e388b7fe4"
     }
   },
   "capabilities": {
@@ -24,7 +25,12 @@
       "forget",
       "builds",
       "ask-motion",
-      "motion"
+      "motion",
+      "ask-pictures",
+      "pictures",
+      "theme",
+      "ask-svg",
+      "svg"
     ],
     "windows": {
       "kinds": [

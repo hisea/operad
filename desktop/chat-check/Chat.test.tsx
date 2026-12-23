@@ -6,6 +6,7 @@ import { MOTION_MS } from "../src/logic/motion";
 import { chat as fixtureChat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
 import type { ChainLink, Chat, ChatSkill, ChatTools, LinkProgress, Message, MessageToolItem, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { toTop } from "../test/to-top";
+import { blockFills, type DiagramColors } from "../src/logic/diagramtheme";
 
 interface Call {
   readonly name: string;
@@ -42,23 +43,20 @@ interface World {
   readonly builds: Record<string, number>[];
   /** The movements the page started, by name, each time the test asks. */
   readonly motion: string[][];
+  /** The pictures drawn and refused, each time the test asks. */
+  readonly pictures: { readonly ground?: string; readonly ink?: string; readonly refused?: string }[][];
+  /** The package's SVGs the test asked for, with the colors they were drawn with. */
+  readonly svgs: { readonly svg: string; readonly colors: DiagramColors }[];
   /** Answers by request name; a request with none gets `{}`. */
   readonly answers: Record<string, (args: readonly unknown[]) => Answer | Promise<Answer>>;
 }
 
 function world(read: unknown = chat()): World {
-  return { read, calls: [], routes: [], refusals: [], selected: [], builds: [], motion: [], answers: {} };
-}
-
-/** Stands in for the native module's mermaid: what it answers each source with, and the sources it was given. */
-interface Drawing {
-  readonly sources: string[];
-  readonly draw: (source: string) => string;
+  return { read, calls: [], routes: [], refusals: [], selected: [], builds: [], motion: [], pictures: [], svgs: [], answers: {} };
 }
 
 async function openChat(
   w: World,
-  drawing?: Drawing,
   viewport?: {
     readonly width?: number;
     readonly height?: number;
@@ -75,7 +73,7 @@ async function openChat(
     ...(viewport?.height === undefined ? {} : { height: viewport.height }),
     ...(viewport?.reducedMotion === undefined ? {} : { reducedMotion: viewport.reducedMotion }),
     clock: viewport?.time === undefined ? {} : { time: viewport.time },
-    ...(drawing === undefined && viewport?.clipboardFails !== true && viewport?.files === undefined
+    ...(viewport?.clipboardFails !== true && viewport?.files === undefined
       ? {}
       : {
           modules: {
@@ -88,16 +86,6 @@ async function openChat(
                       const bytes = viewport.files?.[path];
                       if (bytes === undefined) throw new Error("no such file");
                       return bytes;
-                    },
-                  },
-                }),
-            ...(drawing === undefined
-              ? {}
-              : {
-                  "nsh-mermaid": {
-                    "Mermaid.render": (source: string) => {
-                      drawing.sources.push(source);
-                      return drawing.draw(source);
                     },
                   },
                 }),
@@ -117,6 +105,8 @@ async function openChat(
         refusal: (message: unknown) => void w.refusals.push(String(message)),
         builds: (counts: unknown) => void w.builds.push({ ...(counts as Record<string, number>) }),
         motion: (names: unknown) => void w.motion.push(Array.isArray(names) ? names.map(String) : []),
+        pictures: (all: unknown) => void w.pictures.push((all as World["pictures"][number]).map((one) => ({ ...one }))),
+        svg: (got: unknown) => void w.svgs.push(got as World["svgs"][number]),
         selected: (texts: unknown) => void w.selected.push(Array.isArray(texts) ? texts.map(String) : []),
       },
     },
@@ -456,46 +446,172 @@ test("an agent's message is Markdown: its links are not live, its mermaid blocks
   expect(app.openedUrls()).toEqual([]);
 });
 
-const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>';
-const MERMAID = ["Here is the flow.", "", "```mermaid", "flowchart TD", "  A --> B", "```"].join("\n");
-const showsCode = (app: Awaited<ReturnType<typeof openChat>>["app"]): boolean => app.texts().some((line) => line.includes("flowchart TD"));
+const fenced = (source: string): string => ["```mermaid", source, "```"].join("\n");
+const SOURCE = "flowchart TD\n  A --> B";
+const MERMAID = ["Here is the flow.", "", fenced(SOURCE)].join("\n");
+/** A chain of `count` boxes from left to right: wider than a column from a few boxes on. */
+const chainOf = (count: number): string => ["flowchart LR", ...Array.from({ length: count }, (_, at) => `  N${at}[Box ${at}] --> N${at + 1}[Box ${at + 1}]`)].join("\n");
+type App = Awaited<ReturnType<typeof openChat>>["app"];
+const showsCode = (app: App, first = "flowchart TD"): boolean => app.texts().some((line) => line.includes(first));
 
-test("a mermaid block the native module refuses shows as code, with no diagram", async () => {
-  const drawing: Drawing = {
-    sources: [],
-    draw: () => {
-      throw new Error("the diagram could not be drawn");
-    },
-  };
-  const w = world(chat({ messages: [message("m1", MERMAID)] }));
-  const { app } = await openChat(w, drawing);
+/** What the page drew and refused, each asked anew. */
+async function picturesOf(app: App, w: World): Promise<World["pictures"][number]> {
+  const before = w.pictures.length;
+  await app.host.send("ask-pictures", null);
+  await app.waitUntil(() => w.pictures.length > before);
+  return w.pictures.at(-1) ?? [];
+}
+
+/** Waits until the page has drawn or refused `count` pictures. */
+async function drawn(app: App, w: World, count: number): Promise<World["pictures"][number]> {
+  let found = await picturesOf(app, w);
+  // A frame of the app's clock at a time: the package draws on a thread of its own.
+  while (found.length < count) {
+    await app.wait(16);
+    found = await picturesOf(app, w);
+  }
+  return found;
+}
+
+test("a mermaid block shows as code while its picture is made, and the picture takes its place", async () => {
+  const w = world(chat({ messages: [message("m1", fenced(chainOf(80)))] }));
+  const { app } = await openChat(w);
   await app.waitFor("id:message:m1");
-  await app.waitUntil(() => drawing.sources.length === 1);
-  await app.wait(0);
-  expect(drawing.sources).toEqual(["flowchart TD\n  A --> B"]);
+  expect(showsCode(app, "flowchart LR")).toBe(true);
   expect(app.shows("id:diagram")).toBe(false);
+  // Nothing of the package's own: its empty box is not seen.
+  expect(app.shows("id:drawing")).toBe(false);
+  await app.waitFor("id:diagram");
+  expect(showsCode(app, "flowchart LR")).toBe(false);
+  expect(app.texts("id:diagram").join("")).toBe("");
+});
+
+test("a mermaid block the package refuses stays code, with none of the package's words", async () => {
+  const broken = "flowchart TD\n  A -->";
+  const w = world(chat({ messages: [message("m1", fenced(broken))] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m1");
+  expect([...new Set((await drawn(app, w, 1)).map((one) => one.refused))]).toEqual(["parse"]);
+  expect(app.shows("id:diagram")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Mermaid"))).toBe(false);
   expect(showsCode(app)).toBe(true);
   // The block's 12 above and 16 at its side, and the text view's own 1 around its lines.
   const code = boxOf(app, "id:code-block");
-  const lines = boxOf(app, "id:code-block >> text:flowchart TD\n  A --> B");
+  const lines = boxOf(app, `id:code-block >> text:${broken}`);
   expect(lines.y - code.y).toBe(12 + 1);
   expect(lines.x - code.x).toBe(16 + 1);
   expect(code.height).toBe(lines.height + 2 * (12 + 1));
 });
 
+test("a source past the package's default limit is not drawn", async () => {
+  const w = world(chat({ messages: [message("m1", fenced(`flowchart TD\n  A --> B\n%% ${"x".repeat(129 * 1024)}`))] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m1");
+  expect([...new Set((await drawn(app, w, 1)).map((one) => one.refused))]).toEqual(["source_too_large"]);
+  expect(app.shows("id:diagram")).toBe(false);
+});
+
 test("while a reply is written its mermaid block shows as code; once the message comes it is drawn", async () => {
-  const drawing: Drawing = { sources: [], draw: () => SVG };
   const w = world();
-  const { app, named, push } = await openChat(w, drawing);
+  const { app, named, push } = await openChat(w);
   await app.waitUntil(() => named("chatEvents").length === 1);
   await push(1, { type: "output", from: 0, text: MERMAID });
   await app.waitFor("id:output");
   await app.waitUntil(() => showsCode(app));
-  expect(drawing.sources).toEqual([]);
+  expect(await picturesOf(app, w)).toEqual([]);
   expect(app.shows("id:diagram")).toBe(false);
   await push(1, { type: "message", message: message("m2", MERMAID) }, "6");
   await app.waitFor("id:diagram");
-  expect(drawing.sources).toEqual(["flowchart TD\n  A --> B"]);
+});
+
+test("a picture takes the colors of the ground it is on, and follows a change of theme at once", async () => {
+  const w = world(chat({ messages: [message("m1", fenced(SOURCE), { from: "person" }), message("m2", fenced("flowchart TD\n  C --> D"))] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m2");
+  const grounds = (all: World["pictures"][number]): string[] => all.map((one) => `${one.ground ?? ""} ${one.ink ?? ""}`).sort();
+  // The person's message stands on `fill`, the agent's on the sheet.
+  expect(grounds(await drawn(app, w, 2))).toEqual(["#efeff3 #1a1a1e", "#f9f9fb #1a1a1e"]);
+  await app.setColorScheme("dark");
+  expect(grounds((await drawn(app, w, 4)).slice(2))).toEqual(["#1c1c21 #ededf0", "#282830 #ededf0"]);
+  await app.host.send("theme", "paper");
+  expect(grounds((await drawn(app, w, 6)).slice(4)).every((one) => !one.includes("#ededf0") && !one.includes("#1a1a1e"))).toBe(true);
+  expect(app.count("id:diagram")).toBe(2);
+  expect(app.shows("id:code-block")).toBe(false);
+});
+
+test("a picture keeps its own proportions and is at most as wide as the column", async () => {
+  const messages = [message("m1", fenced(SOURCE)), message("m2", fenced(chainOf(8)))];
+  const measure = async (width: number) => {
+    const { app } = await openChat(world(chat({ messages })), { width, height: 900 });
+    await app.waitFor("id:message:m2 >> id:diagram");
+    await app.waitFor("id:message:m1 >> id:diagram");
+    await app.wait(100);
+    return {
+      column: boxOf(app, "id:message:m2").width,
+      small: boxOf(app, "id:message:m1 >> id:diagram"),
+      wide: boxOf(app, "id:message:m2 >> id:diagram"),
+    };
+  };
+  const narrow = await measure(390);
+  const broad = await measure(600);
+  for (const one of [narrow, broad]) {
+    expect(one.wide.width).toBe(one.column);
+    // Narrower than the column: its own size, not stretched to it.
+    expect(one.small.width).toBeLessThan(one.column);
+  }
+  expect(broad.wide.width).toBeGreaterThan(narrow.wide.width);
+  expect(broad.small.width).toBe(narrow.small.width);
+  expect(broad.small.height).toBe(narrow.small.height);
+  // Its height follows its width.
+  expect(Math.abs(broad.wide.height / broad.wide.width - narrow.wide.height / narrow.wide.width)).toBeLessThan(0.01);
+});
+
+test("in a message of the person's, which fits its content, a picture makes the message wide enough for itself", async () => {
+  const messages = [message("m1", fenced(SOURCE), { from: "person" }), message("m2", fenced(chainOf(8)), { from: "person" })];
+  const { app } = await openChat(world(chat({ messages })), { width: 1000, height: 900 });
+  await app.waitFor("id:message:m1 >> id:diagram");
+  await app.waitFor("id:message:m2 >> id:diagram");
+  await app.wait(100);
+  // The message is at most 490 wide, with 16 at each side.
+  expect(boxOf(app, "id:message:m2 >> id:diagram").width).toBe(490 - 32);
+  expect(boxOf(app, "id:message:m1").width).toBe(boxOf(app, "id:message:m1 >> id:diagram").width + 32);
+  expect(boxOf(app, "id:message:m1 >> id:diagram").width).toBeGreaterThan(150);
+});
+
+test("the fills the text colors are chosen for are the package's own", async () => {
+  const w = world();
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m1");
+  const svgOf = async (source: string) => {
+    const before = w.svgs.length;
+    await app.host.send("ask-svg", source);
+    await app.waitUntil(() => w.svgs.length > before);
+    const got = w.svgs.at(-1);
+    if (got === undefined) throw new Error("no svg");
+    return { svg: got.svg.toLowerCase(), fills: blockFills(got.colors) };
+  };
+  const hexOfFill = (fill: { r: number; g: number; b: number }): string => `#${[fill.r, fill.g, fill.b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`;
+  for (const scheme of ["light", "dark"] as const) {
+    await app.setColorScheme(scheme);
+    const pie = await svgOf(["pie", ...Array.from({ length: 13 }, (_, at) => `  "n${at}" : 10`)].join("\n"));
+    const slices = [...pie.svg.matchAll(/<path[^>]*fill="(#[0-9a-f]{6})"[^>]*class="piecircle"/g)].map((found) => found[1]);
+    expect(slices).toEqual(Array.from({ length: 13 }, (_, at) => hexOfFill(pie.fills.categories[at % 12] ?? pie.fills.active)));
+    // Each label is one `text.slice` after another, which the CSS counts on.
+    expect(pie.svg).toMatch(/(<text[^>]*class="slice"[^>]*>[^<]*<\/text>){13}/);
+
+    const gantt = await svgOf("gantt\n  dateFormat YYYY-MM-DD\n  section A\n  one :done, 2026-01-01, 10d\n  two :active, 2026-01-11, 10d\n  three :crit, 2026-01-21, 10d");
+    const barOf = (name: string): string | undefined => new RegExp(`\\.${name}0,[^{}]*\\{[^}]*?fill:(#[0-9a-f]{6})`).exec(gantt.svg)?.[1];
+    expect([barOf("done"), barOf("active"), barOf("crit")]).toEqual([hexOfFill(gantt.fills.done), hexOfFill(gantt.fills.active), hexOfFill(gantt.fills.critical)]);
+
+    const journey = await svgOf(["journey", ...Array.from({ length: 8 }, (_, at) => `  section S${at}\n    Task ${at}: 3: Me`)].join("\n"));
+    // A task's text is in a group after its box and the dots of its people, which the CSS counts on.
+    expect(journey.svg).toMatch(/<rect[^>]*class="task task-type-0"\/><circle[^>]*>(<title>me<\/title><\/circle>)<g><text[^>]*class="task"/);
+    expect(journey.svg).toMatch(/<text[^>]*class="journey-section section-type-0" style="[^"]*fill:#/);
+    for (let at = 0; at < 8; at += 1) {
+      const found = new RegExp(`\\.section-type-${at}\\{fill:(#[0-9a-f]{6})`).exec(journey.svg)?.[1];
+      expect(found).toBe(hexOfFill(journey.fills.categories[at] ?? journey.fills.active));
+    }
+  }
 });
 
 test("a page left mid-stream asks for nothing more", async () => {
@@ -1041,7 +1157,7 @@ test("a 200-line failed check log keeps its own bounded box while the header scr
         logTail: logLines.join("\n"),
       } }),
   });
-  const { app } = await openChat(w, undefined, { width: 700, height: 500 });
+  const { app } = await openChat(w, { width: 700, height: 500 });
   await app.waitFor("id:message:m20");
   // The page opens at the newest message: the big title has scrolled out above,
   // and the message field stays at the foot.
@@ -1133,7 +1249,7 @@ test("a run of 140 steps is one folded line whose opened list has no inner scrol
       ],
     }),
   );
-  const { app } = await openChat(w, undefined, { width: 700, height: 500 });
+  const { app } = await openChat(w, { width: 700, height: 500 });
   await app.waitFor("id:messages");
   await toTop(app);
   await app.waitFor("id:run:1:0");
@@ -1291,7 +1407,7 @@ test("an opened run shows failed calls with their error line, folds calls of one
 test("a chat's column starts 16 under the toolbar", async () => {
   const messages = Array.from({ length: 20 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
   const w = world(chat({ kind: "task", owner: "t9", task: task("pending", { title: "Fix the login page", reason: "waiting for acceptance" }), messages }));
-  const { app } = await openChat(w, undefined, { width: 1000, height: 600 });
+  const { app } = await openChat(w, { width: 1000, height: 600 });
   await app.waitFor("id:message:m20");
   // At the oldest end of the list, its head stands at the top of the column.
   await toTop(app);
@@ -1310,7 +1426,7 @@ test("the header scrolls with the page under the fixed top bar; once the title l
     message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }),
   );
   const w = world(chat({ kind: "task", owner: "t9", task: task("pending", { title: "Fix the login page", reason: "waiting for acceptance" }), messages }));
-  const { app } = await openChat(w, undefined, { width: 1000, height: 600 });
+  const { app } = await openChat(w, { width: 1000, height: 600 });
   await app.waitFor("id:message:m20");
   // Opening at the newest message leaves the big title above the viewport: second form.
   expect(app.layout("id:title")?.clipped).toBe(true);
@@ -1392,7 +1508,7 @@ test("a long task title wraps to two lines inside the 760px column; a short titl
   expect(longTitle.length).toBeGreaterThanOrEqual(120);
   const longTask = task("pending", { title: longTitle });
   const w = world(chat({ kind: "task", owner: "t9", task: longTask }));
-  const { app } = await openChat(w, undefined, { width: 700, height: 600 });
+  const { app } = await openChat(w, { width: 700, height: 600 });
   await app.waitFor("id:title");
   const wrap = app.layout("id:title-wrap");
   const title = app.layout("id:title");
@@ -1405,7 +1521,7 @@ test("a long task title wraps to two lines inside the 760px column; a short titl
 
   const shortTask = task("pending", { title: "Short title" });
   const shortWorld = world(chat({ kind: "task", owner: "t9", task: shortTask }));
-  const { app: shortApp } = await openChat(shortWorld, undefined, { width: 700, height: 600 });
+  const { app: shortApp } = await openChat(shortWorld, { width: 700, height: 600 });
   await shortApp.waitFor("id:title");
   const shortTitle = shortApp.layout("id:title");
   expect(shortTitle !== null && shortTitle.height <= 36).toBe(true);
@@ -1442,7 +1558,7 @@ const BUSY_MESSAGES = Array.from({ length: 40 }, (_, index) =>
 );
 
 async function startBusyReply(w: World) {
-  const opened = await openChat(w, undefined, { width: 1000, height: 800 });
+  const opened = await openChat(w, { width: 1000, height: 800 });
   const { app, named, push } = opened;
   await app.waitUntil(() => named("chatEvents").length === 1);
   await push(1, { type: "output", from: 0, text: "Starting." });
@@ -1540,7 +1656,7 @@ test("a run opened above the button's place does not bring the button under the 
 
 test("a button that a new message brings stands there with no movement", async () => {
   const w = world(chat({ messages: BUSY_MESSAGES }));
-  const { app, push } = await openChat(w, undefined, { width: 700, height: 500 });
+  const { app, push } = await openChat(w, { width: 700, height: 500 });
   await app.waitFor("id:messages");
   await app.scroll("id:messages", -150);
   expect(app.shows("id:jump")).toBe(false);
@@ -1553,7 +1669,7 @@ test("the line of a run stays where it was pressed when the run folds, whether i
   const items = Array.from({ length: 60 }, (_, index) => step(index % 2 === 0 ? "read_file" : "run_command", `call ${index + 1}`));
   const later = Array.from({ length: 40 }, (_, index) => `Later paragraph ${index + 1}.`).join("\n\n");
   const w = world(chat({ messages: [message("m1", "Fix the login page", { from: "person" }), message("m2", "Done.", { items }), message("m3", later, { time: 2_000_000 })] }));
-  const { app } = await openChat(w, undefined, { width: 700, height: 500 });
+  const { app } = await openChat(w, { width: 700, height: 500 });
   await app.waitFor("id:messages");
   await toTop(app);
   await app.waitFor("id:run:1:0");
@@ -1711,7 +1827,7 @@ test("an opened running task ends with a working line: action, object and time, 
   w.answers["readTask"] = () => ({
     value: taskDetail(running, { links: [{ number: 1, kind: "code", state: "open", startedAt: 869_750 }] }),
   });
-  const { app, push } = await openChat(w, undefined, { time: 1_000_000 });
+  const { app, push } = await openChat(w, { time: 1_000_000 });
   await app.waitFor("id:working-line");
   // Under the last message, above the message field, in the reading column; the dot is 6px in step.
   const line = app.layout("id:working-line");
@@ -1773,7 +1889,7 @@ test("an opened running task ends with a working line: action, object and time, 
 test("a running task with a question open keeps its working line still under the question", async () => {
   const running = task("working", { step: "work" });
   const w = world(chat({ kind: "task", owner: "t9", task: running, questions: [{ id: "q1", text: "Which one?", askedAt: 1 }] }));
-  const { app } = await openChat(w, undefined, { reducedMotion: true });
+  const { app } = await openChat(w, { reducedMotion: true });
   await app.waitFor("id:working-line");
   expect(app.viewStyle("id:working-dot")?.opacity).toBe(1);
   expect(app.shows("id:question-dock")).toBe(true);
@@ -1789,7 +1905,7 @@ test("the working line is inside the scrolling list after the last message, foll
   w.answers["readTask"] = () => ({
     value: taskDetail(running, { links: [{ number: 1, kind: "code", state: "open", startedAt: 0 }] }),
   });
-  const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 100_000 });
+  const { app, push } = await openChat(w, { width: 1000, height: 600, time: 100_000 });
   await app.waitFor("id:working-line");
   expect(app.shows("id:messages >> id:working-line")).toBe(true);
   const line = app.layout("id:working-line");
@@ -1825,7 +1941,7 @@ const stepsOf = (id: string) => `id:chip-steps:${id}`;
 /** A chat whose first message is `text`, shown with the tasks the app holds. */
 async function openChips(text: string, tasks: readonly TaskSummary[], messages: readonly Message[] = [], clipboardFails = false) {
   const w = world(chat({ messages: [message("m1", text), ...messages] }));
-  const opened = await openChat(w, undefined, { width: 900, height: 600, time: 1_000_000, ...(clipboardFails ? { clipboardFails } : {}) });
+  const opened = await openChat(w, { width: 900, height: 600, time: 1_000_000, ...(clipboardFails ? { clipboardFails } : {}) });
   await opened.app.waitFor("id:message:m1");
   if (tasks.length > 0) {
     await opened.app.host.send("known", tasks);
@@ -2363,7 +2479,7 @@ test("a failed send keeps the text and the files, and sends them as they were on
 test("files dropped on the chat are kept as picked ones are; one too large or unreadable says so, and a task's chat takes none", async () => {
   const w = botWorld();
   const files = { "/home/me/notes.txt": bytes(2048, 3), "/home/me/big.bin": bytes(26 * 1024 * 1024), "/home/me/shot one.png": bytes(500, 5) };
-  const { app, named } = await openChat(w, undefined, { files });
+  const { app, named } = await openChat(w, { files });
   await app.waitFor("id:message-field");
   await app.dropFiles("id:messages", ["file:///home/me/notes.txt", "file:///home/me/big.bin", "file:///home/me/shot%20one.png", "file:///elsewhere/secret.txt", "https://example.com/a.png"]);
   await app.waitUntil(() => app.count("id:chip:file-1") + app.count("id:chip:file-2") + app.count("id:chip:file-3") + app.count("id:chip:file-4") === 4);
@@ -2376,7 +2492,7 @@ test("files dropped on the chat are kept as picked ones are; one too large or un
   expect(named("uploadFile").map((call) => call.args[2])).toEqual([{ name: "notes.txt" }, { name: "shot one.png" }]);
 
   const taskWorld = botWorld({ kind: "task", owner: "261217-aaaa", task: task("working") });
-  const other = await openChat(taskWorld, undefined, { files });
+  const other = await openChat(taskWorld, { files });
   await other.app.waitFor("id:draft");
   await other.app.dropFiles("id:messages", ["file:///home/me/notes.txt"]);
   expect(other.app.shows("id:chips")).toBe(false);
@@ -3090,7 +3206,7 @@ test("a chain's strip is made once while it stands: scroll steps and the events 
         { number: 2, kind: "check", state: "passed", startedAt: 1_000, endedAt: 1_500 },
       ] }),
   });
-  const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 2_000 });
+  const { app, push } = await openChat(w, { width: 1000, height: 600, time: 2_000 });
   await app.waitFor("id:message:m30");
   await app.waitFor("id:link-strip");
   const first = await built(app, w);
@@ -3116,7 +3232,7 @@ test("a chain's strip is made once while it stands: scroll steps and the events 
 test("a bot's chat and a project's own chat have no strip of steps, at the end of a long chat or anywhere in it", async () => {
   const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
   for (const kind of ["bot", "project"] as const) {
-    const { app } = await openChat(world(chat({ kind, owner: kind === "bot" ? "scout" : "p1", messages })), undefined, { width: 1000, height: 600 });
+    const { app } = await openChat(world(chat({ kind, owner: kind === "bot" ? "scout" : "p1", messages })), { width: 1000, height: 600 });
     await app.waitFor("id:message:m30");
     expect(app.shows("id:link-strip")).toBe(false);
     await app.scroll("id:messages", -400);
@@ -3213,7 +3329,7 @@ const strippedWorld = (): World => {
 for (const reducedMotion of [false, true]) {
   test(`motion, strip (reduced motion ${reducedMotion ? "on" : "off"}): it fades in when a person's scroll brings it, not when the chat opens at its end, and a scroll step or an event of the task moves nothing`, async () => {
     const w = strippedWorld();
-    const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 2_000, reducedMotion });
+    const { app, push } = await openChat(w, { width: 1000, height: 600, time: 2_000, reducedMotion });
     await app.waitFor("id:message:m30");
     await app.waitFor("id:link-strip");
     // The chat opened at its end: the strip stands there with no movement.
@@ -3257,7 +3373,7 @@ const runWorld = (): World =>
 for (const reducedMotion of [false, true]) {
   test(`motion, steps (reduced motion ${reducedMotion ? "on" : "off"}): opening a run is one movement by a person; closing it keeps its place and moves nothing; a message that arrives moves nothing; the rows above stay where they are`, async () => {
     const w = runWorld();
-    const { app, push } = await openChat(w, undefined, { width: 700, height: 500, reducedMotion });
+    const { app, push } = await openChat(w, { width: 700, height: 500, reducedMotion });
     await app.waitFor("id:messages");
     await toTop(app);
     await app.waitFor("id:run:1:0");
@@ -3292,7 +3408,7 @@ for (const reducedMotion of [false, true]) {
 for (const reducedMotion of [false, true]) {
   test(`motion, the list of commands (reduced motion ${reducedMotion ? "on" : "off"}): it comes in with the menu's motion and goes out in 100 ms; with reduced motion it comes and goes at once`, async () => {
     const w = menuWorld();
-    const { app } = await openChat(w, undefined, { reducedMotion });
+    const { app } = await openChat(w, { reducedMotion });
     await app.waitFor("id:draft");
     await app.type("id:draft", "/");
     await app.waitFor("id:commands");
@@ -3341,7 +3457,7 @@ for (const reducedMotion of [false, true]) {
         messages: [message("m1", longLines, { from: "person", sender: { type: "session", id: "s1" }, time: 1_000_000 }), message("m2", "After it.", { from: "agent", time: 1_120_000 })],
       }),
     );
-    const { app } = await openChat(w, undefined, { reducedMotion });
+    const { app } = await openChat(w, { reducedMotion });
     await app.waitFor("id:fold:m1");
     expect(await moves(app, w)).toEqual([]);
     const before = app.layout("id:bubble:m1");
@@ -3363,7 +3479,7 @@ for (const [name, read] of [
   ["a task's chat", chat({ kind: "task", owner: "t9", task: task("done"), messages: answered })],
 ] as const) {
   test(`${name}: the message field has 12, 10, 10 and 16 inside, its input 12 and 8 of its own, and 24 under it`, async () => {
-    const { app } = await openChat(world(read), undefined, { width: 900, height: 700 });
+    const { app } = await openChat(world(read), { width: 900, height: 700 });
     await app.waitFor("id:message-field");
     const field = boxOf(app, "id:message-field");
     const input = boxOf(app, "id:draft");
@@ -3406,7 +3522,7 @@ async function boxMoves(app: Opened, w: World): Promise<string[]> {
 for (const [name, read, toolbar] of KINDS) {
   test(`${name}: a press on the corner makes the field half the chat area, in two window sizes, and another press takes it back`, async () => {
     for (const height of [700, 520]) {
-      const { app } = await openChat(world(read()), undefined, { width: 900, height });
+      const { app } = await openChat(world(read()), { width: 900, height });
       await app.waitFor("id:message-field");
       expect(boxOf(app, "id:chat-area").height).toBe(height - toolbar);
       const before = fieldHeight(app);
@@ -3427,7 +3543,7 @@ for (const [name, read, toolbar] of KINDS) {
 }
 
 test("the expanded field follows the window's size", async () => {
-  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  const { app } = await openChat(world(chat({ messages: answered })), { width: 900, height: 700 });
   await app.waitFor("id:message-field");
   await app.press(EXPAND);
   expect(fieldHeight(app)).toBe(350);
@@ -3437,7 +3553,7 @@ test("the expanded field follows the window's size", async () => {
 
 test("the corner is 32 by 32 on the card's top right, and the text and the files stay 24 clear of the right", async () => {
   const w = botWorld();
-  const { app } = await openChat(w, undefined, { width: 900, height: 700 });
+  const { app } = await openChat(w, { width: 900, height: 700 });
   app.onPick(() => [{ name: "steps.log", data: bytes(1200) }]);
   await app.waitFor("id:add-file");
   await app.press("id:add-file");
@@ -3452,7 +3568,7 @@ test("the corner is 32 by 32 on the card's top right, and the text and the files
 });
 
 test("not expanded, the field grows with its text to six lines and then scrolls inside", async () => {
-  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  const { app } = await openChat(world(chat({ messages: answered })), { width: 900, height: 700 });
   await app.waitFor("id:draft");
   const linesOf = async (count: number): Promise<number> => {
     await app.clear("id:draft");
@@ -3471,7 +3587,7 @@ test("not expanded, the field grows with its text to six lines and then scrolls 
 
 test("the text, its selection, the focus and the files are kept when the field grows and when it goes back", async () => {
   const w = botWorld();
-  const { app } = await openChat(w, undefined, { width: 900, height: 700 });
+  const { app } = await openChat(w, { width: 900, height: 700 });
   app.onPick(() => [{ name: "steps.log", data: bytes(1200) }]);
   await app.waitFor("id:add-file");
   await app.press("id:add-file");
@@ -3495,7 +3611,7 @@ test("the text, its selection, the focus and the files are kept when the field g
 
 test("files that need more than half a low window keep the text's line and the buttons inside the card", async () => {
   const w = botWorld();
-  const { app } = await openChat(w, undefined, { width: 640, height: 360 });
+  const { app } = await openChat(w, { width: 640, height: 360 });
   app.onPick(() => Array.from({ length: 4 }, (_, at) => ({ name: `a-rather-long-file-name-${at}.log`, data: bytes(1200) })));
   await app.waitFor("id:add-file");
   await app.press("id:add-file");
@@ -3510,7 +3626,7 @@ test("files that need more than half a low window keep the text's line and the b
 });
 
 test("from the keyboard the corner expands and collapses, keeps the focus, and shows it by its line alone", async () => {
-  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  const { app } = await openChat(world(chat({ messages: answered })), { width: 900, height: 700 });
   await app.waitFor("id:draft");
   await app.type("id:draft", "x");
   await app.keyboard.press("Shift+Tab");
@@ -3533,7 +3649,7 @@ test("from the keyboard the corner expands and collapses, keeps the focus, and s
 });
 
 test("the corner arc's colour follows its state: at rest, under the pointer, held, and while the field has the focus", async () => {
-  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  const { app } = await openChat(world(chat({ messages: answered })), { width: 900, height: 700 });
   await app.waitFor("id:message-field");
   expect(lineOf(app)).toBe("ink:3");
   await app.hover(EXPAND);
@@ -3548,7 +3664,7 @@ test("the corner arc's colour follows its state: at rest, under the pointer, hel
 });
 
 test("the corner tells a screen reader what it does and whether the field is expanded, and a tooltip says the same", async () => {
-  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  const { app } = await openChat(world(chat({ messages: answered })), { width: 900, height: 700 });
   await app.waitFor("id:message-field");
   expect(app.accessibility(EXPAND)).toMatchObject({ label: "Expand the message box", expanded: false });
   await app.hover(EXPAND);
@@ -3561,7 +3677,7 @@ test("the corner tells a screen reader what it does and whether the field is exp
 test("sending takes a bot's field back, and the text stays when refused; Return on an empty field and a command do not", async () => {
   const w = menuWorld();
   w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "go", { from: "person" }) } });
-  const { app } = await openChat(w, undefined, { width: 900, height: 700 });
+  const { app } = await openChat(w, { width: 900, height: 700 });
   await app.waitFor("id:draft");
   await app.press(EXPAND);
   await app.submit("id:draft");
@@ -3591,7 +3707,7 @@ test("sending takes a bot's field back, and the text stays when refused; Return 
 test("sending takes a task's field back, by the button too, and the text stays when the server refuses it", async () => {
   const w = world(chat({ kind: "task", owner: "t9", task: task("done"), messages: answered }));
   w.answers["sendMessage"] = () => ({ refusal: { status: 409, message: "not now" } });
-  const { app } = await openChat(w, undefined, { width: 900, height: 700 });
+  const { app } = await openChat(w, { width: 900, height: 700 });
   await app.waitFor("id:draft");
   await app.type("id:draft", "once more");
   await app.press(EXPAND);
@@ -3671,7 +3787,7 @@ test("what is written and picked while a bot's message is sent stays; a refused 
 });
 
 test("the choice holds for the window: a page left and opened again has the expanded field", async () => {
-  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  const { app } = await openChat(world(chat({ messages: answered })), { width: 900, height: 700 });
   await app.waitFor("id:message-field");
   await app.press(EXPAND);
   await app.host.send("leave", null);
@@ -3685,7 +3801,7 @@ test("the choice holds for the window: a page left and opened again has the expa
 test("the field grows and goes back with the app's motion, and at once with reduced motion", async () => {
   for (const reducedMotion of [false, true]) {
     const w = world(chat({ messages: answered }));
-    const { app } = await openChat(w, undefined, { width: 900, height: 700, reducedMotion });
+    const { app } = await openChat(w, { width: 900, height: 700, reducedMotion });
     await app.waitFor("id:message-field");
     await app.press(EXPAND);
     await app.press(EXPAND);
@@ -3694,7 +3810,7 @@ test("the field grows and goes back with the app's motion, and at once with redu
 });
 
 test("waiting messages stay on the expanded field, outside its half", async () => {
-  const { app } = await openChat(waitingWorld(), undefined, { width: 900, height: 700 });
+  const { app } = await openChat(waitingWorld(), { width: 900, height: 700 });
   await app.waitFor("id:waiting:w2");
   await app.press(EXPAND);
   expect(fieldHeight(app)).toBe(350);
@@ -3703,7 +3819,7 @@ test("waiting messages stay on the expanded field, outside its half", async () =
 });
 
 test("the '/' list opens just over the card, over the waiting messages", async () => {
-  const { app } = await openChat(menuWorld({ waiting: [person("w1", "Then this.")] }), undefined, { width: 900, height: 700 });
+  const { app } = await openChat(menuWorld({ waiting: [person("w1", "Then this.")] }), { width: 900, height: 700 });
   await app.waitFor("id:waiting:w1");
   await app.type("id:draft", "/");
   await app.waitFor("id:commands");
@@ -3713,7 +3829,7 @@ test("the '/' list opens just over the card, over the waiting messages", async (
 });
 
 test("over an expanded field in a low window the '/' list stays in the chat area and scrolls inside, keeping the marked row in view", async () => {
-  const { app } = await openChat(menuWorld(), undefined, { width: 900, height: 360 });
+  const { app } = await openChat(menuWorld(), { width: 900, height: 360 });
   await app.waitFor("id:draft");
   await app.press(EXPAND);
   await app.type("id:draft", "/");
@@ -3731,7 +3847,7 @@ test("over an expanded field in a low window the '/' list stays in the chat area
 
 test("the button that jumps to the latest stands over the field, goes up as the field grows and never reaches the corner line", async () => {
   const w = world(chat({ messages: BUSY_MESSAGES }));
-  const { app } = await openChat(w, undefined, { width: 700, height: 600 });
+  const { app } = await openChat(w, { width: 700, height: 600 });
   await app.waitFor("id:messages");
   await app.scroll("id:messages", -600);
   await app.waitFor("id:jump");
@@ -3748,7 +3864,7 @@ test("the button that jumps to the latest stands over the field, goes up as the 
 
 test("at the end of a chat, expanding and collapsing the field keeps the end in view", async () => {
   const w = world(chat({ messages: BUSY_MESSAGES }));
-  const { app } = await openChat(w, undefined, { width: 700, height: 600 });
+  const { app } = await openChat(w, { width: 700, height: 600 });
   await app.waitFor("id:messages");
   const under = (): number => boxOf(app, "id:message-field").y - (boxOf(app, "id:message:b39").y + boxOf(app, "id:message:b39").height);
   const before = under();
@@ -3907,7 +4023,7 @@ function skillWorld(skills: ChatSkill[] | null = SKILLS, servers = SERVERS, take
 }
 
 async function openSkills(w: World) {
-  const opened = await openChat(w, undefined, { width: 1000, height: 800 });
+  const opened = await openChat(w, { width: 1000, height: 800 });
   await opened.app.waitFor("id:skills-menu");
   await opened.app.press("id:skills-menu");
   await opened.app.waitFor("id:skills-popup");
@@ -3948,7 +4064,7 @@ test("with messages waiting over the field, the skills menu still opens 8 above 
 });
 
 test("choosing a skill puts its name in place of the /word, keeps the rest, closes the menu, sends nothing and leaves the caret at the end", async () => {
-  const { app, named } = await openChat(skillWorld(), undefined, { width: 1000, height: 800 });
+  const { app, named } = await openChat(skillWorld(), { width: 1000, height: 800 });
   await app.waitFor("id:skills-menu");
   await app.type("id:draft", "/old about tea");
   await app.press("id:skills-menu");
@@ -4053,7 +4169,7 @@ test("the skills menu's list is read again each time it opens", async () => {
 });
 
 test('the list "/" is away while the skills menu is open', async () => {
-  const { app } = await openChat(skillWorld(), undefined, { width: 1000, height: 800 });
+  const { app } = await openChat(skillWorld(), { width: 1000, height: 800 });
   await app.waitFor("id:skills-menu");
   await app.type("id:draft", "/");
   await app.waitFor("id:commands");
@@ -4064,7 +4180,7 @@ test('the list "/" is away while the skills menu is open', async () => {
 
 for (const height of [800, 560]) {
   test(`over an expanded message field the skills menu still opens 8 above it and stays in the chat area, in a window ${height} high`, async () => {
-    const { app } = await openChat(skillWorld(SKILLS, Array.from({ length: 8 }, (_, at) => ({ name: `server-${at}`, state: "on" as const }))), undefined, { width: 1100, height });
+    const { app } = await openChat(skillWorld(SKILLS, Array.from({ length: 8 }, (_, at) => ({ name: `server-${at}`, state: "on" as const }))), { width: 1100, height });
     await app.waitFor("id:skills-menu");
     await app.press("id:expand");
     await app.press("id:skills-menu");
@@ -4109,7 +4225,7 @@ const passed: LinkProgress[] = KINDS_OF_JUMP.map(({ kind, doer }) => ({ kind, do
 const passedLinks: TaskLink[] = KINDS_OF_JUMP.map(({ kind }, index) => ({ number: index + 1, kind, state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" }));
 
 async function openStrip(w: World = jumpWorld(passed, passedLinks, stripChain)) {
-  const opened = await openChat(w, undefined, { width: 1000, height: 800, time: 100_000 });
+  const opened = await openChat(w, { width: 1000, height: 800, time: 100_000 });
   await opened.app.waitFor("id:message:m40");
   await opened.app.waitFor("id:link-strip");
   return opened;
@@ -4265,7 +4381,7 @@ test("jump: a command's output has the button above the field; it goes to the en
   let output = lines(200);
   const w = jumpWorld(passed, passedLinks.map((link) => (link.number === 2 ? { ...link, state: "open" as const } : link)), stripChain);
   w.answers["readLinkOutput"] = () => ({ value: { number: 2, kind: "check", state: "open", output } });
-  const { app } = await openChat(w, undefined, { width: 1000, height: 800, time: 100_000 });
+  const { app } = await openChat(w, { width: 1000, height: 800, time: 100_000 });
   await app.waitFor("id:link-log");
   expect(app.shows("id:jump")).toBe(false);
   await app.scroll("id:link-log-scroll", -2_000);
@@ -4302,7 +4418,7 @@ test("jump: a long page of a link, at its top as it opens, has the button, and t
     { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 1_000 },
     { number: 2, kind: "Look", state: "open", startedAt: 60_000, asks: { result, files: [] } },
   ];
-  const { app } = await openChat(jumpWorld(progress, links, chain), undefined, { width: 1000, height: 800, time: 100_000 });
+  const { app } = await openChat(jumpWorld(progress, links, chain), { width: 1000, height: 800, time: 100_000 });
   await app.waitFor("id:link-panel:person");
   await app.waitFor("id:jump");
   await app.press("id:jump");
@@ -4328,7 +4444,7 @@ test("older messages come when scrolled to, the place stays", async () => {
     // Older ones come later on the page's clock, so that the place can be read before they do.
     return { ...read, delay: 5_000 };
   };
-  const { app } = await openChat(w, undefined, { width: 1000, height: 600 });
+  const { app } = await openChat(w, { width: 1000, height: 600 });
   // The chat opens at its end, on its newest messages only.
   await app.waitFor("id:message:m120");
   expect(asked).toEqual([{ limit: "40" }]);
@@ -4365,7 +4481,7 @@ test("a round that began before the messages held reads all the earlier ones, th
     const from = Math.max(end - Number(query.limit ?? end), 0);
     return { value: { ...chat({ kind: "task", owner: "t9", task: running, messages: messages.slice(from, end) }), ...(from > 0 ? { earlier: true } : {}) } };
   };
-  const { app } = await openChat(w, undefined, { width: 1000, height: 600, time: 8_000_000 });
+  const { app } = await openChat(w, { width: 1000, height: 600, time: 8_000_000 });
   await app.waitFor("id:message:m120");
   await app.press("id:run:1:2");
   await app.press("id:run:1:1");

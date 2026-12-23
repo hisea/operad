@@ -6,7 +6,12 @@
 import { host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
-import { builds, ChatPage, selectedTexts } from "../app/chat";
+import { builds, ChatPage, pictures, selectedTexts } from "../app/chat";
+import { showTheme, themeShown } from "../app/raised";
+import { builtInThemes } from "../src/logic/builtin-themes";
+import { diagramStyle } from "../src/logic/diagramtheme";
+import { loadThemes } from "../src/logic/theme";
+import { exportMermaidSvg } from "nsh-mermaid/tsx";
 import { changes } from "../app/changes";
 import { forgetTasks, noteTasks } from "../app/taskbook";
 import { started } from "../app/motion";
@@ -24,6 +29,17 @@ host.on("known", (payload) => {
 host.on("forget", () => forgetTasks());
 // The app's change stream says an agent's list of models arrived.
 host.on("models", () => changes.emit({ events: [{ type: "agents" }], reconnected: false }));
+
+// The pictures drawn, the theme the app shows, and the package's own SVG of a source drawn as the page draws it.
+host.on("ask-pictures", () => host.post("pictures", pictures));
+host.on("theme", (id) => {
+  const theme = loadThemes(builtInThemes(), new Map()).themes.get(String(id));
+  if (theme !== undefined) showTheme(theme);
+});
+host.on("ask-svg", (code) => {
+  const { colors, customCss } = diagramStyle(themeShown());
+  void exportMermaidSvg(String(code), { theme: "base", colors, customCss }).then((svg) => host.post("svg", { svg, colors }));
+});
 
 host.on("ask-selection", () => {
   void selectedTexts().then((texts) => host.post("selected", texts));
