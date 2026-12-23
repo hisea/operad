@@ -478,8 +478,11 @@ function areaRow(area: Area, checks: readonly DoctorCheck[], disk: DoctorCheck |
       return { ...row, value: WORDS.noErrors, ...(disk?.storeBytes === undefined ? {} : { side: bytesText(disk.storeBytes) }) };
     }
     case "agents": {
-      const agents = names(of("agent"), (check) => check.agent);
-      return agents.length === 0 ? undefined : { ...row, value: agents.join(", "), side: WORDS.readyCount(agents.length) };
+      // An agent that is off (there by default and not installed) is not ready; with none ready, the row says what the server says of them.
+      const ready = names(of("agent").filter((check) => check.state === "ok"), (check) => check.agent);
+      if (ready.length > 0) return { ...row, value: ready.join(", "), side: WORDS.readyCount(ready.length) };
+      const away = first("agent");
+      return away === undefined ? undefined : { ...row, value: names(of("agent"), (check) => check.agent).join(", "), side: away.text };
     }
     case "bots": {
       const bots = names(of("bot"), (check) => check.bot);

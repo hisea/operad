@@ -116,6 +116,13 @@ describe("what the answers say", () => {
     ]);
   });
 
+  test("/doctor: an agent that is off is not counted as ready; with none ready the line says what the server says", () => {
+    const agent = (name: string, state: "ok" | "off") => ({ code: "agent", state, check: `agent ${name}`, agent: name, text: state === "ok" ? `/bin/${name}` : "not installed", line: "" });
+    const said = (checks: readonly ReturnType<typeof agent>[]) => doctorText({ checks, checkedAt: NOW, ageMs: 0 }, NOW).split("\n").find((line) => line.startsWith("OK · Agents"));
+    expect(said([agent("claude", "ok"), agent("codex", "off")])).toBe("OK · Agents: claude — 1 ready");
+    expect(said([agent("claude", "off"), agent("codex", "off")])).toBe("OK · Agents: claude, codex — not installed");
+  });
+
   test("/today: a question without a task is headed as the card heads it, never with a chat's id", () => {
     const project: TodayRead["projects"][number] = {
       project: "operad",

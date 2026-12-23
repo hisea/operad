@@ -272,6 +272,13 @@ describe("/today", () => {
 const check = (code: string, extra: Partial<DoctorCheck> = {}): DoctorCheck => ({ code, state: "ok", check: code, text: `${code} text`, line: `ok ${code}`, ...extra });
 const answerOf = (checks: readonly DoctorCheck[]) => doctorView({ checks, checkedAt: NOW, ageMs: 0 }, NOW);
 
+test("/doctor: an agent that is off is not counted as ready; with none ready the row says what the server says", () => {
+  const agent = (name: string, state: "ok" | "off") => check("agent", { agent: name, state, text: state === "ok" ? `/bin/${name}` : "not installed" });
+  const rowOf = (checks: readonly DoctorCheck[]) => answerOf(checks).rows.find((row) => row.key === "agents");
+  expect(rowOf([agent("claude", "ok"), agent("codex", "off"), agent("grok", "off")])).toMatchObject({ value: "claude", side: "1 ready" });
+  expect(rowOf([agent("claude", "off"), agent("codex", "off")])).toMatchObject({ value: "claude, codex", side: "not installed" });
+});
+
 describe("/doctor", () => {
   const problems: readonly { readonly name: string; readonly check: DoctorCheck; readonly area: string; readonly title: string; readonly advice?: string }[] = [
     {

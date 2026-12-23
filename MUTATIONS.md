@@ -6233,3 +6233,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-afgc-M21 | desktop/app/editor.tsx | the last editor button took its edge shift in a narrow window | `desktop/app/App.test.tsx: the editor button standing last is not shifted in a narrow window` |
 | 261223-afgc-M22 | desktop/app/editor.tsx | the editor button's icon stayed weak with the keyboard's focus | `desktop/app/App.test.tsx: the editor button's icon is mid with the keyboard's focus` |
 | 261223-qmsk-M1 | desktop/app/pages.tsx | a failed read kept the folder | `desktop/app/App.test.tsx: the Inbox sheet drops the editor button when the task changes and its new detail read fails` |
+| 261223-bhsf-M46 | desktop/app/chat.tsx | a chat kept its card after another chat was opened | `desktop/app/App.test.tsx: the card of /queues is gone after another chat is opened; the card of a bot's chat is gone after one of its topics is opened` |
+| 261223-bhsf-M47 | desktop/src/logic/commandcard.ts | an agent that is off was counted as ready | `desktop/test/logic/commandcard.test.ts: /doctor: an agent that is off is not counted as ready` |
+| 261223-bhsf-M48 | src/connection/telegram/commands.ts | Telegram counted an agent that is off as ready | `test/connection/telegram/commands.test.ts: /doctor: an agent that is off is not counted as ready` |

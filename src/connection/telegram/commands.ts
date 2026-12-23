@@ -224,8 +224,11 @@ function areaText(area: Area, checks: readonly DoctorCheck[], disk: DoctorCheck 
       return `No errors${disk?.storeBytes === undefined ? "" : `, ${bytesText(disk.storeBytes)}`}`;
     }
     case "Agents": {
+      // As the card: only an agent that is ok is ready, and with none the server says why.
       const agents = names("agent", (check) => check.agent);
-      return agents.length === 0 ? undefined : `${agents.join(", ")} — ${agents.length} ready`;
+      const ready = checks.filter((check) => check.code === "agent" && check.state === "ok").flatMap((check) => check.agent ?? []);
+      if (ready.length > 0) return `${ready.join(", ")} — ${ready.length} ready`;
+      return agents.length === 0 ? undefined : `${agents.join(", ")} — ${off("agent") ?? ""}`;
     }
     case "Bots": {
       const bots = names("bot", (check) => check.bot);
