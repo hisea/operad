@@ -1,7 +1,7 @@
 // The table of the app's words in both languages, as the app shows them: each
 // word of `words.ts` once, a line with a number or a name with an example.
 // The test reads it whole, and ADR 0002 D2 holds the same table.
-import { WORD_TABLES, type Words } from "./words";
+import { WORD_TABLES, type Words } from "../src/logic/words";
 
 export interface WordRow {
   readonly key: string;
