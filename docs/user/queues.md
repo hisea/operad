@@ -19,7 +19,9 @@ The agents are programs on the server's computer, with the person's own logins: 
 
 An agent has no limit of its own on how many sessions of it run at once: the places of the queues limit the tasks, and a message in a chat is answered at once. The automatic reflections and the nightly Dreaming of the bots run one at a time.
 
-Only the agents named there are used. With no file, those are claude, pi and codex. Every field and name is in [Agents settings](settings-agents.md).
+Only the agents named there are used; a file that names none means claude, pi and codex. Every field and name is in [Agents settings](settings-agents.md).
+
+With no file, operad offers claude, pi, codex, grok and agy, and uses those that are installed and logged in. A project's `default` queue gives a task to the first of them in that order, `operad doctor` does not fail for one that is not installed, and no usage or models are asked of one that is not installed or not logged in. One installed or logged in later is used without a restart. When none of them is, a task waits with `queue "default" has no agents`. A queue that names its agents in `.operad/project.json` is not changed by this.
 
 ## Queues
 
@@ -58,6 +60,7 @@ A task starts when the tasks it comes after are done, its time has come, and its
 
 - `queue "default" is full`: raise `places` of the queue.
 - `queue "checks" has no agents`: the queue is for commands. Name another for the task.
+- `queue "default" has no agents`: with no `agents.json`, none of the agents is installed and logged in, or the server is still asking them. Install one or log in to it; the task then starts by itself.
 
 A task holds its place while its agent works, not while it waits for the person, for a review or for its merge. At its checks it depends on where they run:
 

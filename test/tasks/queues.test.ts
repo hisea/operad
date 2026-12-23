@@ -10,6 +10,7 @@ import {
   openTasks,
   projectSettingsPath,
   readProjectSettings,
+  type AgentState,
   type AgentsSettings,
   type ProjectSettings,
   type Task,
@@ -370,6 +371,50 @@ describe("queue places, order and agents", () => {
       here.clear();
       tasks.close("b");
       expect(tasks.tick().started.map((task) => [task.id, task.agent])).toEqual([["e", "claude"]]);
+    } finally {
+      store.close();
+    }
+  });
+
+  const ALL_LEFT = { claude: "not-installed", pi: "needs-login", codex: "not-installed", grok: "not-installed", agy: "not-installed" } as const;
+  test.each([
+    { name: "one not installed and one not logged in are passed over", states: { ...ALL_LEFT, codex: "logged-in" }, agent: "codex" },
+    { name: "one whose login cannot be told is taken", states: { ...ALL_LEFT, claude: "unknown" }, agent: "claude" },
+    { name: "one still being asked is waited for", states: { ...ALL_LEFT, claude: "checking", codex: "logged-in" }, agent: undefined },
+    { name: "with none installed and logged in no task starts", states: ALL_LEFT, agent: undefined },
+  ] as const)("in the default queue of a home without agents.json $name", async ({ states, agent }) => {
+    const now: Record<string, AgentState> = { ...states };
+    const { tasks, store } = await setup({
+      projectSettings: { p1: defaultProjectSettings() },
+      agents: { agents: {}, noFile: true },
+      agentState: (name) => now[name] ?? "unknown",
+    });
+    try {
+      const task = openTask(tasks, "a");
+      expect(tasks.tick().started.map((started) => started.agent)).toEqual(agent === undefined ? [] : [agent]);
+      if (agent !== undefined) return;
+      expect(tasks.get(task.id)?.reason).toBe('queue "default" has no agents');
+      // Installed or logged in later, it takes the task.
+      now.claude = "logged-in";
+      expect(tasks.tick().started.map((started) => started.agent)).toEqual(["claude"]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test.each([
+    { name: "a home with agents.json", agents: { agents: {} }, project: defaultProjectSettings(), agent: "claude" },
+    {
+      name: "a queue the project's file names",
+      agents: { agents: {}, noFile: true } as const,
+      project: projectSettings({ queues: { default: { agents: ["codex"], places: 1 } } }),
+      agent: "codex",
+    },
+  ])("no agent is passed over for its login in $name", async ({ agents, project, agent }) => {
+    const { tasks, store } = await setup({ projectSettings: { p1: project }, agents, agentState: () => "needs-login" });
+    try {
+      openTask(tasks, "a");
+      expect(tasks.tick().started.map((started) => started.agent)).toEqual([agent]);
     } finally {
       store.close();
     }

@@ -11,9 +11,11 @@ import {
   createSessionClaim,
   agentSettingsFor,
   defaultAgentNames,
+  defaultAgentUse,
   sessionClaimTaken,
   stopClaimedSession,
   type SessionClaim,
+  type AgentState,
   type AgentsSettings,
 } from "../agents/index.ts";
 import { isRecord } from "../platform/support.ts";
@@ -78,6 +80,7 @@ export class QueuePlaces {
   private homeAgents: AgentsSettings;
   private readonly claims = new Map<string, SessionClaim>();
   private readonly installed: (agent: string) => boolean;
+  private readonly agentState: ((agent: string) => AgentState) | undefined;
   private readonly projectSettingsByOwner = new Map<string, ProjectSettings>();
   private readonly unservedProjects = new Set<string>();
   private globalProjectSettings: ProjectSettings | undefined;
@@ -96,6 +99,7 @@ export class QueuePlaces {
     }
     this.homeAgents = options.agents ?? { agents: {} };
     this.installed = options.installed ?? (() => true);
+    this.agentState = options.agentState;
   }
 
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
@@ -208,8 +212,34 @@ export class QueuePlaces {
     return agentSettingsFor(this.homeAgents, agent).model;
   }
 
+  /**
+   * The entry that would take the task now: the first whose program is here, else the first. In a project's queue of
+   * the home's default agents, one not installed or not logged in is passed over, and `held` says that none can
+   * take work now.
+   */
+  private nextEntry(task: Task, entries: readonly QueueAgent[]): { readonly entry: QueueAgent | undefined; readonly held: boolean } {
+    // What a worker node's queue can run is the node's to say, so this computer's programs pass over nothing there.
+    if (this.queueConfigFor(task)?.workerNode !== undefined) return { entry: entries[0], held: false };
+    const here = entries.find((item) => this.installed(item.agent)) ?? entries[0];
+    const read = this.agentState;
+    // Agents a project's file names are the person's choice: nothing is passed over in them.
+    const own = this.settingsFor(task)?.queues[task.rules.queue]?.agents;
+    if (read === undefined || task.owner.type !== "project" || this.homeAgents.noFile !== true || (own !== undefined && own !== DEFAULT_AGENT_NAMES)) {
+      return { entry: here, held: false };
+    }
+    for (const entry of entries) {
+      const use = defaultAgentUse(this.homeAgents, entry.agent, read);
+      // The one before in line is waited for, so a later one does not take its task while it is being asked.
+      if (use !== "leave") return { entry, held: use === "wait" };
+    }
+    return { entry: here, held: entries.length > 0 };
+  }
+
   agentOf(task: Task): string | undefined {
-    return task.agent ?? task.lastAgent ?? this.agentEntriesFor(task)?.[0]?.agent;
+    const had = task.agent ?? task.lastAgent;
+    if (had !== undefined) return had;
+    const entries = this.agentEntriesFor(task);
+    return entries === undefined ? undefined : this.nextEntry(task, entries).entry?.agent;
   }
 
   modelOf(task: Task): string | undefined {
@@ -402,6 +432,9 @@ export class QueuePlaces {
     if (entries === undefined ? task.model !== undefined : entries.length === 0) {
       return { ok: false, reason: this.noModelAgentReason(task), blockedBy: "agent" };
     }
+    if (entries !== undefined && this.nextEntry(task, entries).held) {
+      return { ok: false, reason: `queue "${task.rules.queue}" has no agents`, blockedBy: "agent" };
+    }
     return { ok: true };
   }
 
@@ -411,15 +444,13 @@ export class QueuePlaces {
     return `no agent in queue "${task.rules.queue}" allows model "${task.model ?? ""}"; allowed models: ${list}`;
   }
 
-  // The first agent of the queue whose program is here; when none is, the first, whose round then says why it cannot run.
-  // What a worker node's queue can run is the node's to say, so this computer's programs pass over nothing there.
+  // The agent next in line; when no program of the queue is here, the first, whose round then says why it cannot run.
   acquireAgent(
     task: Task,
   ): { readonly agent: string; readonly model?: string | undefined } | undefined {
     const entries = this.agentEntriesFor(task);
     if (entries === undefined) return undefined;
-    const onNode = this.queueConfigFor(task)?.workerNode !== undefined;
-    const entry = (onNode ? undefined : entries.find((item) => this.installed(item.agent))) ?? entries[0];
+    const { entry } = this.nextEntry(task, entries);
     if (entry === undefined) throw new TaskStartRefusedError(this.noModelAgentReason(task), "agent");
     this.claim(task.id, entry.agent);
     const model = this.modelForAgent(task, entry.agent, this.queueAgentsOf(task));

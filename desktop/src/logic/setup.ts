@@ -106,6 +106,7 @@ export class AgentList {
   private list: AgentSettingsList | undefined;
   private following: AbortController | undefined;
   private shown: string | undefined;
+  private dropped = false;
 
   constructor(
     private readonly client: Pick<OperadClient, "readAgentSettings" | "watchAgentStatus">,
@@ -118,7 +119,7 @@ export class AgentList {
     const ticket = this.answers.ticket();
     try {
       const list = await this.client.readAgentSettings();
-      if (!this.answers.accept(ticket)) return;
+      if (this.dropped || !this.answers.accept(ticket)) return;
       this.list = list;
       // The same answer again changes nothing on the screen.
       const shown = JSON.stringify(list);
@@ -128,6 +129,12 @@ export class AgentList {
     } catch {
       // Nothing to show of it: the page never stands in the way.
     }
+  }
+
+  /** The connection this list read is gone: no answer of it is told, also one already on its way. */
+  drop(): void {
+    this.dropped = true;
+    this.following?.abort();
   }
 
   /**

@@ -67,8 +67,10 @@ describe("doctor", () => {
     mkdirSync(join(root, "other"));
     writeFileSync(join(root, "other", "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     const found = await lines(home);
-    // The default agents are not installed here, so only they fail.
-    expect([...found.values()].filter((line) => !line.ok).map((line) => line.check).sort()).toEqual(["agent claude", "agent codex"]);
+    // No agent is named, so one that is not installed is told of and does not fail.
+    expect([...found.values()].filter((line) => !line.ok)).toEqual([]);
+    for (const agent of ["claude", "codex", "grok", "agy"]) expect(found.get(`agent ${agent}`)).toMatchObject({ ok: true, detail: "not installed" });
+    expect(found.get("agent pi")?.detail).toBe("runs inside the server");
     expect([...(await lines(join(root, "other"))).values()].every((line) => line.ok)).toBe(true);
     expect(found.get("home")?.detail).toContain("does not exist yet");
     expect(found.get("store")?.detail).toContain("none yet");

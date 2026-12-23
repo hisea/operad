@@ -76,6 +76,8 @@ export interface ToolContext {
   readonly agentNames?: readonly string[] | undefined;
   /** What the agents say of their models, for the names shown in the project questions. */
   readonly models?: ModelCatalog | undefined;
+  /** The agent the home's default agents take a queue with first, for the project questions to name. */
+  readonly defaultAgent?: (() => string | undefined) | undefined;
   readonly clock?: (() => number) | undefined;
   /** Told when a bot wrote these files of its own memory directly, so the check after a round takes them as accepted. */
   readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;

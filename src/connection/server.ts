@@ -296,6 +296,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       ...(homeOf(options) === undefined ? {} : { home: homeOf(options) }),
       ...(agentNamesOf(options) === undefined ? {} : { agentNames: agentNamesOf(options) }),
       ...(modelsOf(options) === undefined ? {} : { models: modelsOf(options) }),
+      ...(options.resources?.defaultAgent === undefined ? {} : { defaultAgent: options.resources.defaultAgent }),
       ...(nowOf === undefined ? {} : { clock: nowOf }),
       ...(options.memoryWritten === undefined ? {} : { memoryWritten: options.memoryWritten }),
       ...((options.tasks ?? options.resources?.tasks) === undefined
