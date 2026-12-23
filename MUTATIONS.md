@@ -6182,3 +6182,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-9zfe-M5 | desktop/app/chat.tsx | the desktop chat page did not follow the change stream | `desktop/chat-check/Chat.test.tsx: a list of models that arrives while the menu is open is shown in it, without opening it again` |
 | 261223-9zfe-M6 | desktop/app/botform.tsx | the New bot page did not follow the change stream | `desktop/app/botform.test.tsx: an agent's list that arrives while the page is open is offered in the Model row, and what was typed stays` |
 | 261223-9zfe-M7 | desktop/app/botform.tsx | the desktop bot settings page did not follow the change stream | `desktop/app/botform.test.tsx: a bot's settings read their choices again when an agent's list arrives` |
+| 261223-afgc-M21 | desktop/app/editor.tsx | the last editor button took its edge shift in a narrow window | `desktop/app/App.test.tsx: the editor button standing last is not shifted in a narrow window` |
+| 261223-afgc-M22 | desktop/app/editor.tsx | the editor button's icon stayed weak with the keyboard's focus | `desktop/app/App.test.tsx: the editor button's icon is mid with the keyboard's focus` |
+| 261223-qmsk-M1 | desktop/app/pages.tsx | a failed read kept the folder | `desktop/app/App.test.tsx: the Inbox sheet drops the editor button when the task changes and its new detail read fails` |
