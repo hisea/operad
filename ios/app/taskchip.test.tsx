@@ -189,3 +189,21 @@ test("a press on a link in a message opens the page above the chat with the way 
   await app.press("id:back");
   await app.waitFor("id:draft");
 });
+
+// The section a link names goes with it into the Settings page (261223-zyde).
+test("a link to a section of Settings opens the page scrolled to that section", async () => {
+  const w = world();
+  w.chats["chat-b1"] = chatOf("chat-b1", "bot", "b1", [agent("m2", `[the text size](operad://open/settings/fonts)\n\n${ID}`)]);
+  const app = await openPhone("./tab-check.tsx", w, { clock: { time: NOW }, height: 500 });
+  await app.waitFor("id:inbox");
+  await app.press("id:go:bots");
+  await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
+  await app.waitFor("text:the text size");
+  await app.press("text:the text size");
+  await app.waitFor("id:section:fonts");
+  const top = (): number => app.layout("id:settings-scroll")?.y ?? Number.NaN;
+  await app.waitUntil(() => app.layout("id:section:fonts")?.y === top());
+  // The sections above are out of sight over it.
+  expect(app.layout("id:section:language")?.y ?? 0).toBeLessThan(top());
+});

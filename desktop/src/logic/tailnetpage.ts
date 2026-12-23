@@ -106,6 +106,11 @@ export class TailnetNode {
     return this.view;
   }
 
+  /** The server said it does not have the routes. */
+  missing(): boolean {
+    return this.unknown;
+  }
+
   private set(next: Partial<TailnetView>): void {
     this.view = { ...this.view, ...next };
     this.onChange(this.view);

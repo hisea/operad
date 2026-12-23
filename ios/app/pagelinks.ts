@@ -22,7 +22,7 @@ export function phoneTarget(page: AppPage, connection: Connection): PageTarget |
 
 /** What is opened above the chat for a page; `from` is the word on the way back. */
 export function openedOfPage(target: PageTarget, from: string): Opened {
-  if (target.page === "settings") return { chat: "", title: WORDS.settings, appPage: "settings", from };
+  if (target.page === "settings") return { chat: "", title: WORDS.settings, appPage: "settings", from, ...(target.section === undefined ? {} : { section: target.section }) };
   if (target.page === "inbox") return { chat: "", title: WORDS.inbox, appPage: "inbox", from };
   if (target.page === "wiki") return wikiOpened({ at: "home" }, WORDS.wiki, from);
   if (target.page === "project") return { chat: target.chat, title: target.name, owner: { type: "project", id: target.project }, from, projectPage: true };

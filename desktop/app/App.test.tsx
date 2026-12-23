@@ -7307,6 +7307,62 @@ test("a press on a link in a message opens the page with the way back; a link to
   expect(app.shows("id:back")).toBe(false);
 });
 
+// A link to a section of Settings that depends on the server (261223-zyde).
+async function openLinkToAgents(agents: () => StubResponse, width?: number) {
+  const w = running();
+  const own = task("261223-aaaa", "working", { title: "Own task", step: "work", updatedAt: 2 });
+  w.tasks = [own];
+  w.chats.set("chat-261223-aaaa", chat({ id: "chat-261223-aaaa", kind: "task", owner: own.id, agent: "pi", task: own, messages: [message("m1", "[your agents](operad://open/settings/agents)\n\nand then", { time: 1_000_000 })], lastEventId: "2" }));
+  const app = await openApp(w, { time: 2_000_000, ...(width === undefined ? {} : { width }), network: { [`GET ${LOCAL}/v1/settings/agents`]: agents } });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor(`id:open:${own.id}`);
+  await app.press(`id:open:${own.id}`);
+  await app.waitFor("text:your agents");
+  return app;
+}
+
+const TOLD = { agents: [{ name: "claude", sessions: 1, state: "logged-in" }] };
+
+test("a link to a section the app has not asked the server about is a link; Settings waits for the answer and shows the section, never Theme", async () => {
+  const app = await openLinkToAgents(() => ({ delay: 3_000, body: TOLD }));
+  await app.press("text:your agents");
+  await app.waitFor("id:settings-bar");
+  expect(app.shows("id:section:agents")).toBe(false);
+  expect(app.shows("id:section:theme")).toBe(false);
+  expect(app.shows("id:section:agents:item")).toBe(false);
+  await app.clock?.runFor(3_000);
+  await app.waitFor("id:section:agents");
+  expect(app.shows("id:section:agents:item")).toBe(true);
+});
+
+test("a section that turns out to be absent leaves the list of Settings as without a link, and from then on its link is words", async () => {
+  const app = await openLinkToAgents(() => ({ body: { agents: [{ name: "claude", sessions: 1 }] } }), 800);
+  const drawn = (words: string): string => JSON.stringify(app.spanStyle(`text:${words}`));
+  expect(drawn("your agents")).not.toBe(drawn("and then"));
+  await app.press("text:your agents");
+  // The narrow window: the list, and no section open.
+  await app.waitFor("id:settings-list");
+  expect(app.shows("id:section:agents:item")).toBe(false);
+  expect(app.shows("id:section:theme")).toBe(false);
+  await app.press("id:back");
+  await app.waitFor("text:your agents");
+  expect(drawn("your agents")).toBe(drawn("and then"));
+});
+
+test("in a narrow window one press on Back leads from a linked section to the chat, and the list of sections is within reach", async () => {
+  const app = await openLinkToAgents(() => ({ body: TOLD }), 800);
+  await app.press("text:your agents");
+  await app.waitFor("id:section:agents");
+  await app.press("id:settings-sections");
+  await app.waitFor("id:settings-list");
+  await app.press("id:section:agents:item");
+  await app.waitFor("id:section:agents");
+  await app.press("id:back");
+  await app.waitFor("text:your agents");
+  expect(app.shows("id:settings-bar")).toBe(false);
+});
+
 // A task's id in a chat's text is a chip of the task the app holds (261219-7tv3).
 {
   const A = "261219-aaaa";

@@ -143,7 +143,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                 }
                 if (now.appPage !== undefined) {
                   const way = { label: now.from ?? tabTitle("inbox"), onPress: back };
-                  return now.appPage === "settings" ? <SettingsPage connection={connection} back={way} /> : <InboxPage connection={connection} onOpen={push} back={way} />;
+                  return now.appPage === "settings" ? <SettingsPage connection={connection} back={way} {...(now.section === undefined ? {} : { section: now.section })} /> : <InboxPage connection={connection} onOpen={push} back={way} />;
                 }
                 if (now.scheduled === true) return <ScheduledPage connection={connection} opened={now} onBack={back} onOpen={push} />;
                 if (now.closedTopics === true && now.owner !== undefined) return <ClosedTopicsPage connection={connection} bot={now.owner.id} from={now.from ?? tabTitle("bots")} onBack={back} />;

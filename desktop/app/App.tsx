@@ -36,6 +36,8 @@ import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, TasksPage, type Back, type ChatOrigin, type Route } from "./pages";
 import type { AppPage } from "../src/logic/applinks";
 import { knowPages, type PageTarget } from "./pagebook";
+import { forgetSections, sectionLearner, serverSections } from "./sectionfacts";
+import { sectionPresence } from "../src/logic/settingspage";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
 import { editorCalls, mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
@@ -390,7 +392,7 @@ function targetOfPage(page: AppPage): PageTarget | undefined {
     const found = bots().find((item) => item.id === page.bot);
     return found === undefined ? undefined : { page: "bot", bot: found.id, name: found.name, chat: found.chat };
   }
-  if (page.page === "settings" && ((page.section === "appIcon" && !appIconListed) || (page.section === "notifications" && !notificationsListed) || (page.section === "editor" && !editorListed))) return undefined;
+  if (page.page === "settings" && page.section !== undefined && sectionPresence(page.section, serverSections(), { notifications: notificationsListed, appIcon: appIconListed, editor: editorListed }) === "absent") return undefined;
   return page;
 }
 
@@ -492,11 +494,21 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
     setupDone.set(undefined);
     setupFor = undefined;
     agents.set(undefined);
+    forgetSections();
     loginTerminal.set(undefined);
     forgetTasks();
   }
   untracked(agentList)?.drop();
-  agentList.set(now === undefined ? undefined : new AgentList(now, (list) => agents.set(list)));
+  if (now === undefined) agentList.set(undefined);
+  else {
+    const learn = sectionLearner();
+    const list = new AgentList(now, (read) => {
+      agents.set(read);
+      learn("agents", read.agents.some((agent) => agent.state !== undefined));
+    });
+    list.missing = () => learn("agents", false);
+    agentList.set(list);
+  }
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);
   const key = setupServer(state);

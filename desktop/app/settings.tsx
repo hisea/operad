@@ -3,7 +3,7 @@
 // right. In a narrow window the list shows alone, and a section opens with a
 // back button (as the other two-pane pages do). Each step of the page adds a
 // section; a section not built is not listed.
-import { cleanup, effect, Image, lifecycle, openUrl, platform, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
+import { cleanup, computed, effect, Image, lifecycle, openUrl, platform, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { popupMotion } from "./motion";
 import { FILL } from "./motion";
 import { Button as BaseButton, Select, Slider, Switch } from "nsh/base";
@@ -25,7 +25,8 @@ import {
 import { APP_ICONS, appIconName, type AppIconLook } from "../src/logic/appicon";
 import type { LanguageChoice } from "../src/logic/language";
 import type { OperadClient } from "../src/api/operad-api";
-import { listedSections, notUsedLine, SECTION_WORDS, type FileRow, type Section, type Swatch } from "../src/logic/settingspage";
+import { notUsedLine, sectionPresence, SECTION_WORDS, SECTIONS, type FileRow, type Section, type SectionPresence, type ServerSections, type Swatch } from "../src/logic/settingspage";
+import { sectionLearner } from "./sectionfacts";
 import { rowsOf, TailnetNode, type Shown, type TailnetView } from "../src/logic/tailnetpage";
 import { AgentList, agentRows, type AgentRow, type ServerPlace } from "../src/logic/setup";
 import { WorkerNodes, type NodesView } from "../src/logic/workernodes";
@@ -46,7 +47,7 @@ import { TaskId } from "./taskid";
 import { nudgedTransparency } from "../src/logic/sidebarglass";
 import { chooseTransparency, transparency } from "./transparency";
 import { codeStyle, readStyle } from "./typeface";
-import { Button, Icon, Sheet, Toolbar, closeOnReset } from "./ui";
+import { Button, Icon, Sheet, Toolbar, Weak, closeOnReset } from "./ui";
 import type { VersionLine } from "../src/logic/versions";
 import { shownVersions, VersionsButton } from "./versions";
 
@@ -802,10 +803,12 @@ function EditorSection() {
   );
 }
 
-function SectionBody(props: { readonly section: Section; readonly tailnet: () => JSX.Element; readonly agents: () => JSX.Element; readonly nodes: () => JSX.Element }) {
+function SectionBody(props: { readonly section: Section; readonly waiting: boolean; readonly tailnet: () => JSX.Element; readonly agents: () => JSX.Element; readonly nodes: () => JSX.Element }) {
   return (
     <SectionColumn>
-      {props.section === "theme" ? (
+      {props.waiting ? (
+        <Weak text="…" />
+      ) : props.section === "theme" ? (
         <ThemeSection />
       ) : props.section === "appIcon" ? (
         <AppIconSection />
@@ -879,11 +882,20 @@ export function SettingsPage(props: {
 }) {
   const chosenSection = signal<Section>(props.section ?? "theme");
   const view = signal<TailnetView>({ available: false, setting: undefined, busy: false, refusal: undefined });
-  // Whether the section is listed is a signal of its own, so that the page is made again only when that changes, not at each answer of the server.
-  const available = signal(false);
+  // Whether the server has each section that depends on it, undefined until it answered. Each is a signal of its own that changes only when that does, so that the page is made again only then, not at each answer of the server.
+  const hasTailnet = signal<boolean | undefined>(undefined);
+  const hasNodes = signal<boolean | undefined>(undefined);
+  const hasAgents = signal<boolean | undefined>(undefined);
+  // The app keeps it too, for the links of a chat.
+  const learn = sectionLearner();
+  const found = (section: keyof ServerSections, has: Signal<boolean | undefined>, there: boolean): void => {
+    has.set(there);
+    learn(section, there);
+  };
   const node = new TailnetNode(props.client, (next) => {
     view.set(next);
-    available.set(next.available);
+    if (next.available) found("tailnet", hasTailnet, true);
+    else if (node.missing()) found("tailnet", hasTailnet, false);
   });
   // Whether the paired server has the tailnet routes: one read when the page opens. A server that has not leaves the section out of the list.
   void node.read();
@@ -891,42 +903,51 @@ export function SettingsPage(props: {
   cleanup(node.retryOnReconnect((listener) => changes.subscribe(listener)));
   // The worker nodes: one read when the page opens, again after a reconnect. The section is listed while a node has joined.
   const nodesView = signal<NodesView>({ rows: undefined, removing: undefined, refusal: undefined });
-  const nodesListed = signal(false);
   const nodes = new WorkerNodes(props.client, (next) => {
     nodesView.set(next);
-    nodesListed.set((next.rows?.length ?? 0) > 0);
+    if (next.rows !== undefined) found("nodes", hasNodes, next.rows.length > 0);
   });
+  nodes.missing = () => found("nodes", hasNodes, false);
   void nodes.read();
   cleanup(changes.subscribe((change) => {
     if (change.reconnected) void nodes.read();
   }));
   // The agents: one read when the page opens, again after a reconnect. The section is listed while the server tells their states.
   const agents = signal<readonly AgentRow[]>([]);
-  const agentsListed = signal(false);
   const agentList = new AgentList(props.client, (list) => {
     const rows = agentRows(list, props.place());
     agents.set(rows);
-    agentsListed.set(rows.length > 0);
+    found("agents", hasAgents, rows.length > 0);
   });
+  agentList.missing = () => found("agents", hasAgents, false);
   void agentList.read();
   cleanup(changes.subscribe((change) => {
     if (change.reconnected) void agentList.read();
   }));
-  const sections = (): readonly Section[] => listedSections(available(), nodesListed(), notificationsListed, appIconListed, agentsListed(), editorListed);
-  // The section shown: Tailnet is not shown once the server cannot give it, nor Worker nodes once none is left.
-  const chosen = (): Section => {
-    const wanted = chosenSection();
-    if (wanted === "tailnet" && !available()) return "theme";
-    if (wanted === "nodes" && !nodesListed()) return "theme";
-    if (wanted === "agents" && !agentsListed()) return "theme";
-    return wanted;
-  };
+  const own = { notifications: notificationsListed, appIcon: appIconListed, editor: editorListed };
+  const presence = (section: Section): SectionPresence => sectionPresence(section, { tailnet: hasTailnet(), agents: hasAgents(), nodes: hasNodes() }, own);
+  // Each is computed, so that an answer that changes none of them makes nothing of the page again.
+  const sections = computed((): readonly Section[] => SECTIONS.filter((section) => presence(section) === "there"), { equals: (before, next) => before.join() === next.join() });
+  // The section shown: the one asked for, which a link may name before the server has told of it, unless the server has it not.
+  const chosen = computed((): Section => (presence(chosenSection()) === "absent" ? "theme" : chosenSection()));
+  const waiting = computed((): boolean => presence(chosen()) === "unknown");
   const tailnet = (): JSX.Element => <TailnetSection node={node} view={view} computer={props.computer} />;
   const workerNodes = (): JSX.Element => <NodesSection nodes={nodes} view={nodesView} />;
   const agentsSection = (): JSX.Element => <AgentsSection list={agentList} rows={agents} onLogIn={props.onLogIn} />;
   const versions = shownVersions({ client: props.client, connected: props.connected, computer: props.computer });
   const opened = signal(props.section !== undefined);
   closeOnReset(props.reset, () => opened.set(false));
+  // The section a link named turns out not to be there: the page is as it opens without a link.
+  const named = props.section;
+  if (named !== undefined) {
+    effect(() => {
+      if (presence(named) !== "absent" || untracked(chosenSection) !== named) return;
+      untracked(() => {
+        chosenSection.set("theme");
+        opened.set(false);
+      });
+    });
+  }
   return (
     <Sheet>
       {() => {
@@ -939,7 +960,7 @@ export function SettingsPage(props: {
               </Toolbar>
               <View class="min-h-0 flex-1 flex-row">
                 <SectionList sections={sections} chosen={chosen} onChoose={(section) => chosenSection.set(section)} versions={versions} />
-                <SectionBody section={chosen()} tailnet={tailnet} agents={agentsSection} nodes={workerNodes} />
+                <SectionBody section={chosen()} waiting={waiting()} tailnet={tailnet} agents={agentsSection} nodes={workerNodes} />
               </View>
             </View>
           );
@@ -966,11 +987,22 @@ export function SettingsPage(props: {
         return (
           <View class="min-h-0 flex-1">
             <Toolbar line edge="always" testID="settings-bar">
-              <BackButton edge="always" label={WORDS.settings} onPress={() => opened.set(false)} />
+              {props.back === undefined ? (
+                <BackButton edge="always" label={WORDS.settings} onPress={() => opened.set(false)} />
+              ) : (
+                // Opened from a chat: Back leads there in one press, and the list of sections stays one press away.
+                <>
+                  <LinkBack back={props.back} edge="always" />
+                  <BaseButton testID="settings-sections" onPress={() => opened.set(false)} style={FILL} class="shrink-0 rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now">
+                    <Text class="text-sm text-weak">{WORDS.settings}</Text>
+                  </BaseButton>
+                  <Text class="text-sm text-faint">/</Text>
+                </>
+              )}
               <View class="w-2.5" />
               <Text role="header" class="text-sm font-semibold text-ink">{SECTION_WORDS[chosen()]}</Text>
             </Toolbar>
-            <SectionBody section={chosen()} tailnet={tailnet} agents={agentsSection} nodes={workerNodes} />
+            <SectionBody section={chosen()} waiting={waiting()} tailnet={tailnet} agents={agentsSection} nodes={workerNodes} />
           </View>
         );
       }}

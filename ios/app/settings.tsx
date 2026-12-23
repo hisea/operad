@@ -5,10 +5,11 @@
 // Unpair. The theme is kept on the phone and drawn at once.
 import { computed, Image, Text, token, View, Scroll, network } from "nsh";
 import { Button as BaseButton, Switch } from "nsh/base";
-import type { JSX } from "nsh/types";
+import type { JSX, ScrollRef } from "nsh/types";
 import { APP_ICONS, appIconName } from "../../desktop/src/logic/appicon";
 import { LANGUAGE_CHOICES, type LanguageChoice } from "../../desktop/src/logic/language";
 import { iconSource } from "../../desktop/src/logic/icons";
+import type { Section } from "../../desktop/src/logic/settingspage";
 import { type BuiltInId } from "../../desktop/src/logic/theme";
 import { WORDS } from "../../desktop/src/logic/words";
 import { APP_ICON_PICTURES, appIcon, appIconRefused, chooseAppIcon, readAppIcon } from "./appicon";
@@ -331,13 +332,28 @@ function TextSizeSection() {
   );
 }
 
-export function SettingsPage(props: { readonly connection: Connection; readonly back?: PageBack }) {
+export function SettingsPage(props: { readonly connection: Connection; readonly back?: PageBack; readonly section?: Section }) {
   const { connection } = props;
   const away = computed(() => connection.waiting() || connection.opening() || !connection.live() || !network().online);
+  // Opened by a link to a section: the page is scrolled to it, once, when it first has its place.
+  let scroll: ScrollRef | undefined;
+  let landed = false;
+  const place = (section: Section, children: JSX.Element): JSX.Element => (
+    <View
+      testID={`place:${section}`}
+      onLayout={({ bounds }) => {
+        if (section !== props.section || landed || scroll === undefined) return;
+        landed = true;
+        scroll.scrollTo({ y: bounds.origin.y, animated: false });
+      }}
+    >
+      {children}
+    </View>
+  );
   return (
     <View testID="settings" class="min-h-0 flex-1 bg-sheet">
       <PageHeader title={WORDS.settings} back={props.back} />
-      <Scroll class="flex-1" contentClass="gap-7 px-3 pb-6">
+      <Scroll testID="settings-scroll" ref={(el: ScrollRef) => (scroll = el)} class="flex-1" contentClass="gap-7 px-3 pb-6">
         <View>
           <GroupHeading text={WORDS.thisComputer} testID="heading:computer" below="mb-2" />
           <Block testID="well:computer">
@@ -354,16 +370,17 @@ export function SettingsPage(props: { readonly connection: Connection; readonly 
             />
           </Block>
         </View>
-        <View>
-          <LanguageSection />
-        </View>
-        <View>
-          <GroupHeading text={WORDS.theme} testID="heading:theme" below="mb-2" />
-          <Swatches />
-        </View>
-        <AppIconSection />
-        <TextSizeSection />
-        <NodeSection />
+        {place("language", <LanguageSection />)}
+        {place(
+          "theme",
+          <View>
+            <GroupHeading text={WORDS.theme} testID="heading:theme" below="mb-2" />
+            <Swatches />
+          </View>,
+        )}
+        {place("appIcon", <AppIconSection />)}
+        {place("fonts", <TextSizeSection />)}
+        {place("tailnet", <NodeSection />)}
         <Block testID="well:unpair">
           <BaseButton
             testID="unpair"

@@ -68,7 +68,7 @@ A press goes to that page, with the way back to the chat. It does nothing else t
 | `operad://open/projects/<id>` | the project's page, with its tasks | yes |
 | `operad://open/bots/<id>` | the bot's page | yes |
 
-Where an app has no such page, the address is not in this list, or the project or the bot is gone, the person sees the link's words as plain text. In Telegram it is always the words alone. A link from outside the apps opens nothing.
+Where an app has no such page, the address is not in this list, or the project or the bot is gone, the person sees the link's words as plain text. In Telegram it is always the words alone. **Agents**, **Tailnet** and **Worker nodes** depend on the server: until the computer has asked it, their links are links, and pressing one shows the section once the server answers, or the list of **Settings** when the server has no such section. From then on the words are plain text. A link from outside the apps opens nothing.
 
 A task needs no link: its id in a message is shown as a chip that opens it.
 

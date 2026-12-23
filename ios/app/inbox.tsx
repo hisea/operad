@@ -22,6 +22,7 @@ import { clock, type Connection } from "./connection";
 import { isHeld } from "../../desktop/app/taskbook";
 import { Feed } from "./feed";
 import type { WikiPlace } from "../../desktop/src/logic/phonewiki";
+import type { Section } from "../../desktop/src/logic/settingspage";
 import { Checks } from "./checks";
 import { GroupHeading, IdPill, PageHeader, ReconnectingLine, rowName, type PageBack } from "./ui";
 
@@ -53,6 +54,8 @@ export interface Opened {
   readonly botNew?: boolean;
   /** Settings or the Inbox above a chat, from a link in a message; neither is a chat. */
   readonly appPage?: "settings" | "inbox";
+  /** The section of Settings the link named: the page opens scrolled to it. */
+  readonly section?: Section;
   /** A page of the wiki (./wiki.tsx), which is no chat. */
   readonly wiki?: WikiPlace;
 }

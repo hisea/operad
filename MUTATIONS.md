@@ -6322,6 +6322,12 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-kfxk-M28 | ios/app/botnew.tsx | lost the typed folder | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
 | 261223-kfxk-M29 | ios/app/botnew.tsx | did not tick a skill | ios/app/pages.test.tsx: New bot: Create waits for a name, sends what was chosen in the rows and opens the bot |
 | 261223-kfxk-M30 | ios/app/botnew.tsx | drew no refusal under the name | ios/app/pages.test.tsx: New bot: a refusal stands under its row, and the page stays |
+| 261223-nuqs-M1 | src/bots/manage.ts | gave a new bot no skill when the request names none | test/bots/manage.test.ts: a new bot that names no skills has it |
+| 261223-nuqs-M2 | src/bots/manage.ts | gave the shipped skill also when the request names an empty list | test/bots/manage.test.ts: a new bot that names no skills has it, one that names none of them has none |
+| 261223-nuqs-M3 | src/platform/home-paths.ts | stored the shipped skill by the folder of the running version | test/bots/manage.test.ts: what one version stored is found in the folder of another |
+| 261223-nuqs-M4 | src/bots/manage.ts | listed the shipped skill without the mark for new bots | test/connection/bot-admin.test.ts: GET /v1/bots/options answers the agents, the default folder and the skills |
+| 261223-nuqs-M5 | desktop/src/logic/botform.ts | started the New bot form with no skill ticked | desktop/test/logic/botform.test.ts: the skills the server marks for a new bot are ticked, go with Create |
+| 261223-nuqs-M6 | skills/start-project/SKILL.md | gave the skill a name that is not a skill name | test/bots/manage.test.ts: it reads as a skill whose description a list shows whole |
 | 261223-zyde-M1 | desktop/src/logic/applinks.ts | read an address with a query or more path after its id | desktop/test/logic/applinks.test.ts: anything that is not exactly an address names no page |
 | 261223-zyde-M2 | desktop/src/logic/applinks.ts | left a link that opens nothing as a link | desktop/test/logic/applinks.test.ts: stays when its page opens here, and is its words when it does not |
 | 261223-zyde-M3 | desktop/app/taskchip.tsx | did not read a text for links of its own | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
@@ -6334,10 +6340,15 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-zyde-M10 | ios/app/transcript.tsx | did nothing on a press of a link | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |
 | 261223-zyde-M11 | src/connection/telegram/format.ts | showed the address of a link with no words | test/connection/telegram/format.test.ts: a link to a page of the apps is its words alone |
 | 261223-zyde-M12 | src/connection/telegram/format.ts | kept the address in the plain send | test/connection/telegram/format.test.ts: a link to a page of the apps is its words alone |
-| 261223-nuqs-M1 | src/bots/manage.ts | gave a new bot no skill when the request names none | test/bots/manage.test.ts: a new bot that names no skills has it |
-| 261223-nuqs-M2 | src/bots/manage.ts | gave the shipped skill also when the request names an empty list | test/bots/manage.test.ts: a new bot that names no skills has it, one that names none of them has none |
-| 261223-nuqs-M3 | src/platform/home-paths.ts | stored the shipped skill by the folder of the running version | test/bots/manage.test.ts: what one version stored is found in the folder of another |
-| 261223-nuqs-M4 | src/bots/manage.ts | listed the shipped skill without the mark for new bots | test/connection/bot-admin.test.ts: GET /v1/bots/options answers the agents, the default folder and the skills |
-| 261223-nuqs-M5 | desktop/src/logic/botform.ts | started the New bot form with no skill ticked | desktop/test/logic/botform.test.ts: the skills the server marks for a new bot are ticked, go with Create |
-| 261223-nuqs-M6 | skills/start-project/SKILL.md | gave the skill a name that is not a skill name | test/bots/manage.test.ts: it reads as a skill whose description a list shows whole |
 | 261223-zyde-M13 | desktop/src/logic/applinks.ts | left Fonts out of the phone's sections | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |
+| 261223-zyde-M14 | desktop/src/logic/settingspage.ts | called a section the server has not told of absent | desktop/test/logic/settingspage.test.ts: whether a section is there |
+| 261223-zyde-M15 | desktop/app/settings.tsx | showed Theme while a linked section was not known yet | desktop/app/App.test.tsx: a link to a section the app has not asked the server about is a link |
+| 261223-zyde-M16 | desktop/app/App.tsx | left a link to an absent section a link | desktop/app/App.test.tsx: a section that turns out to be absent |
+| 261223-zyde-M17 | desktop/app/settings.tsx | did not learn that the server has no Agents section | desktop/app/App.test.tsx: a section that turns out to be absent |
+| 261223-zyde-M18 | desktop/app/settings.tsx | kept an absent section open in a narrow window | desktop/app/App.test.tsx: a section that turns out to be absent |
+| 261223-zyde-M19 | desktop/app/settings.tsx | led Back from a linked section to the list, not the chat | desktop/app/App.test.tsx: in a narrow window one press on Back |
+| 261223-zyde-M20 | desktop/app/settings.tsx | put the list of sections out of reach of a linked section | desktop/app/App.test.tsx: in a narrow window one press on Back |
+| 261223-zyde-M21 | ios/app/pagelinks.ts | dropped the section a link named on the phone | ios/app/taskchip.test.tsx: a link to a section of Settings opens the page scrolled to that section |
+| 261223-zyde-M22 | desktop/src/logic/sectionfacts.ts | took an answer of the server before | desktop/test/logic/sectionfacts.test.ts: is told section by section, and forgotten with the server |
+| 261223-zyde-M23 | desktop/src/logic/workernodes.ts | did not say that a server has no worker nodes route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it |
+| 261223-zyde-M24 | desktop/src/logic/setup.ts | did not say that a server has no agents route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it |
