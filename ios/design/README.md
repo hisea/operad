@@ -166,17 +166,14 @@ The values (`w` is 255,255,255 in dark and 255,240,220 in paper dark; `k` is 20,
 
 ## A bot's topics (261220-n8mf, 2026-12-20)
 
-`BotTopics`, `BotTopic`, `BotTopicMenu`, `BotTopicNew` and `BotTopicsClosed`; built in `ios/app/topics.tsx`. Where the
-boards draw nothing:
+`PhoneBotList` (in place of `BotTopics`), `BotTopic`, `BotTopicMenu`, `BotTopicNew` and `BotTopicsClosed`; built in
+`ios/app/botpage.tsx` and `ios/app/topics.tsx`. What a row says and the order are `desktop/src/logic/botpage.ts`,
+shared with the desktop. Where the boards draw nothing:
 
 - **Rename** is the same bottom sheet as "⋯" with a text field and Cancel and Save.
-- **"New topic" in the "⋯" of a bot's chat** (and of Main), as on the desktop: a bot without topics has no list, so
-  this is how it gets its first one on the phone.
-- **The time of a row** is the desktop's span ("5m", "3h", "1d"), not the board's "09:04", "Yesterday" or "Fri",
-  which would need new words.
-- **Main's line** is the first line of the last message of the bot's own chat, read by the list.
-- A bot's page is a chat or a list by what the server says when it opens; a topic that arrives from Telegram while
-  the chat is read does not replace it.
+- **"New topic"** is the plus of the bot's page. The "⋯" of the bot's chat (Main) has it only where the server cannot give the page.
+- **A day before today** is its weekday, then its date: the board's "Yesterday" is a word the app does not have.
+- **A server that cannot give the bot's page** gives the bot's chat.
 
 ## A bot's chat controls and the task chips (261221-qa58, 2026-12-21)
 

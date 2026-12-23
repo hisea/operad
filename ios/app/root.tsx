@@ -18,7 +18,8 @@ import { followSystemLanguage } from "./language";
 import { loadNode, observeNode, tailnetManager } from "./node";
 import { isTailnetUrl } from "../../desktop/src/logic/tailnet";
 import { PairPage } from "./pair";
-import { BotPage, ClosedTopicsPage } from "./topics";
+import { BotPage } from "./botpage";
+import { ClosedTopicsPage } from "./topics";
 import { clearSavedPairing, sessionPorts } from "./ports";
 import { ScheduledPage } from "./scheduled";
 import { TaskPage } from "./task";
@@ -73,7 +74,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
    */
   const stack = signal<readonly { readonly id: number; readonly opened: Opened; readonly tabs: Signal<boolean> }[]>([]);
   let made = 0;
-  // A list of a bot's topics keeps the tab bar (boards BotTopics, BotTopicsClosed), and so do the wiki's first page and
+  // A bot's list and its closed topics keep the tab bar (boards PhoneBotList, BotTopicsClosed), and so do the wiki's first page and
   // its folders (Wiki, WikiFolder, WikiSearch); a bot's page says which it is.
   const listed = (opened: Opened): boolean => opened.closedTopics === true || opened.wiki?.at === "home" || opened.wiki?.at === "folder";
   const entry = (opened: Opened) => ({ id: (made += 1), opened, tabs: signal(listed(opened)) });
@@ -140,7 +141,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                       showTabs={(shown) => tabs.set(shown)}
                       onBack={back}
                       onOpen={push}
-                      chat={(onTopicMade) => <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} onTopicMade={onTopicMade} />}
+                      chat={() => <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} newTopic />}
                     />
                   );
                 }

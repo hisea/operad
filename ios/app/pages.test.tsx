@@ -284,7 +284,7 @@ test("the tasks the app holds stay when a project's Tasks tab is opened, and go 
   await app.waitFor("id:row:t7");
 });
 
-test("Bots lists each bot with its agent and opens its chat, without tabs", async () => {
+test("Bots lists each bot with its agent and opens its page, whose list says the chat's last words", async () => {
   const w = makeStandIn();
   withChats(w);
   const app = await openApp(w);
@@ -295,7 +295,7 @@ test("Bots lists each bot with its agent and opens its chat, without tabs", asyn
   expect(app.texts()).toContain("Telegram");
   expect(app.texts()).toContain("claude");
   await app.press("id:owner:bot:b1");
-  await app.waitFor("text:A review at ten.");
+  await app.waitFor("id:topic-row:main >> text:A review at ten.");
   expect(app.shows("id:tab:tasks")).toBe(false);
   expect(app.shows("id:task-id")).toBe(false);
   await app.press("id:back");
