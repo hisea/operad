@@ -18,7 +18,7 @@ import {
   waitForPid,
   killGroupsNaming,
 } from "../support.ts";
-import { holdLine } from "../fixtures/wait-line.ts";
+import { holdLine, waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -174,6 +174,39 @@ describe("operad serve", () => {
     expect(await ok(againClient, "read_task", { task })).toMatchObject({ state: "done" });
     again.child.kill("SIGTERM");
     expect(await again.child.exited).toBe(0);
+  });
+
+  test("a task that runs while the service is restarted is taken up again by the next serve", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const repo = join(root, "repo");
+    const [started, again, go] = [join(root, "check.started"), join(root, "check.again"), join(root, "go")];
+    // The first run holds until the stop ends it; the next one says it runs and waits for the test.
+    const check = `if [ -f '${started}' ]; then touch '${again}'; ${waitLine(go)}; else touch '${started}'; ${holdLine(root)}; fi`;
+    makeProject(repo, { checks: [check], openerMayAccept: true });
+    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
+    await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
+    try {
+      const first = await startServe(home);
+      const made = await output(operad(home, ["serve", "token", "--project", "p"], Number(new URL(first.url).port)));
+      const token = made.out.trim();
+      const receipt = await ok({ server: { url: first.url }, token } as unknown as Fixture, "open_task", { project: "p", title: "one", text: "do one" });
+      const task = String(receipt.task);
+      await waitForFile(started);
+
+      // The signal the service manager sends a service it unloads, as it does before loading the newer server.
+      first.child.kill("SIGTERM");
+      expect(await first.child.exited).toBe(0);
+      const second = await startServe(home);
+      const client = { server: { url: second.url }, token } as unknown as Fixture;
+      await waitForFile(again);
+      const events = await listen(client);
+      writeFileSync(go, "");
+      expect((await events.next())?.meta).toMatchObject({ id: task, reason: "waiting" });
+      expect(await ok(client, "read_task", { task })).toMatchObject({ state: "pending", reason: "waiting for you to accept the task" });
+    } finally {
+      await killGroupsNaming(root);
+    }
   });
 
   test("serve stops a long prepare command and exits quickly", async () => {

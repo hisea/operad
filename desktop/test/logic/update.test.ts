@@ -59,11 +59,12 @@ function fakeUpdater(): Fake {
       if (fake.refuseRestart !== undefined) throw new Error(fake.refuseRestart);
     },
     async checkForUpdate(url) {
-      calls.push(`app? ${url}`);
+      calls.push(`app? ${url ?? "(built in)"}`);
       return fake.app;
     },
     async downloadUpdate() {
       calls.push("download app");
+      if (fake.failDownload) throw new Error("HTTP 404");
     },
     async installOnQuit() {
       calls.push("install on quit");
@@ -84,7 +85,7 @@ function checker(updater: Fake, server: () => string | undefined = () => "http:/
   const clock = manualClock();
   const offered: ReadyUpdate[] = [];
   const logged: string[] = [];
-  const it = new UpdateChecker({ updater, server, clock, ready: (update) => offered.push(update), log: (line) => logged.push(line) });
+  const it = new UpdateChecker({ updater, from: { server }, clock, ready: (update) => offered.push(update), log: (line) => logged.push(line) });
   return { it, clock, offered, logged };
 }
 
@@ -310,4 +311,78 @@ test("a server with an empty feed offers nothing and logs nothing, hour after ho
   };
   await it.check();
   expect(logged).toEqual(["update: HTTP 503"]);
+});
+
+/** A release build's checker: it asks the address built into the app. `refusing` is what refusing cookies does. */
+function released(updater: Fake, refusing: () => Promise<void> = async () => void updater.calls.push("refuse cookies")) {
+  const clock = manualClock();
+  const offered: ReadyUpdate[] = [];
+  const logged: string[] = [];
+  const it = new UpdateChecker({ updater, from: { release: refusing }, clock, ready: (update) => offered.push(update), log: (line) => logged.push(line) });
+  return { it, clock, offered, logged };
+}
+
+test("a release refuses cookies, then asks its built-in address at the start and every hour, not on a connect", async () => {
+  const updater = fakeUpdater();
+  updater.app = { version: "0.7.20", canInstall: true };
+  const t = released(updater);
+  t.it.start();
+  await t.it.settled();
+  // No server and no package: the one address is the app's own.
+  expect(updater.calls).toEqual(["refuse cookies", "app? (built in)", "download app", "install on quit"]);
+  expect(t.offered).toEqual([{ kind: "app", version: "0.7.20" }]);
+  await t.it.connected();
+  expect(updater.calls).toHaveLength(4);
+  t.clock.advance(UPDATE_CHECK_MS);
+  await t.it.settled();
+  expect(updater.calls.slice(4)).toEqual(["refuse cookies", "app? (built in)"]);
+  t.it.dispose();
+});
+
+test("a release that cannot refuse cookies asks nothing", async () => {
+  const updater = fakeUpdater();
+  const t = released(updater, () => Promise.reject(new Error("cookies cannot be refused here")));
+  await t.it.check();
+  expect(updater.calls).toEqual([]);
+  expect(t.logged).toEqual(["update: cookies cannot be refused here"]);
+});
+
+// What nsh says of each; its own rules offer no older version at all.
+test.each([
+  ["no network", "The Internet connection appears to be offline."],
+  ["GitHub limits the rate", "HTTP 429"],
+  ["there is no release yet", "HTTP 404"],
+  ["the signature is wrong", "update manifest: the signature does not match the app's publicKey"],
+])("when %s, a release offers nothing, logs one line and asks again an hour later", async (_what, message) => {
+  const updater = fakeUpdater();
+  updater.checkForUpdate = async () => {
+    updater.calls.push("app?");
+    throw new Error(message);
+  };
+  const t = released(updater);
+  t.it.start();
+  await t.it.settled();
+  expect(t.offered).toEqual([]);
+  expect(t.logged).toEqual([`update: ${message}`]);
+  t.clock.advance(UPDATE_CHECK_MS - 1);
+  await t.it.settled();
+  expect(updater.calls.filter((call) => call === "app?")).toHaveLength(1);
+  t.clock.advance(1);
+  await t.it.settled();
+  expect(updater.calls.filter((call) => call === "app?")).toHaveLength(2);
+  t.it.dispose();
+});
+
+test("a release with a missing archive offers nothing, and takes it once it is there", async () => {
+  const updater = fakeUpdater();
+  updater.app = { version: "0.7.20", canInstall: true };
+  updater.failDownload = true;
+  const t = released(updater);
+  await t.it.check();
+  expect(t.offered).toEqual([]);
+  expect(updater.calls).not.toContain("install on quit");
+  expect(t.logged).toEqual(["update: HTTP 404"]);
+  updater.failDownload = false;
+  await t.it.check();
+  expect(t.offered).toEqual([{ kind: "app", version: "0.7.20" }]);
 });

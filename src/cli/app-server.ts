@@ -206,7 +206,11 @@ export interface Prepared extends ServerProgram {
   readonly restarted: boolean;
 }
 
-const UNLOAD_TRIES = 50;
+/**
+ * 30 seconds of looks: a server with tasks running takes a while to end their
+ * commands and agents, and launchd kills one that takes longer than 20.
+ */
+const UNLOAD_TRIES = 300;
 const UNLOAD_GAP_MS = 100;
 
 /** Waits until the manager holds `name` no longer, and says whether it let go in time. */

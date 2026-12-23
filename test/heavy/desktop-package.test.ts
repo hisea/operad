@@ -297,6 +297,10 @@ test.skipIf(!releasable)("a release build carries a server that runs with nothin
   expect(done.code).toBe(0);
   const app = join(out, "operad.app");
   const server = join(app, "Contents/Resources/server");
+  // Its updater looks at the GitHub releases, and takes no other address and no code packages.
+  const updater = JSON.parse(readFileSync(join(app, "Contents/Resources/nsh/assets/nsh-updater.json"), "utf8")) as Record<string, unknown>;
+  expect(updater["url"]).toBe("https://github.com/hisea/operad/releases/latest/download/latest.json");
+  expect([updater["source"], updater["packages"], updater["allowHttp"]]).toEqual([undefined, undefined, undefined]);
   expect(existsSync(join(server, "node_modules/@anthropic-ai/claude-agent-sdk"))).toBe(false);
   expect(existsSync(join(server, "node_modules/@earendil-works/pi-coding-agent/package.json"))).toBe(true);
 

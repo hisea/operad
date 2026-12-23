@@ -50,7 +50,11 @@ cannot be found or the change cannot be read, it runs everything; set
 ## Release the app
 
 A release is a signed, notarized disk image on the GitHub releases of
-hisea/operad and the `operad` cask in hisea/homebrew-tap. Its version is
+hisea/operad, the update installed apps take from there (`latest.json`, its
+signature and the app's archive), and the `operad` cask in hisea/homebrew-tap.
+An installed app looks at the newest release that is no draft and no
+pre-release, so a release without these three files offers nobody anything.
+Its version is
 `0.7.<commit count>` and its tag `v<version>`. It is made on a Mac with Apple
 Silicon from a commit that is on origin's main, in a clone with its whole
 history.
@@ -59,10 +63,14 @@ Needed once: `nsh`, Rust, `gh` signed in, the tailscale library
 (`bash scripts/build-libtailscale.sh darwin-arm64`, which needs Go), a
 Developer ID Application identity, and a notary profile that `notarytool` keeps
 in the keychain (`xcrun notarytool store-credentials <name>`). The release
-takes the profile by its name only.
+takes the profile by its name only. It signs the update with the updater key,
+`~/.operad/secrets/desktop-updater.secret` (`--key <file>` for another), whose
+public key must be the one in `desktop/app/nsh.json`: keep a copy of the key,
+for installed apps take no update signed with another.
 
 1. Prepare. It runs the packaging test first, then builds the app, has Apple
-   notarize the app and the image, and checks a copy taken out of the image:
+   notarize the app and the image, checks a copy taken out of the image, and
+   signs the update:
 
    ```sh
    bun scripts/release.ts prepare --sign "Developer ID Application: <name> (<team>)" --notary-profile <name>
@@ -79,8 +87,10 @@ takes the profile by its name only.
    bun scripts/release.ts publish --out dist/release
    ```
 
-   It checks everything again, makes the tag and the release, downloads the
-   file back without a login and compares its SHA-256.
+   It checks everything again and makes a draft release. Only when the draft
+   holds every file under its name, unchanged, is it made public, which makes
+   the tag. It then downloads the files back without a login and compares them.
+   A release that fails a check stays a draft: remove it by hand.
 4. Put the recipe it prints into `Casks/operad.rb` of hisea/homebrew-tap.
 
 To try the steps without Apple, use `--sign - --skip-apple` in place of the
