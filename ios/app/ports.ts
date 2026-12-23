@@ -21,7 +21,7 @@ export const THEME_KEY = "theme";
 /** The storage key of the chosen text size, a step in percent; absent while the app follows the iPhone. */
 export const SCALE_KEY = "scale";
 /** The keychain service of this app's tokens, one account for each server's address. */
-export const KEYCHAIN_SERVICE = "io.operad.ios.next";
+export const KEYCHAIN_SERVICE = "io.operad.ios";
 
 async function readSettings(): Promise<string | undefined> {
   return (await Storage.getItem(SETTINGS_KEY)) ?? undefined;

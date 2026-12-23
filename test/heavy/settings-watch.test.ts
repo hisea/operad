@@ -354,7 +354,7 @@ describe("live settings changes", () => {
         userHome: "/nowhere",
         run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
         write: () => undefined,
-        remove: () => undefined,
+        remove: () => undefined, read: () => undefined, list: () => [],
         exists: () => false,
       };
       const lines = await runDoctor({

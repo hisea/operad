@@ -46,8 +46,12 @@ bun install
 operad serve restart
 ```
 
+The service was renamed on 2026-12-22. A server from source keeps running under the earlier name after the pull, and `serve restart` restarts it there. Run `operad serve install` once from a terminal where the agents work: it removes the earlier service and installs the new one.
+
 This manual comes with the server, so it is always about the version that runs.
 
 ## The others
 
-Worker nodes take the server's version by themselves. The iPhone app is built and installed again by hand.
+Worker nodes take the server's version by themselves. A node whose service has the earlier name also moves to the new one by itself. When it cannot, it stays on the earlier service, and its log says the command that moves it; see [Worker nodes](worker-nodes.md).
+
+The iPhone app is built and installed again by hand. The app of 2026-12-22 is a new app to iOS: an app installed before it stays on the phone until you delete it, and the new one is paired again.

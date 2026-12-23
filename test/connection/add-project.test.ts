@@ -145,7 +145,7 @@ describe("proposing a project", () => {
 
   test("the Agent detail shows the display name the agent gives, while the settings file keeps the raw value", async () => {
     const f = await world(undefined, OPUS_NAMED);
-    const folder = repository(f, "tkrs");
+    const folder = repository(f, "lantern");
     await ok(f, "add_project", { folder, ...OWN }, f.token);
     const question = await asked(f);
     expect(question.details?.find((detail) => detail.label === "Agent")).toEqual({ label: "Agent", value: "claude · Opus 5.6" });

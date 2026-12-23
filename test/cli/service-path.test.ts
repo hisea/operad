@@ -278,6 +278,8 @@ ${marks("/opt/homebrew/bin:/usr/bin")}`);
       remove: (path) => {
         files.delete(path);
       },
+      read: (path) => files.get(path),
+      list: () => [],
       exists: (path) => files.has(path) || folderExists(path),
     };
     const agents = join(root, "agents");

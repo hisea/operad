@@ -104,7 +104,7 @@ test("a closed task keeps and records uncommitted changes", async () => {
     home: w.root, port: 8766,
     service: { platform: "linux", label: "test", program: ["bun"], home: w.root, port: 8766, path: "" },
     host: { platform: "linux", uid: 1, userHome: w.root, run: async () => ({ code: 3, out: "" }),
-      write: () => undefined, remove: () => undefined, exists: () => false },
+      write: () => undefined, remove: () => undefined, read: () => undefined, list: () => [], exists: () => false },
     portFree: async () => true,
   });
   expect(doctor.find((line) => line.check === "project p")?.detail).toContain("1 work tree kept with changes");

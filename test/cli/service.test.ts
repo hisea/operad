@@ -43,6 +43,8 @@ function fakeHost(platform: NodeJS.Platform, answers: Record<string, { code: num
     write(path, text) {
       files.set(path, text);
     },
+    read: (path) => files.get(path),
+    list: () => [],
     remove(path) {
       files.delete(path);
     },

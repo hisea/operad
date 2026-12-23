@@ -4,7 +4,7 @@ import { open, type App } from "nsh/test";
 import { routes, SERVER, TOKEN, type StandIn } from "./stand-in";
 
 /** The keychain service the app keeps its token under. */
-const SERVICE = "io.operad.ios.next";
+const SERVICE = "io.operad.ios";
 
 type Given = NonNullable<Parameters<typeof open>[1]>;
 
