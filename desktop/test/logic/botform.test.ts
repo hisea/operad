@@ -423,7 +423,7 @@ describe("the New bot form", () => {
 });
 
 describe("a bot's settings", () => {
-  function settings(overrides: { readBotOptions?: () => Promise<BotOptions>; changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; startReview?: () => Promise<ReviewStarted>; startDreaming?: () => Promise<DreamingStarted>; bot?: Bot } = {}) {
+  function settings(overrides: { readBot?: () => Promise<Bot>; readBotOptions?: () => Promise<BotOptions>; changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; startReview?: () => Promise<ReviewStarted>; startDreaming?: () => Promise<DreamingStarted>; bot?: Bot } = {}) {
     const reviewed: string[] = [];
     const dreamt: string[] = [];
     const sent: BotUpdate[] = [];
@@ -431,7 +431,7 @@ describe("a bot's settings", () => {
     let held = overrides.bot ?? BOT;
     const form = new BotSettingsForm(
       {
-        readBot: () => Promise.resolve(held),
+        readBot: () => overrides.readBot?.() ?? Promise.resolve(held),
         readBotOptions: overrides.readBotOptions ?? (() => Promise.resolve(OPTIONS)),
         changeBot: (_id, body) => {
           sent.push(body);
@@ -476,6 +476,25 @@ describe("a bot's settings", () => {
     expect(form.draft?.model).toBe("my-mod");
     expect(form.typesModel()).toBe(true);
     expect(sent).toEqual([]);
+  });
+
+  test("a failure of the first load is shown after a background read of the choices succeeds", async () => {
+    const bot = deferred<Bot>();
+    let reads = 0;
+    const { form } = settings({
+      readBot: () => bot.promise,
+      readBotOptions: () => {
+        reads += 1;
+        return Promise.resolve({ ...OPTIONS, folder: `/read-${reads}` });
+      },
+    });
+    const loaded = form.load();
+    form.changed({ events: [{ type: "agents" }], reconnected: false });
+    await Promise.resolve();
+    expect(form.options?.folder).toBe("/read-2");
+    bot.reject(new Error("the bot is gone"));
+    await loaded;
+    expect(form.loadFailed).toBe("the bot is gone");
   });
 
   test("a choice is sent at once, alone", async () => {

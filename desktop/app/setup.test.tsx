@@ -274,11 +274,16 @@ test("a switch of servers: a read of the server before that is answered afterwar
   const w = world([agent("claude", "needs-login")]);
   const late = JSON.stringify({ agents: [agent("claude", "logged-in")], git: w.git });
   let reads = 0;
+  let remoteBots = 0;
   const app = await launch(w, {
     network: {
       [`GET ${LOCAL}/v1/settings/agents`]: () => {
         reads += 1;
         return { body: "", parts: [{ delay: 5_000, body: late }] };
+      },
+      [`GET ${REMOTE}/v1/bots`]: () => {
+        remoteBots += 1;
+        return { body: { bots: w.bots } };
       },
     },
   });
@@ -288,7 +293,7 @@ test("a switch of servers: a read of the server before that is answered afterwar
   await app.waitFor("id:link");
   await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
   await app.press("id:pair-button");
-  await app.waitUntil(() => settings(w)["address"] === REMOTE);
+  await app.waitUntil(() => settings(w)["address"] === REMOTE && remoteBots > 0);
   await app.press("id:nav:inbox");
   await app.waitFor("id:agent:claude:state");
   expect(app.texts()).toContain("Needs login");

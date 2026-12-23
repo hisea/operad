@@ -5,8 +5,8 @@
 import { announce, appInfo, cleanup, Clipboard, Image, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { OperadClient } from "../src/api/operad-api";
-import { iconSource } from "../src/logic/icons";
-import { copyId, copyLabel, copyMark } from "../src/logic/taskid";
+import { copyMarkSource } from "../src/logic/taskchip";
+import { checkMarkSource, copyId, copyLabel, copyMark } from "../src/logic/taskid";
 import { ServerVersion, VERSIONS_COPIED_MS, versionLines, versionText, type VersionLine } from "../src/logic/versions";
 import { WORDS } from "../src/logic/words";
 import { changes } from "./changes";
@@ -77,11 +77,11 @@ export function VersionsButton(props: { readonly lines: () => readonly VersionLi
         {() =>
           check.present() ? (
             <View style={check.style()}>
-              <Image testID="versions-copied" src={iconSource("check", token("ok"))} class="size-[calc(var(--u)*12)]" />
+              <Image testID="versions-copied" src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" />
             </View>
           ) : (
             <View testID="versions-copy-mark" class="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
-              <Image testID="versions-copy" src={iconSource("copy", token(under() ? "ink" : "mid"))} class="size-[calc(var(--u)*12)]" />
+              <Image testID="versions-copy" src={copyMarkSource(token(under() ? "ink" : "mid"))} class="size-[calc(var(--u)*12)]" />
             </View>
           )
         }

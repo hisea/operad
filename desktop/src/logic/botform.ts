@@ -605,7 +605,7 @@ export class BotSettingsForm {
       this.draft ??= draftOf(bot);
       if (this.answers.accept(ticket)) this.options = options;
     } catch (error) {
-      if (!this.live || !this.answers.accept(ticket)) return;
+      if (!this.live) return;
       this.loadFailed = error instanceof Error ? error.message : String(error);
     }
     this.onChange();
