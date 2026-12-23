@@ -23,6 +23,7 @@ const BOT_TOOLS = [
   "add_project",
   "change_schedule",
   "close_task",
+  "doctor",
   "list_inbox",
   "list_projects",
   "list_scheduled",

@@ -1640,6 +1640,62 @@ export interface QueuesAnswer {
   readonly nodes: readonly WorkerNode[];
 }
 
+export type DoctorState = "ok" | "off" | "failed";
+
+/**
+ * One check of the server: its stable code, state, the command's check label and English
+ * detail, the whole line the command prints, and its values as fields for an app to word it
+ * in the person's language.
+ */
+export interface DoctorCheck {
+  /**
+   * A stable code such as home, store, tasks, agents-settings, projects-settings,
+   * listen-settings, tailnet, bots-settings, telegram, bot, agent, project, project-brief,
+   * project-logs, port, service, server or disk.
+   */
+  readonly code: string;
+  readonly state: DoctorState;
+  /** The check's label, as the command prints it. */
+  readonly check: string;
+  /** The check's English detail, as the command prints it after the label. */
+  readonly text: string;
+  /** The whole line the command prints. */
+  readonly line: string;
+  /** A path of the check, with the person's home shown as ~. */
+  readonly path?: string;
+  readonly name?: string;
+  readonly bot?: string;
+  readonly agent?: string;
+  readonly project?: string;
+  readonly program?: string;
+  readonly address?: string;
+  readonly port?: number;
+  readonly pid?: number;
+  readonly version?: string;
+  /** When the running server started, in milliseconds. */
+  readonly since?: number;
+  readonly uptimeMs?: number;
+  readonly running?: boolean;
+  readonly installed?: boolean;
+  readonly on?: boolean;
+  readonly connected?: boolean;
+  readonly schemaVersion?: number;
+  readonly expectedVersion?: number;
+  readonly storeBytes?: number;
+  readonly logsBytes?: number;
+  readonly workTreesBytes?: number;
+  readonly usedBytes?: number;
+  readonly freeBytes?: number;
+}
+
+export interface DoctorAnswer {
+  /** When the checks ran, in milliseconds. */
+  readonly checkedAt: number;
+  /** How old the answer is now, in milliseconds. */
+  readonly ageMs: number;
+  readonly checks: readonly DoctorCheck[];
+}
+
 export interface WorkerNode {
   readonly name: string;
   /** The fingerprint of the node's public key, SHA256:… */
@@ -1970,6 +2026,17 @@ export interface OperadClient {
    */
   readChatTools(chat: string, signal?: AbortSignal): Promise<ChatTools>;
   /**
+   * The same checks as `operad doctor`, from the same functions, with the server's own
+   * knowledge of its port and that it runs. Each check has a stable code, its state (ok, off
+   * or failed), the line the command prints, its English detail and its values as fields for
+   * the apps' languages. Includes the version that runs and since when, and the disk taken by
+   * the store, the logs and kept work trees, with the free space. Checks that start a program
+   * have a time limit and run side by side; the last answer is kept for a short time and says
+   * ageMs; two requests at once share one run. Never carries a token, key, account address or
+   * settings content; paths under the person's home are shown with ~.
+   */
+  readDoctor(signal?: AbortSignal): Promise<DoctorAnswer>;
+  /**
    * The inbox: pending tasks, the questions agents ask the person, and a Tailscale login link
    * when the tailnet node waits for one.
    */
@@ -2280,6 +2347,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Chat>(send("GET", `/v1/chats/${segment(chat)}`, undefined, {}, signal)),
     readChatTools: (chat, signal) =>
       json<ChatTools>(send("GET", `/v1/chats/${segment(chat)}/tools`, undefined, {}, signal)),
+    readDoctor: (signal) =>
+      json<DoctorAnswer>(send("GET", "/v1/doctor", undefined, {}, signal)),
     readInbox: (signal) =>
       json<Inbox>(send("GET", "/v1/inbox", undefined, {}, signal)),
     readLinkFiles: (task, link, signal) =>

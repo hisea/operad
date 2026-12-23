@@ -27,6 +27,7 @@ Besides its agent's own tools:
 
 - read and open tasks in the projects, reply to them, rename them and close them;
 - list the inbox;
+- check the server with the read-only `doctor` tool, the same answer as `GET /v1/doctor` and `operad doctor` (a task's agent does not get it);
 - manage its scheduled tasks;
 - search its own chats and memory, search and read the wiki, and add notes to it;
 - search and read this manual;

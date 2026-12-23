@@ -31,3 +31,28 @@ export function sourceCommit(root: string = SOURCE_ROOT): string | undefined {
     return undefined;
   }
 }
+
+/** The commit as `sourceCommit` reads it, without blocking the process its caller runs in. */
+export async function sourceCommitAsync(root: string = SOURCE_ROOT, signal?: AbortSignal): Promise<string | undefined> {
+  try {
+    const written = await Bun.file(join(root, COMMIT_FILE)).text();
+    const trimmed = written.trim();
+    if (COMMIT.test(trimmed)) return trimmed;
+  } catch {
+    // Not an unpacked copy: ask git.
+  }
+  try {
+    const child = Bun.spawn({
+      cmd: ["git", "-C", root, "rev-parse", "HEAD"],
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+      ...(signal === undefined ? {} : { signal }),
+    });
+    const [out, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+    const commit = out.trim();
+    return code === 0 && COMMIT.test(commit) ? commit : undefined;
+  } catch {
+    return undefined;
+  }
+}

@@ -28,6 +28,7 @@ import {
   openStore,
   startMcpServer,
   type McpListenerStarter,
+  type McpServerOptions,
   type ResourcesOptions,
   type SubscriptionUsage,
 } from "../../src/index.ts";
@@ -73,13 +74,15 @@ export async function httpFixture(
   extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews" | "dreaming" | "agentNames" | "installed" | "readUsage">> & {
     /** The bots' search, made on the fixture's store. */
     readonly search?: (store: Store) => OwnSearch;
+    /** The doctor's own options, for a test of GET /v1/doctor. */
+    readonly doctor?: Pick<McpServerOptions, "startedAt" | "version" | "service" | "serviceHost" | "doctorPath" | "doctorClock" | "doctorCacheMs" | "doctorSizes"> | undefined;
   } = {},
   alsoListenOn: readonly string[] = [],
   listen?: McpListenerStarter,
   /** The worker node endpoint, made on the fixture's store. */
   withNodeLink?: (store: Store, log: (line: string) => void) => NodeLink,
 ) {
-  const { search: _search, ...withoutSearch } = extra;
+  const { search: _search, doctor: doctorOptions, ...withoutSearch } = extra;
   const root = await tempRoot();
   const alphaPath = join(root, "alpha");
   mkdirSync(alphaPath);
@@ -126,6 +129,7 @@ export async function httpFixture(
     home: root,
     log,
     alsoListenOn,
+    ...(doctorOptions === undefined ? {} : doctorOptions),
     ...(listen === undefined ? {} : { listen }),
     ...(nodeLink === undefined ? {} : { nodeLink }),
     resources: given,

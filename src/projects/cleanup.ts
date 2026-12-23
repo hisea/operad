@@ -214,22 +214,37 @@ export function branchRefusedLine(taskId: string, reason: string): string {
   return `task ${taskId}: could not delete branch ${workBranch(taskId)}: ${reason}`;
 }
 
-/** Count recorded trees still present for one project. */
-export function countKeptTrees(databasePath: string, project: string): number {
-  if (!existsSync(databasePath)) return 0;
+/** The recorded kept trees of the store, with their project and path. */
+export function keptTreeRecords(databasePath: string): readonly { readonly project: string; readonly path: string }[] {
+  if (!existsSync(databasePath)) return [];
   let db: Database | undefined;
   try {
     db = new Database(databasePath, { readonly: true });
     const rows = db.query<{ data: string }, [string]>("SELECT data FROM objects WHERE type = ?").all(KEPT_TREE_TYPE);
     const paths = homePaths(dirname(databasePath));
-    return rows.filter((row) => {
+    const found: { readonly project: string; readonly path: string }[] = [];
+    for (const row of rows) {
       const data = paths.parse(row.data);
-      return typeof data === "object" && data !== null && "project" in data && data.project === project &&
-        "path" in data && typeof data.path === "string" && existsSync(data.path);
-    }).length;
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        "project" in data &&
+        typeof data.project === "string" &&
+        "path" in data &&
+        typeof data.path === "string"
+      ) {
+        found.push({ project: data.project, path: data.path });
+      }
+    }
+    return found;
   } catch {
-    return 0;
+    return [];
   } finally {
     db?.close();
   }
+}
+
+/** Count recorded trees still present for one project. */
+export function countKeptTrees(databasePath: string, project: string): number {
+  return keptTreeRecords(databasePath).filter((tree) => tree.project === project && existsSync(tree.path)).length;
 }
