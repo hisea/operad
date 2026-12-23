@@ -50,7 +50,7 @@ import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { loadAppIcon } from "./appicon";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
-import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
+import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
 
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
@@ -666,7 +666,7 @@ function Sidebar() {
             </Scroll>
             {() =>
               updateWaits() ? (
-                <SidebarItem label={WORDS.restartToUpdate} testID="nav:update" icon="arrow-down" rail={rail} hint on={false} onPress={restartToUpdate} />
+                <UpdateRow label={WORDS.restartToUpdate} testID="nav:update" rail={rail} hint onPress={restartToUpdate} />
               ) : null
             }
             {() => {

@@ -1092,26 +1092,62 @@ test("a waiting update is a row of the sidebar above Settings, on every page and
   await app.clock?.runFor(UPDATE_CHECK_MS);
   await app.waitFor("id:nav:update");
   expect(app.shows("id:nav:update >> text:Restart to update")).toBe(true);
-  expect(app.shows("id:nav:update >> id:icon:arrow-down")).toBe(true);
+  expect(app.shows("id:nav:update >> id:icon:update")).toBe(true);
+  expect(app.shows("id:nav:update >> id:icon:arrow-down")).toBe(false);
   expect(labels(w.menus.at(-1) ?? [])).toContain("Restart to update");
+  // Open: the outlined button of the board, its label mixed from ok and ink, weight 500, its icon 16 in ok.
+  expect(app.layout("id:sidebar")?.width).toBe(196);
+  expect(app.layout("id:nav:update")?.height).toBe(30);
+  expect(app.layout("id:nav:update >> id:icon:update")).toMatchObject({ width: 16, height: 16 });
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#1d7a4b24");
+  expect(app.viewStyle("id:nav:update")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:nav:update:line")?.boxShadow).toEqual([
+    { x: 0, y: 0, blur: 0, spread: 1.5, color: "#1d7a4b8c", inset: true },
+  ]);
+  expect(app.viewStyle("id:nav:update:line")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.spanStyle("id:nav:update >> text:Restart to update")).toMatchObject({
+    color: "#1c583bff",
+    fontSize: 13,
+    fontWeight: 500,
+  });
+  // The same look from the tokens in a dark theme.
+  await app.setColorScheme("dark");
+  await app.waitUntil(() => app.spanStyle("id:nav:update >> text:Restart to update").color === "#93d4b5ff");
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#62c79524");
+  expect(app.viewStyle("id:nav:update:line")?.boxShadow).toEqual([
+    { x: 0, y: 0, blur: 0, spread: 1.5, color: "#62c7958c", inset: true },
+  ]);
+  await app.setColorScheme("light");
+  await app.waitUntil(() => app.spanStyle("id:nav:update >> text:Restart to update").color === "#1c583bff");
   const row = box(app, "id:nav:update");
   const settings = box(app, "id:nav:settings");
   const scroll = box(app, "id:sidebar-scroll");
   expect(row.y + row.height <= settings.y).toBe(true);
+  expect(settings.y - (row.y + row.height)).toBe(2);
   expect(scroll.y + scroll.height <= row.y).toBe(true);
   for (const page of ["tasks", "terminal", "wiki", "settings"]) {
     await app.press(`id:nav:${page}`);
     expect(app.shows("id:nav:update")).toBe(true);
   }
   await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
   expect(app.shows("id:nav:update >> text:Restart to update")).toBe(false);
   expect(app.accessibility("id:nav:update")?.label).toBe("Restart to update");
+  // Closed: the icon alone, 17 in ok, in a 40 by 34 row with the same fill and line.
+  expect(app.layout("id:nav:update")).toMatchObject({ width: 40, height: 34 });
+  expect(app.layout("id:nav:update >> id:icon:update")).toMatchObject({ width: 17, height: 17 });
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#1d7a4b24");
+  expect(app.viewStyle("id:nav:update")?.cornerRadii).toEqual([8, 8, 8, 8]);
+  expect(app.viewStyle("id:nav:update:line")?.boxShadow).toEqual([
+    { x: 0, y: 0, blur: 0, spread: 1.5, color: "#1d7a4b8c", inset: true },
+  ]);
   await app.hover("id:nav:update");
+  expect(app.viewStyle("id:nav:update")?.backgroundColor).toBe("#1d7a4b3d");
   await app.clock?.runFor(1_000);
   await app.waitFor("text:Restart to update");
   expect(w.restarts).toBe(0);
-  // It has not taken the focus. Tab reaches it: its focus ring shows, and Return presses it.
-  const ringed = (): boolean => (app.viewStyle("id:nav:update")?.boxShadow?.length ?? 0) > 0;
+  // It has not taken the focus. Tab reaches it: its focus ring shows in now like the other rows, and Return presses it.
+  const ringed = (): boolean => (app.viewStyle("id:nav:update")?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
   expect(ringed()).toBe(false);
   for (let tabs = 0; tabs < 60 && !ringed(); tabs += 1) await app.keyboard.press("Tab");
   expect(ringed()).toBe(true);
