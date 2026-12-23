@@ -350,4 +350,37 @@ describe("a node that has the service of the earlier name", () => {
     expect(at.tools.calls().at(-1)).toBe(`systemctl --user start --no-block ${NODE_SERVICE_LABEL}.service`);
     await at.s.stop();
   });
+
+  test("a daemon under a service whose label is not its own stays on it and says so, and one a person started writes nothing", async () => {
+    const at = await joined();
+    for (const [platform, env, stays] of [
+      ["linux", { ...at.env, INVOCATION_ID: "1f8a" }, true],
+      ["linux", at.env, false],
+      ["darwin", { ...at.env, XPC_SERVICE_NAME: "com.example.other" }, true],
+      ["darwin", { ...at.env, XPC_SERVICE_NAME: "0" }, false],
+      ["darwin", at.env, false],
+    ] as const) {
+      const stop = new AbortController();
+      stop.abort();
+      const said = collector();
+      expect(
+        await nodeMain(["run", "--dir", at.dir], env, {
+          io: said.io,
+          platform,
+          host: at.host,
+          agentVersions,
+          serviceLabel: () => undefined,
+          signal: stop.signal,
+        }),
+      ).toBe(0);
+      const lines = said.out().trim().split("\n").filter((line) => line.length > 0);
+      if (stays) {
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain("stays on its service");
+      } else {
+        expect(lines).toEqual([]);
+      }
+    }
+    await at.s.stop();
+  });
 });

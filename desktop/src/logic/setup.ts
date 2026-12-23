@@ -41,6 +41,16 @@ function rowOf(agent: AgentSetting, state: AgentState, place: ServerPlace): Agen
   };
 }
 
+/**
+ * A login command as a person reads it. pi's own program is named by two long
+ * paths (its Bun or node, and its file): it is shown as `pi`. What runs, and
+ * what a person copies, stays the whole command.
+ */
+export function shownCommand(command: string): string {
+  const provider = /[\\/]pi-coding-agent[\\/][^'"]*[\\/]cli\.js['"]? auth login (\S+)$/.exec(command)?.[1];
+  return provider === undefined ? command : `pi auth login ${provider}`;
+}
+
 /** Where the server of a connection runs, as a Log in needs to know it. */
 export function serverPlace(state: { readonly kind: "local" | "remote" }): ServerPlace {
   return state.kind === "local" ? "this-computer" : "elsewhere";

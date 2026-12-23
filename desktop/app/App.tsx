@@ -36,7 +36,7 @@ import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, ProjectPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
-import { mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
+import { mayAsk, onServerStarting, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
 import { SetupPage } from "./setup";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
@@ -50,7 +50,7 @@ import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { loadAppIcon } from "./appicon";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
-import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
+import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
 
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
@@ -58,6 +58,9 @@ const client = signal<OperadClient | undefined>(undefined);
 const route = signal<Route>({ page: "inbox" });
 /** Incremented when the user clicks the current sidebar item to return to that page's start. */
 const pageReset = signal(0);
+/** True from the person's yes to this computer's server until what came of it is shown. */
+const starting = signal(false);
+onServerStarting(() => starting.set(true));
 /** True while an active chat stream is reconnecting. */
 const streamReconnecting = signal(false);
 /** How many things wait in the inbox, as the inbox page and the menu bar last read it. */
@@ -420,6 +423,7 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
   terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));
   client.set(now === undefined ? undefined : heldClient(now));
   server.set(state);
+  starting.set(false);
   void updates.connected();
   stopChanges?.();
   stopChanges = undefined;
@@ -480,6 +484,25 @@ function openLogin(): void {
 }
 
 /** Pairing (the Pair board): a pasted link, or an address and a token; or this computer's server. */
+/** The dot of the connection: hollow while there is none. */
+function ConnectionDot(props: { readonly on: () => boolean }) {
+  return <View testID="conn-dot" class={props.on() ? "size-[7px] rounded-full bg-ok" : "size-[7px] rounded-full border-[1.5px] border-weak"} />;
+}
+
+/** The sheet while this computer's server is being started: the connection's dot and line, as the sidebar says them. */
+function StartingPage() {
+  return (
+    <View testID="starting-page" class="flex-1">
+      <View testID="sheet" class={`${FRAME.sheet} ml-2 items-center justify-center`}>
+        <View class="flex-row items-center gap-[calc(var(--u)*10)]">
+          <ConnectionDot on={() => false} />
+          <Text testID="conn-label" class="text-(length:--fs-ui-13) text-weak">{WORDS.reconnecting}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function ServerPage(props: { readonly alone?: boolean }) {
   const link = signal("");
   const address = signal("");
@@ -667,7 +690,7 @@ function Sidebar() {
             </Scroll>
             {() =>
               updateWaits() ? (
-                <SidebarItem label={WORDS.restartToUpdate} testID="nav:update" icon="arrow-down" rail={rail} hint on={false} onPress={restartToUpdate} />
+                <UpdateRow label={WORDS.restartToUpdate} testID="nav:update" rail={rail} hint onPress={restartToUpdate} />
               ) : null
             }
             {() => {
@@ -691,14 +714,7 @@ function Sidebar() {
               }
             >
               <View class="w-4 items-center">
-                <View
-                  testID="conn-dot"
-                  class={
-                    isConnected()
-                      ? "size-[7px] rounded-full bg-ok"
-                      : "size-[7px] rounded-full border-[1.5px] border-weak"
-                  }
-                />
+                <ConnectionDot on={isConnected} />
               </View>
               {rail ? null : (
                 <Text testID="conn-label" class="flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">
@@ -940,6 +956,7 @@ function Main() {
       {() => {
         const state = server();
         const now = client();
+        if (starting()) return <StartingPage />;
         if (state === undefined) return <View class="flex-1" />;
         if (state.state !== "running" || now === undefined) return <ServerPage alone />;
         return (
