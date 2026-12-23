@@ -21,7 +21,6 @@ import {
   speakerKindOf,
   speakerOf,
   splitMessageBrief,
-  svgSource,
   withOffered,
   withSent,
 } from "../../src/logic/chatpage";
@@ -141,7 +140,6 @@ describe("the chat page", () => {
     expect(isDiagram({ language: "Mermaid" })).toBe(true);
     expect(isDiagram({ language: "ts" })).toBe(false);
     expect(isDiagram({})).toBe(false);
-    expect(svgSource("<svg a='1'/>")).toBe("data:image/svg+xml,%3Csvg%20a%3D'1'%2F%3E");
   });
 });
 

@@ -17,7 +17,8 @@ import { FILL, fadeIn, jumpPresence, openClose, revealed, rules } from "./motion
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
 import type { InputRef, JSX, ListRef, ScrollRef, ViewRef } from "nsh/types";
-import { Mermaid } from "nsh-mermaid";
+import { MermaidDiagram } from "nsh-mermaid/tsx";
+import { diagramStyle, type DiagramGround } from "../src/logic/diagramtheme";
 import type { Context, Message, OperadClient, Owner, Question, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { askedApproval, asksSomething, chainFailed, currentLink, kindName, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
@@ -37,7 +38,6 @@ import {
   senderLabel,
   speakerKindOf,
   splitMessageBrief,
-  svgSource,
   withOffered,
   type ChatRow,
 } from "../src/logic/chatpage";
@@ -83,7 +83,7 @@ import { liveClock } from "./liveclock";
 import { AT_END, newestOfChat, newestOfText } from "../src/logic/jump";
 import { JumpButton, type JumpTarget } from "./jump";
 import { jumping } from "./jumping";
-import { shadow } from "./raised";
+import { shadow, themeShown } from "./raised";
 import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
 import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
@@ -153,22 +153,59 @@ function Code(props: { readonly block: TextViewCodeBlock }) {
   );
 }
 
-/** A mermaid block drawn as a picture; its code while it is drawn, or when it cannot be. */
-function Diagram(props: { readonly block: TextViewCodeBlock }) {
-  const picture = signal<string | undefined>(undefined);
-  void Mermaid.render(props.block.code).then(
-    (svg) => picture.set(svgSource(svg)),
-    () => picture.set(undefined),
-  );
+/**
+ * A mermaid block drawn as a picture in the theme's colors, at its own size and at most as wide as the column; its
+ * code while it is drawn, or when it cannot be. The picture's view is nsh-mermaid's, with the package's own limits
+ * on the source. It draws its own empty box and error words, so it stays unseen until it has a picture and is
+ * dropped when it cannot make one.
+ */
+function Diagram(props: { readonly block: TextViewCodeBlock; readonly ground: DiagramGround }) {
+  const style = computed(() => diagramStyle(themeShown(), props.ground));
+  /** The picture's own width, once it is drawn. */
+  const natural = signal<number | undefined>(undefined);
+  const failed = signal(false);
+  const room = signal(0);
+  const drawn = (): boolean => natural() !== undefined;
   return (
-    <View>
-      {() => {
-        const src = picture();
-        return src === undefined ? <Code block={props.block} /> : <Image testID="diagram" src={src} class="w-full" style={{ aspectRatio: 1.6 }} />;
-      }}
+    <View class="w-full">
+      {() => (drawn() && !failed() ? null : <Code block={props.block} />)}
+      {() =>
+        failed() ? null : (
+          // As wide as the picture where the column has that much, so a message that fits its content makes room.
+          <View
+            testID={drawn() ? "diagram" : "drawing"}
+            class={drawn() ? "max-w-full overflow-hidden" : "h-0 w-full overflow-hidden"}
+            style={drawn() ? { width: natural() } : undefined}
+            onLayout={({ bounds }) => room.set(bounds.size.width)}
+          >
+            <MermaidDiagram
+              code={props.block.code}
+              theme="base"
+              colors={style().colors}
+              customCss={style().customCss}
+              transparent
+              scrollable={false}
+              fit="contain"
+              maxWidth={room()}
+              label=""
+              onRender={({ width }) => {
+                natural.set(width);
+                pictures.push({ ground: style().colors.bg, ink: style().colors.fg });
+              }}
+              onError={({ kind }) => {
+                failed.set(true);
+                pictures.push({ refused: kind });
+              }}
+            />
+          </View>
+        )
+      }
     </View>
   );
 }
+
+/** The ground and the ink of each picture as it was drawn, and why one was refused, for a check of the page: a headless run draws no pixels. */
+export const pictures: ({ readonly ground: string; readonly ink: string } | { readonly refused: string })[] = [];
 
 /** How often the page made its parts, for a check of the page to count: an event of the reply makes none of them again. */
 export const builds = { list: 0, header: 0, toolbar: 0, foot: 0, rows: 0, actions: 0, notice: 0, strip: 0 };
@@ -182,7 +219,15 @@ export async function selectedTexts(): Promise<readonly string[]> {
 }
 
 /** Markdown as the chat shows it: headings, lists, code, mermaid diagrams and review findings. */
-export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean; readonly env?: ChipEnv; readonly rootClass?: string }) {
+export function Markdown(props: {
+  readonly text: string;
+  readonly streaming?: boolean;
+  readonly quiet?: boolean;
+  readonly env?: ChipEnv;
+  readonly rootClass?: string;
+  /** What it stands on, when that is not the sheet: a picture takes its colors for that ground. */
+  readonly ground?: DiagramGround;
+}) {
   const rootClass =
     props.rootClass !== undefined
       ? props.rootClass
@@ -215,9 +260,9 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
       renderCodeBlock={(block) => {
         if (props.streaming !== true && isFindings(block)) {
           const parsed = parseFindings(block.code);
-          if (parsed !== undefined) return <FindingsList findings={parsed} {...(props.env === undefined ? {} : { env: props.env })} />;
+          if (parsed !== undefined) return <FindingsList findings={parsed} {...(props.env === undefined ? {} : { env: props.env })} {...(props.ground === undefined ? {} : { ground: props.ground })} />;
         }
-        return props.streaming !== true && isDiagram(block) ? <Diagram block={block} /> : <Code block={block} />;
+        return props.streaming !== true && isDiagram(block) ? <Diagram block={block} ground={props.ground ?? "sheet"} /> : <Code block={block} />;
       }}
     />
   );
@@ -688,7 +733,7 @@ function MessageRow(props: {
       <View class="w-full gap-[calc(var(--u)*12)]">
         {brief}
         <View testID={`message:${message.id}`} class="max-w-[490px] self-end gap-[calc(var(--u)*6)] rounded-(--radius-16) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*10)]">
-          <Markdown text={split.text} {...(props.env === undefined ? {} : { env: props.env })} />
+          <Markdown text={split.text} ground="fill" {...(props.env === undefined ? {} : { env: props.env })} />
           <SentFiles client={props.client} chat={props.chat} message={message} />
         </View>
       </View>
@@ -716,7 +761,7 @@ function MessageRow(props: {
                 const fade = opened ? revealed(foldKey)?.style : undefined;
                 return (
                   <View style={fade}>
-                    <Markdown text={fold.foldable && !opened ? fold.preview : split.text} {...(props.env === undefined ? {} : { env: props.env })} />
+                    <Markdown text={fold.foldable && !opened ? fold.preview : split.text} ground="fill" {...(props.env === undefined ? {} : { env: props.env })} />
                   </View>
                 );
               }}

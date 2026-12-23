@@ -9,6 +9,7 @@ import {
   BUN_VERSION,
   buildEnvironment,
   installPackages,
+  mermaidModule,
   noticesText,
   placeBun,
   reachablePackages,
@@ -66,7 +67,7 @@ describe("the packages of a release", () => {
     const modules = join(server, "node_modules");
     writePackage(join(modules, "with-file"), { name: "with-file", version: "1.0.0", license: "ISC" }, "The ISC text of with-file\n");
     writePackage(join(modules, "without"), { name: "without", version: "2.0.0", license: "MIT", author: { name: "An Author" } });
-    const notices = noticesText(server, "bun's notices", ["the library's licence"]);
+    const notices = noticesText(server, "bun's notices", ["the library's licence"], []);
     for (const part of ["bun's notices", "the library's licence", "## with-file 1.0.0 (ISC)", "The ISC text of with-file", "## without 2.0.0 (MIT)", "author: An Author", "## The MIT licence", "Permission is hereby granted"]) {
       expect(notices).toContain(part);
     }
@@ -75,17 +76,29 @@ describe("the packages of a release", () => {
   test("Bun's copyright line and the MIT text stand under Bun's heading, though no package brings them", async () => {
     const server = await tempRoot();
     mkdirSync(join(server, "node_modules"));
-    const notices = noticesText(server, "bun's notices", []);
+    const notices = noticesText(server, "bun's notices", [], []);
     const bun = notices.slice(notices.indexOf(`# Bun ${BUN_VERSION}`), notices.indexOf("# The tailscale library"));
     for (const part of ["Copyright (c) the authors of Bun", "Permission is hereby granted, free of charge", 'THE SOFTWARE IS PROVIDED "AS IS"', "bun's notices"]) {
       expect(bun).toContain(part);
     }
   });
 
+  test("the notices name the app's Mermaid package at the commit its lock file pins, with its licence", async () => {
+    const server = await tempRoot();
+    mkdirSync(join(server, "node_modules"));
+    const repo = join(import.meta.dir, "..", "..");
+    const module = mermaidModule(readFileSync(join(repo, "desktop", "app", "nsh.lock"), "utf8"), readFileSync(join(repo, "scripts", "notices", "nsh-mermaid-LICENSE"), "utf8"));
+    const notices = noticesText(server, "", [], [module]);
+    for (const part of ["# nsh-mermaid 0.8.0 (Apache-2.0), built into the app", "https://github.com/hisea/nsh-mermaid-2fa0 at 68a7d903ec8b539c15cb810fad928c7e388b7fe4", "Apache License", "TERMS AND CONDITIONS FOR USE"]) {
+      expect(notices).toContain(part);
+    }
+    expect(() => mermaidModule(JSON.stringify({ packages: [] }), "")).toThrow("pins no nsh-mermaid commit");
+  });
+
   test("one with no licence file and no standard text stops the build", async () => {
     const server = await tempRoot();
     writePackage(join(server, "node_modules", "closed"), { name: "closed", version: "1.0.0", license: "SEE LICENSE IN README" });
-    expect(() => noticesText(server, "", [])).toThrow("closed 1.0.0 has no licence file");
+    expect(() => noticesText(server, "", [], [])).toThrow("closed 1.0.0 has no licence file");
   });
 });
 

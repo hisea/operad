@@ -395,11 +395,6 @@ export function isDiagram(block: { readonly language?: string }): boolean {
   return block.language?.toLowerCase() === "mermaid";
 }
 
-/** An SVG as the source of an image. */
-export function svgSource(svg: string): string {
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
-
 // How long a reply took: "45s", "3m 48s", "1h 5m"; whole seconds, "<1s" under half a second.
 export function formatTook(ms: number): string {
   const total = Math.round(ms / 1000);
