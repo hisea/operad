@@ -51,4 +51,4 @@ When it ends, its worktree is removed, but for one with changes that were not co
 
 On a Mac, an opened task of a project has the button **Open in editor** on its bar. It opens the task's folder in the app chosen under **Settings**, **Editor**; with none chosen it opens that page. It works while an agent works in the folder.
 
-The button is there only when the folder is on this Mac: not for a task on a [worker node](worker-nodes.md), not when the app is paired with another computer's server or reaches this one over the tailnet or the network, and not once the folder is gone after the task ended.
+The button works only when the folder is on this Mac. When the folder is on another machine, for a task on a [worker node](worker-nodes.md) or when the app is paired with another computer's server or reaches this one over the tailnet or the network, the button is dimmed, takes no press and its tooltip says **The folder is on another machine**. There is no button when there is no folder: before it is made, and once it is gone after the task ended.

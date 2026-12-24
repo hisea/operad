@@ -72,6 +72,7 @@ import { statSync } from "node:fs";
 import { agentQueueNode } from "../projects/node-agent.ts";
 import type { Store } from "../store/index.ts";
 import { execRuns } from "../tasks/exec-link.ts";
+import { nodeFolderMade } from "../tasks/node-folders.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { replyToTask } from "../tasks/reply.ts";
 import { noteLine, scheduleZone } from "./lines.ts";
@@ -1054,17 +1055,26 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
 }
 
 /**
- * The folder of a project task on this machine: its worktree, or the one it reads (a review, `treeOf`). None for a
- * bot's task, for a folder that is not there, and for work done on a worker node, whose folder is on that machine.
+ * What the task read says of a project task's folder: the worktree, or the one it reads (a review, `treeOf`). Its path
+ * only when it is on this machine and the request is too; `folderElsewhere` when it is there but on another machine
+ * than the one that asks, a worker node's included. Nothing for a bot's task and for a folder that is not there.
  */
-function taskFolder(tasks: Tasks, project: ServedProject | undefined, task: Task): string | undefined {
-  if (project === undefined) return undefined;
+function taskFolder(
+  options: ResourcesOptions,
+  tasks: Tasks,
+  project: ServedProject | undefined,
+  task: Task,
+  local: boolean,
+): { readonly folder?: string; readonly folderElsewhere?: true } {
+  if (project === undefined) return {};
   const owner = task.review?.of ?? task.treeOf ?? task.id;
   const settings = project.projects.settings();
   const onNode = [task, tasks.get(owner)].some((one) => one !== undefined && agentQueueNode(settings, one.rules.queue) !== undefined);
-  if (onNode) return undefined;
+  // A link that only reads and a review on a node have a folder of their own there; a link that writes has the chain's.
+  if (onNode) return [task.id, owner].some((one) => nodeFolderMade(options.store, one)) ? { folderElsewhere: true } : {};
   const path = project.projects.worktreePath(owner);
-  return statSync(path, { throwIfNoEntry: false })?.isDirectory() === true ? path : undefined;
+  if (statSync(path, { throwIfNoEntry: false })?.isDirectory() !== true) return {};
+  return local ? { folder: path } : { folderElsewhere: true };
 }
 
 function readTask(input: HandlerInput, options: ResourcesOptions): Json {
@@ -1086,7 +1096,7 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
     ),
     ...optional("asks", asked),
     // A path of this machine: only an app on it can use one, so a request from elsewhere is told none.
-    ...optional("folder", input.local ? taskFolder(tasks, project, task) : undefined),
+    ...taskFolder(options, tasks, project, task, input.local),
     ...(execRuns(task) ? { mayAccept: true } : {}),
     after: [...task.rules.after],
     checks: [...task.rules.checks],

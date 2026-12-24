@@ -13,6 +13,7 @@
  * - `answer <task> <choice>`: answers the task's open question; `asks <task>` is
  *   said when one is put to the person.
  * - `chat <task>`: prints `chat <task> <json>` with the task's messages.
+ * - `made <folder>`: prints `made <folder> <true|false>`, whether the server holds that a node has that folder.
  * - `fire <ms>`: ends the waits of that length, which no real time ends.
  * - `stop`: stops the runner as the server does, then ends.
  */
@@ -23,6 +24,7 @@ import { ClaudeAdapter, PiAdapter, openRunner, openStore, type AgentsSettings, t
 import { createJoinCode, loadServerKey, removeNodeKey } from "../../src/connection/node-keys.ts";
 import { startNodeLink } from "../../src/connection/node-link.ts";
 import { systemClock } from "../../src/platform/process-group.ts";
+import { nodeFolderMade } from "../../src/tasks/node-folders.ts";
 
 const home = process.env.NODE_TEST_HOME ?? "";
 const repo = process.env.NODE_TEST_REPO ?? "";
@@ -124,6 +126,7 @@ async function command(line: string): Promise<void> {
     if (question === undefined) throw new Error("no question is open");
     await runner.chats.answerQuestion(id, question.id, { choices: [text] });
   }
+  else if (verb === "made") say(`made ${id} ${nodeFolderMade(store, id)}`);
   else if (verb === "chat") say(`chat ${id} ${JSON.stringify(await runner.chats.messages(id))}`);
   else if (verb === "stop") {
     await runner.stop();

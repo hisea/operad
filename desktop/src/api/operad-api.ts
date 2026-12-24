@@ -707,6 +707,13 @@ export interface TaskDetail {
    * node, for a bot's task, and from older servers.
    */
   readonly folder?: string;
+  /**
+   * True, in place of folder, when the task's folder is there but on another machine than the
+   * one that asks: the request comes from another machine than the server's, or the task's
+   * agent works on a worker node, where the folder was made and not removed as far as the
+   * server knows. Absent otherwise and from older servers.
+   */
+  readonly folderElsewhere?: boolean;
   readonly reports: readonly Report[];
   readonly result?: string;
   readonly check?: CheckResult;

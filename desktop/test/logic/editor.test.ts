@@ -5,11 +5,13 @@ import {
   EditorChoice,
   editorFrom,
   editorState,
+  folderButton,
   folderToOpen,
   KNOWN_EDITORS,
   pressOf,
   type Editor,
   type EditorState,
+  type FolderButton,
 } from "../../src/logic/editor";
 import { editorOf, withEditor } from "../../src/logic/settings";
 import { setWordsLanguage, WORDS } from "../../src/logic/words";
@@ -32,6 +34,23 @@ test("the button is there only for an absolute folder the server named, on a Mac
     ["/p/t1", "windows", undefined],
   ];
   for (const [folder, platform, shown] of rows) expect([folder, platform, folderToOpen(folder, platform)]).toEqual([folder, platform, shown]);
+});
+
+test("the button opens a folder on this Mac, takes no press for one on another machine, and else is not there", () => {
+  const open = { kind: "open", folder: "/p/t1" } as const;
+  const elsewhere = { kind: "elsewhere" } as const;
+  const none = { kind: "none" } as const;
+  const rows: readonly (readonly [string | undefined, boolean | undefined, string, FolderButton])[] = [
+    ["/p/t1", undefined, "macos", open],
+    [undefined, true, "macos", elsewhere],
+    [undefined, false, "macos", none],
+    [undefined, undefined, "macos", none],
+    ["", undefined, "macos", none],
+    [undefined, true, "linux", none],
+    [undefined, true, "windows", none],
+    ["/p/t1", undefined, "linux", none],
+  ];
+  for (const [folder, away, platform, button] of rows) expect([folder, away, platform, folderButton(folder, away, platform)]).toEqual([folder, away, platform, button]);
 });
 
 test("a press with no editor opens Settings; with one, `open` gets the folder as one argument of a list", () => {

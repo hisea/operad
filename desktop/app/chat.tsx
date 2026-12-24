@@ -1083,7 +1083,7 @@ export function ChatPage(props: ChatPageProps) {
     },
     check: () => detail()?.check,
     mayAccept: () => detail()?.mayAccept === true,
-    editor: { folder: () => detail()?.folder, settings: () => props.go({ page: "settings", section: "editor" }) },
+    editor: { folder: () => detail()?.folder, elsewhere: () => detail()?.folderElsewhere, settings: () => props.go({ page: "settings", section: "editor" }) },
     dependents: () => dependents(),
     client,
     onChange: (changed) => session.taskChanged(changed),

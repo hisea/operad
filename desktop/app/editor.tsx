@@ -54,24 +54,29 @@ export const openInEditor = (folder: string) => choice.open(folder);
 export function EditorButton(props: {
   readonly taskId: string;
   readonly onPress: () => void;
+  /** The folder is on another machine: the button is drawn disabled, takes no press and says why. */
+  readonly elsewhere?: boolean;
   /** The last thing of the toolbar: it ends on the edge, as the More dots do. */
   readonly edge?: ToolbarEdge;
 }) {
   const hovered = signal(false);
   const focused = signal(false);
-  const tone = () => (hovered() ? "ink" : focused() && inputModality() === "keyboard" ? "mid" : "weak");
+  const off = () => props.elsewhere === true;
+  const tone = () => (off() ? "weak" : hovered() ? "ink" : focused() && inputModality() === "keyboard" ? "mid" : "weak");
   return (
     <BaseButton
       testID={`editor:${props.taskId}`}
       accessibilityLabel={WORDS.openInEditor}
-      tooltip={<Text class="text-xs text-ink">{WORDS.openInEditor}</Text>}
+      accessibilityDescription={off() ? WORDS.folderElsewhere : undefined}
+      tooltip={<Text class="text-xs text-ink">{off() ? WORDS.folderElsewhere : WORDS.openInEditor}</Text>}
+      disabled={off()}
       onPress={props.onPress}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
       style={edgeOn(props.edge) ? [FILL, { marginRight: scaled(ICON_END_SHIFT, interfaceScale()) }] : FILL}
-      class="size-(--size-control) shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+      class={`size-(--size-control) shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${off() ? "opacity-45" : "hover:bg-fill"}`}
     >
       {() => {
         const shown = tone();

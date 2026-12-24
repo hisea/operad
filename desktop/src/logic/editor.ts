@@ -1,5 +1,5 @@
 // Opening a task's folder in an editor (boards TaskEditor*, SettingsEditor*): which editors are offered, which one
-// is chosen, when the task's bar has the button and what a press does. The choice is kept in desktop.json as
+// is chosen, when the task's bar has the button, when it takes no press and what a press does. The choice is kept in desktop.json as
 // `editor` (./settings.ts). The app's calls (the system's register of apps, its panel, `open`) are given in, so a
 // test starts nothing.
 import { cleanLine, cleanName } from "./untrusted";
@@ -32,11 +32,24 @@ export function editorFrom(value: unknown): Editor | undefined {
 }
 
 /**
- * The folder the button opens, or none, and then no button: the server names a folder only when it is on its own
- * machine and there, and `open` is macOS's. Only an absolute path is a path: it can never read as a flag.
+ * The folder the button opens, or none: the server names a folder only when it is on its own machine and there,
+ * and `open` is macOS's. Only an absolute path is a path: it can never read as a flag.
  */
 export function folderToOpen(folder: string | undefined, platform: string): string | undefined {
   return platform === "macos" && folder !== undefined && folder.startsWith("/") ? folder : undefined;
+}
+
+/** The button of the opened task's bar: one that opens, one that takes no press, or none. */
+export type FolderButton =
+  | { readonly kind: "open"; readonly folder: string }
+  | { readonly kind: "elsewhere" }
+  | { readonly kind: "none" };
+
+/** `elsewhere` is the server's word that the folder is there but on another machine; an older server says nothing. */
+export function folderButton(folder: string | undefined, elsewhere: boolean | undefined, platform: string): FolderButton {
+  const path = folderToOpen(folder, platform);
+  if (path !== undefined) return { kind: "open", folder: path };
+  return platform === "macos" && elsewhere === true ? { kind: "elsewhere" } : { kind: "none" };
 }
 
 /** What is chosen and what can be: an editor removed since counts as none chosen. */

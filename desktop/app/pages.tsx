@@ -45,7 +45,7 @@ import { taskReasonText } from "../src/logic/serverlines";
 import { MENU_ITEM_CLASS } from "./choiceitem";
 import { MENU_ITEM } from "../src/logic/menurow";
 import { EditorButton, openInEditor } from "./editor";
-import { folderToOpen } from "../src/logic/editor";
+import { folderButton } from "../src/logic/editor";
 import { tasksQuery } from "../src/logic/projecttasks";
 import { AskButton, type AskedBot } from "./askbutton";
 import { putAbout } from "./askbot";
@@ -539,8 +539,8 @@ export function useTaskControls(options: {
   readonly check?: () => CheckResult | undefined;
   /** Whether the person may end a working chain now, as its detail says. */
   readonly mayAccept?: () => boolean;
-  /** The opened task's bar only: the task's folder as its detail names it, and the way to Settings at Editor. */
-  readonly editor?: { readonly folder: () => string | undefined; readonly settings: () => void };
+  /** The opened task's bar only: what its detail says of the task's folder, and the way to Settings at Editor. */
+  readonly editor?: { readonly folder: () => string | undefined; readonly elsewhere: () => boolean | undefined; readonly settings: () => void };
   readonly dependents?: () => readonly TaskSummary[];
   readonly client: OperadClient;
   readonly onChange: (task: TaskSummary) => void;
@@ -587,13 +587,13 @@ export function useTaskControls(options: {
     });
   }
 
-  // The folder the bar's button opens; none, and no button, when the server names none.
-  const folder = (): string | undefined => folderToOpen(options.editor?.folder(), platform.os);
+  // The bar's button: it opens the folder the server names, takes no press for one on another machine, or is not there.
+  const editorButton = () => folderButton(options.editor?.folder(), options.editor?.elsewhere(), platform.os);
   const openFolder = (): void => {
-    const path = folder();
-    if (path === undefined) return;
+    const button = editorButton();
+    if (button.kind !== "open") return;
     refusal.set(undefined);
-    void openInEditor(path).then((result) => {
+    void openInEditor(button.folder).then((result) => {
       if (result.kind === "settings") options.editor?.settings();
       else if (result.kind === "failed") refusal.set(result.line);
     });
@@ -602,7 +602,8 @@ export function useTaskControls(options: {
   const toolbarActions = (): JSX.Element | null => {
     const task = options.task();
     const available = actionsOf(task);
-    const editorShown = folder() !== undefined;
+    const editor = editorButton().kind;
+    const editorShown = editor !== "none";
     if (available.length === 0 && !editorShown) return null;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("moveToFront")) {
@@ -616,7 +617,9 @@ export function useTaskControls(options: {
     const lastIsDots = !available.includes("runChecksAgain") && !doneShown;
     return (
       <View class="flex-row items-center gap-[calc(var(--u)*6)]">
-        {editorShown ? <EditorButton taskId={task.id} onPress={openFolder} edge={lastIsDots && moreItems.length === 0} /> : null}
+        {editorShown ? (
+          <EditorButton taskId={task.id} onPress={openFolder} elsewhere={editor === "elsewhere"} edge={lastIsDots && moreItems.length === 0} />
+        ) : null}
         <MoreMenu taskId={task.id} items={moreItems} edge={lastIsDots} />
         {available.includes("runChecksAgain") ? (
           <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={calls.runChecksAgain} />
@@ -1325,6 +1328,7 @@ function InboxTaskSheet(props: {
   // The folder of the task, from its detail: cleared when another task is shown or a read fails, and kept while the
   // same task is only read again.
   const folder = signal<string | undefined>(undefined);
+  const elsewhere = signal<boolean | undefined>(undefined);
   const readAt = computed(() => {
     const task = currentTask();
     return task === undefined ? undefined : `${task.id}:${task.updatedAt}`;
@@ -1336,18 +1340,24 @@ function InboxTaskSheet(props: {
     if (at === undefined || task === undefined) {
       folderTask = undefined;
       folder.set(undefined);
+      elsewhere.set(undefined);
       return;
     }
     if (task.id !== folderTask) {
       folderTask = task.id;
       folder.set(undefined);
+      elsewhere.set(undefined);
     }
     void props.client.readTask(task.id).then(
       (detail) => {
-        if (untracked(readAt) === at) folder.set(detail.folder);
+        if (untracked(readAt) !== at) return;
+        folder.set(detail.folder);
+        elsewhere.set(detail.folderElsewhere);
       },
       () => {
-        if (untracked(readAt) === at) folder.set(undefined);
+        if (untracked(readAt) !== at) return;
+        folder.set(undefined);
+        elsewhere.set(undefined);
       },
     );
   });
@@ -1357,7 +1367,7 @@ function InboxTaskSheet(props: {
       ? undefined
       : useTaskControls({
           task: () => currentTask() ?? initialTask,
-          editor: { folder: () => folderNow(), settings: () => props.go({ page: "settings", section: "editor" }) },
+          editor: { folder: () => folderNow(), elsewhere: () => elsewhere(), settings: () => props.go({ page: "settings", section: "editor" }) },
           check: () => props.checkOf(currentTask() ?? initialTask),
           dependents: () => props.dependentsOf(initialTask.id),
           client: props.client,
