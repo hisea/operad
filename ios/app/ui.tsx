@@ -47,6 +47,20 @@ export function ReconnectingLine(props: { readonly text: string }) {
   );
 }
 
+/** A group of rows on `well`, radius 20. */
+export function Block(props: { readonly children: JSX.Element; readonly testID?: string }) {
+  return (
+    <View testID={props.testID} class="rounded-(--radius-20) bg-well p-1">
+      {props.children}
+    </View>
+  );
+}
+
+/** The line between two rows of a group; it starts at the row's text. */
+export function Hairline() {
+  return <View testID="hairline" class="mx-4 h-px bg-ink/9" />;
+}
+
 /** A group's heading: its name (16px, semibold) and how many rows it has. */
 export function GroupHeading(props: { readonly text: string; readonly count?: number; readonly testID?: string; readonly below?: string }) {
   return (
