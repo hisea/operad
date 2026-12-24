@@ -26,7 +26,7 @@ To remove one, ask a bot too. The folder and its files stay. A project with a ta
 
 With no file, a project has one queue, `default`, that runs one task at a time, with the agents named in `agents.json`; a file that names none means claude, pi and codex. With no `agents.json`, those of claude, pi, codex, grok and agy that are installed and logged in work on it; see [Agents and queues](queues.md). It has no checks, and each task waits for the person to accept it.
 
-Every field is in [Project settings](settings-project.md), with what only the person may change. A session with the settings tools can propose the rest: see [Lead tasks from an agent session](lead.md).
+To change a setting, a person asks their bot in the app. Every field, and what only the person may change, is in [Project settings](settings-project.md).
 
 ## Its page
 

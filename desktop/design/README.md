@@ -489,4 +489,4 @@ removed. The "New bot" card of `Setup` is out of date.
   `PhoneFirstChat*`.
 
 As built (`app/pages.tsx`, `app/askbutton.tsx`): the pill Scheduled stands beside the three where the server lists
-scheduled tasks, as on Tasks.
+scheduled tasks, as on Tasks. The board draws no such pill there; the owner keeps it (2026-12-23).
