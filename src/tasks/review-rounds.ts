@@ -32,7 +32,7 @@ import {
 } from "./chain-run.ts";
 import { latestAutomaticReviewOf, reviewLinkToOpen, waitsForReview } from "./links.ts";
 import type { Task, Tasks } from "./types.ts";
-import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
+import { isWaitingReason, REVIEW_UNREADABLE, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import type { ServedProjects } from "./served-projects.ts";
 import { oneVisibleLine } from "./one-line.ts";
 
@@ -235,7 +235,7 @@ export class ReviewRounds {
     const latest = latestAutomaticReviewOf(this.tasks.view().namersOf(reviewed.id), reviewed.id);
     if (latest === undefined || latest.id !== task.id) return;
     if (findings === undefined) {
-      this.tasks.reviewWait(reviewed.id, "review gave no findings");
+      this.tasks.reviewWait(reviewed.id, REVIEW_UNREADABLE);
       return;
     }
     const majors = findings.filter(

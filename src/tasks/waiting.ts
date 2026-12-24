@@ -7,6 +7,14 @@
 /** The reason of a task that waits for the person to accept it. */
 export const WAITING_FOR_ACCEPTANCE = "waiting for you to accept the task";
 
+/** The reason of a task whose review ended without findings the server can read. */
+export const REVIEW_UNREADABLE = "the review's answer could not be read";
+
+/** A stored reason in today's words: tasks stored before a reason was renamed keep the old text. */
+export function currentReason(reason: string): string {
+  return reason === "review gave no findings" ? REVIEW_UNREADABLE : reason;
+}
+
 /** The four built-in kinds, by the names a person sees. */
 const BUILTIN_KIND_NAMES: Readonly<Record<string, string>> = {
   code: "Code",

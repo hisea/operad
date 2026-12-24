@@ -1220,7 +1220,9 @@ describe("the codes and data of task waiting reasons", () => {
       detail: "the command exited 1",
     });
     expect(taskReasonLine("review is clean")).toEqual({ code: "review-is-clean", text: "review is clean" });
-    expect(taskReasonLine("review gave no findings")).toEqual({ code: "review-gave-no-findings", text: "review gave no findings" });
+    const unreadable = { code: "review-gave-no-findings", text: "the review's answer could not be read" };
+    expect(taskReasonLine("the review's answer could not be read")).toEqual(unreadable);
+    expect(taskReasonLine("review gave no findings")).toEqual(unreadable);
     expect(taskReasonLine("review found major problems 2 times")).toEqual({
       code: "review-found-major-problems",
       text: "review found major problems 2 times",

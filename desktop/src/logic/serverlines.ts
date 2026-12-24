@@ -14,7 +14,7 @@ const zh = {
   waitingForConfirmation: "等待确认",
   waitingToMerge: "等待合并",
   reviewClean: "审查没有问题",
-  reviewNoFindings: "审查没有给出问题",
+  reviewNoFindings: "无法读取审查结果",
   reviewCouldNotOpen: "审查无法打开",
   reviewClosed: "审查已关闭",
   reviewStopped: "审查已停止",

@@ -229,6 +229,14 @@ describe("one in-memory copy of the tasks", () => {
     store.close();
   });
 
+  test("a reason stored in its old words is read in today's", async () => {
+    const { store, tasks } = await setup();
+    const task = open(tasks);
+    saveTask(store, { ...task, reason: "review gave no findings" }, "test:old-reason");
+    expect(tasks.get(task.id)?.reason).toBe("the review's answer could not be read");
+    store.close();
+  });
+
   test("tasks are listed in id order and filtered by their stored fields", async () => {
     const { store, tasks } = await setup();
     const ids = ["b", "a", "c"].map((id) =>

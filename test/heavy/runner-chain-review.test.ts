@@ -119,7 +119,7 @@ describe("a chain's review link", () => {
       commits(await w.adapter.session(), "a.txt", "Written.");
       says(await w.adapter.session(), "Looks fine.");
       const waiting = await w.waiting(task.id);
-      expect(waiting.reason).toBe("review gave no findings");
+      expect(waiting.reason).toBe("the review's answer could not be read");
       expect(w.links(task.id).at(-1)).toBe("3 review failed");
     });
   });

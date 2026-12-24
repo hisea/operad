@@ -7,6 +7,7 @@
 
 import { localZone } from "../tasks/schedule.ts";
 import type { Task } from "../tasks/types.ts";
+import { currentReason, REVIEW_UNREADABLE } from "../tasks/waiting.ts";
 
 export interface ServerLine {
   readonly code: string;
@@ -268,7 +269,8 @@ function claudeDownloadLine(text: string): ServerLine | undefined {
 }
 
 /** The waiting reason of a task as a line a person reads, with the schedule's zone when it is not this computer's. */
-export function taskReasonLine(reason: string, zone?: string): ServerLine {
+export function taskReasonLine(stored: string, zone?: string): ServerLine {
+  const reason = currentReason(stored);
   const zoned = zone === undefined ? {} : { zone };
   const fixed = fixedTaskLine(reason);
   if (fixed !== undefined) return fixed;
@@ -287,7 +289,7 @@ export function taskReasonLine(reason: string, zone?: string): ServerLine {
       return line("waiting-to-merge", reason);
     case "review is clean":
       return line("review-is-clean", reason);
-    case "review gave no findings":
+    case REVIEW_UNREADABLE:
       return line("review-gave-no-findings", reason);
     case "review could not be opened":
       return line("review-could-not-be-opened", reason);

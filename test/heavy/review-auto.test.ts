@@ -405,7 +405,7 @@ describe("automatic review", () => {
           found.state === "pending" && found.reason !== "waiting for you to accept the task",
       );
       expect(waited.state).toBe("pending");
-      expect(waited.reason).toBe("review gave no findings");
+      expect(waited.reason).toBe("the review's answer could not be read");
       expect(waited.accepted).toBe(false);
       expect(waited.merged).toBe(-1);
       expect(waited.messages).toHaveLength(1);
@@ -608,7 +608,7 @@ describe("automatic review", () => {
         task.id,
         (found) => found.state === "pending" && found.reason !== "waiting for you to accept the task",
       );
-      expect(waited.reason).toBe("review gave no findings");
+      expect(waited.reason).toBe("the review's answer could not be read");
       expect(waited.messages).toHaveLength(1);
       expect(w.runner.tasks.get(review.id)?.findings).toBeUndefined();
     } finally {
