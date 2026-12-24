@@ -1024,8 +1024,8 @@ test("a click on the tray icon opens the panel under it, a second one closes it,
   const state = app.window("menubar-panel").state();
   // It hangs under the icon: the card's top is the icon's bottom and a gap, the window starts the margin above it.
   expect(state?.bounds.origin.y).toBe(24);
-  expect(state?.bounds.origin.x).toBe(640 - 392 / 2 - 24);
-  expect(state?.bounds.size.width).toBe(392 + 2 * 24);
+  expect(state?.bounds.origin.x).toBe(640 - 408 / 2 - 24);
+  expect(state?.bounds.size.width).toBe(408 + 2 * 24);
   // Opening the panel reads the usage again, and it shows what it has.
   await app.waitUntil(() => w.usageReads > reads);
   await app.waitFor("id:agent:claude");
