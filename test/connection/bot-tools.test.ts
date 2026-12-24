@@ -32,11 +32,13 @@ const BOT_TOOLS = [
   "pause_scheduled",
   "propose_mcp_server",
   "propose_memory_change",
+  "propose_settings_change",
   "propose_skill_change",
   "queue_status",
   "read_manual",
   "read_memory_file",
   "read_memory_result",
+  "read_project_settings",
   "read_task",
   "remove_project",
   "rename_task",
@@ -60,7 +62,7 @@ async function toolNames(f: Fixture, token: string): Promise<string[]> {
 }
 
 describe("the tools of a bot's session", () => {
-  test("are exactly these: the ones that read and open tasks, talk to them, close them and keep their schedules, the five that search its own memory and propose changes to it and a tool server of another maker, the two that read and write its own memory when the person says so, and the two that read the user manual", async () => {
+  test("are exactly these: the ones that read and open tasks, talk to them, close them and keep their schedules, the five that search its own memory and propose changes to it and a tool server of another maker, the two that read and write its own memory when the person says so, the two that add and remove projects, the two that read a project's settings and propose a change to them, and the two that read the user manual", async () => {
     const f = await fixture();
     expect(await toolNames(f, botToken(f))).toEqual(BOT_TOOLS);
     await f.stop();
@@ -73,8 +75,6 @@ describe("the tools of a bot's session", () => {
       "accept_task",
       "dismiss_findings",
       "answer_question",
-      "read_project_settings",
-      "propose_settings_change",
       "open_review",
       "report_on_task",
       "move_task_to_front",
@@ -98,7 +98,7 @@ describe("the tools of a bot's session", () => {
     expect(await toolNames(f, named)).toContain("accept_task");
     expect(await toolNames(f, named)).toContain("propose_settings_change");
     const real = botToken(f);
-    expect(await toolNames(f, real)).not.toContain("propose_settings_change");
+    expect(await toolNames(f, real)).not.toContain("accept_task");
     await f.stop();
   });
 
@@ -339,6 +339,18 @@ describe("the credential of a bot's session", () => {
     expect(verifySessionToken(f.store, token)?.bot).toBe("ada");
     newer?.end();
     expect(existsSync(join(directory, files[0] ?? ""))).toBe(false);
+    await f.stop();
+  });
+
+  test("lists the two settings tools for a session of the bot's chat and not for one of its tasks", async () => {
+    const { f, options } = await issued();
+    for (const [chat, listed] of [[undefined, true], ["261219-abcd", false]] as const) {
+      const tools = issueBotTools(options, "ada", chat);
+      for (const name of ["read_project_settings", "propose_settings_change"]) {
+        expect(tools?.operad.tools?.includes(name), `${chat} ${name}`).toBe(listed);
+      }
+      tools?.end();
+    }
     await f.stop();
   });
 

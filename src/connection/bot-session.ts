@@ -15,7 +15,7 @@ import type { AgentOperadServer } from "../agents/index.ts";
 import { botOfApartChat, botOfChat } from "../bots/index.ts";
 import type { Store } from "../store/index.ts";
 import { createSessionToken, revokeSessionToken, verifySessionToken } from "./tokens.ts";
-import { BOT_TOOL_NAMES, REVIEW_TOOL_NAMES } from "./tool-names.ts";
+import { BOT_TOOL_NAMES, REVIEW_TOOL_NAMES, SETTINGS_TOOL_NAMES } from "./tool-names.ts";
 
 /** What a bot's session id starts with; no chat or project id has the colon. */
 export const BOT_SESSION_PREFIX = "bot:";
@@ -108,7 +108,7 @@ export function issueBotTools(
     ? REVIEW_TOOL_NAMES
     : ownChat
       ? BOT_TOOL_NAMES
-      : BOT_TOOL_NAMES.filter((name) => name !== "doctor");
+      : BOT_TOOL_NAMES.filter((name) => name !== "doctor" && !SETTINGS_TOOL_NAMES.includes(name));
   return {
     operad: {
       command: bridge.command,
