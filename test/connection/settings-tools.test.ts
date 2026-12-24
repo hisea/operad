@@ -62,32 +62,48 @@ async function pendingIn(chats: Chats, chat: string) {
 }
 
 describe("who is offered the tools", () => {
-  test("a session named after a bot's chat is; a lead outside, one named after a project, a bot's own session, a task's work agent and a review are not", async () => {
+  test("a session named after a bot's chat and a bot's own session are; a lead outside, one named after a project, a task's work agent, a bot's task session, its review and its Dreaming are not", async () => {
     const f = await world();
-    const own = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
-    const task = createSessionToken(f.store, { session: "261219-abcd", projects: ["alpha"] }).token;
-    const review = createSessionToken(f.store, { session: "261219-abcd-2", projects: ["alpha"] }).token;
-    const project = createSessionToken(f.store, { session: "project-alpha", projects: ["alpha"] }).token;
+    const lead = (session: string) => () => createSessionToken(f.store, { session, projects: ["alpha"] }).token;
+    const bot = (session: string, task = false) => () =>
+      createSessionToken(f.store, { session, projects: [], bot: "helper", task }).token;
     const both = ["read_project_settings", "propose_settings_change"];
-    expect((await toolNames(f, f.token)).filter((name) => both.includes(name))).toEqual(both);
-    for (const token of [own, task, review, project, createSessionToken(f.store, { session: "lead", projects: ["alpha"] }).token]) {
-      expect(await toolNames(f, token)).not.toContain("read_project_settings");
-      expect(await toolNames(f, token)).not.toContain("propose_settings_change");
-      expect(await toolNames(f, token)).toContain("read_task");
+    // Each token is made right before it is used: a session has one, and a bot's chat and task session share the id.
+    const table = [
+      { token: () => f.token, offered: both },
+      { token: bot("bot:helper"), offered: both },
+      { token: bot("bot:helper.side"), offered: both },
+      { token: lead("261219-abcd"), offered: [] },
+      { token: lead("261219-abcd-2"), offered: [] },
+      { token: lead("project-alpha"), offered: [] },
+      { token: lead("lead"), offered: [] },
+      { token: bot("bot:helper", true), offered: [] },
+      { token: bot("review:helper"), offered: [] },
+      { token: bot("dreaming:helper"), offered: [] },
+    ];
+    for (const { token, offered } of table) {
+      expect((await toolNames(f, token())).filter((name) => both.includes(name))).toEqual(offered);
     }
   });
 
   test("a session that is not offered them cannot call them either", async () => {
     const f = await world();
-    const task = createSessionToken(f.store, { session: "261219-abcd", projects: ["alpha"] }).token;
-    const response = await post(f.server.url, task, {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "propose_settings_change", arguments: { changes: ['/defaultQueue = "pi"'] } },
-    });
-    const body = (await response.json()) as { error?: { message: string } };
-    expect(body.error?.message).toBe('unknown tool "propose_settings_change"');
+    for (const input of [
+      { session: "261219-abcd", projects: ["alpha"] },
+      { session: "bot:helper", projects: [], bot: "helper", task: true },
+    ]) {
+      const { token } = createSessionToken(f.store, input);
+      for (const name of ["read_project_settings", "propose_settings_change"]) {
+        const response = await post(f.server.url, token, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: { changes: ['/defaultQueue = "pi"'] } },
+        });
+        const body = (await response.json()) as { error?: { message: string } };
+        expect(body.error?.message).toBe(`unknown tool "${name}"`);
+      }
+    }
     expect((await pendingIn(f.chats, "bot-helper")).length).toBe(0);
   });
 });
@@ -197,6 +213,61 @@ describe("proposing", () => {
     expect(await refused(f, "propose_settings_change", { changes: ["/queues/pi/places = 2"] }, stray)).toBe(
       'there is no chat "bot-nobody" to ask the person in',
     );
+  });
+});
+
+describe("a bot's own session", () => {
+  const own = (f: Fixture, session = "bot:helper") =>
+    createSessionToken(f.store, { session, projects: [], bot: "helper" }).token;
+
+  test("proposes a change, the person answers in the bot's chat and the file is written", async () => {
+    const f = await world();
+    const before = f.text();
+    const token = own(f);
+    const { question } = await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, token);
+    expect(f.text()).toBe(before);
+    expect((await pendingIn(f.chats, f.chat)).map((item) => item.id)).toEqual([question as string]);
+    expect(await f.chats.answerQuestion(f.chat, question as string, { choices: [APPLY_CHOICE] })).toBe(true);
+    expect(f.text()).toBe(
+      before.replace('"pi":{"agents":["fake"],"places":1}', '"pi":{"agents":["fake"],"places":2}'),
+    );
+  });
+
+  test("asks in the chat beside its own where it was asked", async () => {
+    const f = await world();
+    f.chats.open({ id: "bot-helper.side", agent: "fake", folder: f.alpha.projectPath });
+    const token = own(f, "bot:helper.side");
+    await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, token);
+    expect((await pendingIn(f.chats, "bot-helper.side")).length).toBe(1);
+    expect(await pendingIn(f.chats, f.chat)).toEqual([]);
+  });
+
+  test("sees every project, so it must name one, and one that is not there is said", async () => {
+    const f = await world();
+    const token = own(f);
+    expect(await refused(f, "propose_settings_change", { changes: ["/queues/pi/places = 2"] }, token)).toBe("name the project");
+    expect(await refused(f, "read_project_settings", { project: "gamma" }, token)).toBe('there is no project "gamma"');
+    expect(await pendingIn(f.chats, f.chat)).toEqual([]);
+  });
+
+  test("cannot answer the question it asked", async () => {
+    const f = await world();
+    const before = f.text();
+    const token = own(f);
+    const { question } = await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, token);
+    expect(
+      await f.chats.answerQuestion(f.chat, question as string, { choices: [APPLY_CHOICE] }, { relayedBy: token }),
+    ).toBe(false);
+    const response = await post(f.server.url, token, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "answer_question", arguments: { task: f.chat, question: question as string, choice: APPLY_CHOICE } },
+    });
+    const body = (await response.json()) as { error?: { message: string } };
+    expect(body.error?.message).toBe('unknown tool "answer_question"');
+    expect(f.text()).toBe(before);
+    expect((await pendingIn(f.chats, f.chat)).length).toBe(1);
   });
 });
 

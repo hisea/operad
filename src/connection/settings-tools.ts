@@ -3,7 +3,8 @@
  * talking (design: no settings page): one reads the settings in force, the
  * other proposes one change. A proposal writes nothing: it asks the person a
  * question that shows before and after, and only the person's own answer
- * applies it (ADR 0002 D9). Offered only to a session named after a bot's chat.
+ * applies it (ADR 0002 D9). Offered to a bot's own session and to an operator's
+ * session named after a bot's chat (`offered.ts`).
  */
 
 import { randomUUID } from "node:crypto";
@@ -33,6 +34,7 @@ import {
   type SettingsChange,
 } from "../tasks/index.ts";
 import { botOfChat } from "../bots/index.ts";
+import { askingChat } from "./bot-own-tools.ts";
 import {
   list,
   optionalText,
@@ -61,7 +63,7 @@ export function applyQuestion(id: string, prompt: string) {
 /** Most changed lines of each side that a question shows; the rest is counted. */
 const SHOWN_LINES = 40;
 
-/** True for a session named after a bot's chat: the only ones that get these tools. */
+/** True for an operator's session named after a bot's chat; a bot's own session has its list in `tool-names.ts`. */
 export function offersSettingsTools(grant: SessionGrant): boolean {
   return grant.bot === undefined && botOfChat(grant.session) !== undefined;
 }
@@ -113,7 +115,9 @@ export function settingsQuestionText(
 
 async function proposeChange(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const project = projectOf(args, context);
-  const chat = context.grant.session;
+  // A bot's own session asks in the chat that started it; an operator's session is named after its chat.
+  const { bot, session } = context.grant;
+  const chat = bot === undefined ? session : await askingChat(context, bot);
   if ((await context.chats.get(chat)) === undefined) {
     throw new ToolRefused(`there is no chat "${chat}" to ask the person in`);
   }

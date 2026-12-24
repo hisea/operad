@@ -6,7 +6,7 @@ In the lists, a name in angle brackets stands for a chosen one, and `[]` for eac
 
 ## .operad/project.json
 
-In the project's repository. No page of the apps shows it. The person edits it, or applies a proposal from `propose_settings_change`: see [Lead tasks from an agent session](lead.md). A change counts at once; work that is running goes on as it began, and `kinds` count for tasks opened after it. `queues` is the only setting a file must have. A file with a mistake is not used: the settings before stay, and `operad doctor` names the mistake.
+In the project's repository. No page of the apps shows it. To change it, a person asks their bot in the app, in its chat: for example, "run two tasks of greeter at once". The bot proposes the change with `propose_settings_change`, the person is asked in that chat and the inbox with the changed lines, and **Apply** writes it. The bot never writes the file itself. The person can also edit the file. A change counts at once; work that is running goes on as it began, and `kinds` count for tasks opened after it. `queues` is the only setting a file must have. A file with a mistake is not used: the settings before stay, and `operad doctor` names the mistake.
 
 An agent's proposal that loosens a limit is refused. Only the person, in the file, can:
 
