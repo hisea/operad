@@ -388,9 +388,6 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         if (homeAgentsNow().noFile === true) queueMicrotask(() => runner.tick());
       }),
     );
-    time("settings changes", () =>
-      openSettingsQuestions({ store, chats: runner.chats, served: () => runner.served, log }).recover(),
-    );
     const search = time("bots' search", () => openBotSearch(store, home));
     undo.push(() => search.close());
     const fileGuard = openBotFileGuard({ store, home, chats: runner.chats, log });
@@ -416,6 +413,9 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         models: modelCatalog,
         log,
       }).recover(),
+    );
+    await time("settings changes", () =>
+      openSettingsQuestions({ store, chats: runner.chats, served: () => runner.served, log }).recover(),
     );
     await time("bots' proposals", () =>
       openProposalQuestions({ store, chats: runner.chats, log, home, applied: (bot, proposal) => fileGuard.accept(bot, proposal), repaired: (bot, paths) => fileGuard.acceptFiles(bot, paths) }).recover(),

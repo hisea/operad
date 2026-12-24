@@ -584,6 +584,7 @@ class ChatService implements Chats {
     const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
     const result = this.appendFacts([
       ...released,
+      ...(options.alongside ?? []),
       {
         kind: MESSAGE_FACT,
         payload: messageFactPayload(written),

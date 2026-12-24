@@ -12,7 +12,7 @@ import {
   type Chats,
 } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { call, fixture, ok, post, refused, type Fixture } from "./support.ts";
+import { call, chatTexts, fixture, ok, post, refused, type Fixture } from "./support.ts";
 
 const ALPHA = {
   defaultQueue: "pi",
@@ -233,13 +233,46 @@ describe("a bot's own session", () => {
     );
   });
 
+  test.each([
+    { name: "applied", choice: APPLY_CHOICE, edited: false, told: "Changed .operad/project.json.", added: undefined },
+    { name: "not applied by the person", choice: DECLINE_CHOICE, edited: false, told: "Did not change .operad/project.json.", added: undefined },
+    {
+      name: "not written because the file changed",
+      choice: APPLY_CHOICE,
+      edited: true,
+      told: "Did not change .operad/project.json: the file changed after the proposal.",
+      added: "Ask again if the person still wants it.",
+    },
+  ])("the bot is told and goes on when the change is $name", async ({ choice, edited, told, added }) => {
+    const f = await world();
+    const { question } = await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, own(f));
+    if (edited) writeFileSync(f.file, f.text().replace('"remote":null', '"remote":null,"name":"edited"'));
+    const woken = Promise.withResolvers<string>();
+    const start = f.adapter.start.bind(f.adapter);
+    f.adapter.start = (request) => {
+      woken.resolve(request.prompt);
+      return start(request);
+    };
+    expect(await f.chats.answerQuestion(f.chat, question as string, { choices: [choice] })).toBe(true);
+    const prompt = await woken.promise;
+    expect(prompt).toContain(told);
+    if (added !== undefined) expect(prompt).toContain(added);
+    const messages = (await f.chats.get(f.chat))?.messages ?? [];
+    expect(messages.map((message) => [message.sender?.type, message.role === "note", message.text, message.appended])).toEqual([
+      ["server", false, told, added],
+    ]);
+  });
+
   test("asks in the chat beside its own where it was asked", async () => {
     const f = await world();
     f.chats.open({ id: "bot-helper.side", agent: "fake", folder: f.alpha.projectPath });
     const token = own(f, "bot:helper.side");
-    await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, token);
+    const { question } = await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, token);
     expect((await pendingIn(f.chats, "bot-helper.side")).length).toBe(1);
     expect(await pendingIn(f.chats, f.chat)).toEqual([]);
+    await f.chats.answerQuestion("bot-helper.side", question as string, { choices: [APPLY_CHOICE] });
+    expect((await chatTexts(f, "bot-helper.side", 1))[0]).toBe("Changed .operad/project.json.");
+    expect((await f.chats.get(f.chat))?.messages).toEqual([]);
   });
 
   test("sees every project, so it must name one, and one that is not there is said", async () => {
@@ -284,7 +317,8 @@ describe("the person's answer", () => {
     const chat = await f.chats.get(f.chat);
     expect(chat?.pending).toEqual([]);
     expect(chat?.answered.find((item) => item.id === question)?.answer.choices).toEqual([APPLY_CHOICE]);
-    expect(chat?.messages.some((message) => message.text === "Changed .operad/project.json.")).toBe(true);
+    // An operator's session named after the chat: a note, and no message that would start a reply.
+    expect(chat?.messages.map((message) => [message.role, message.text])).toEqual([["note", "Changed .operad/project.json."]]);
     expect(f.alpha.settings().queues["pi"]?.places).toBe(1);
   });
 

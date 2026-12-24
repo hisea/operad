@@ -18,7 +18,10 @@ import {
   pendingSettingsChange,
   recordSettingsChange,
   recoverSettingsChanges,
+  settingsChangeTold,
+  untoldSettingsChanges,
   type SettingsChangeOutcome,
+  type SettingsChangeRecord,
 } from "../projects/index.ts";
 import type { NewFact, Store } from "../store/index.ts";
 import {
@@ -34,6 +37,7 @@ import {
   type SettingsChange,
 } from "../tasks/index.ts";
 import { botOfChat } from "../bots/index.ts";
+import { tellBot } from "./bot-feed.ts";
 import { askingChat } from "./bot-own-tools.ts";
 import {
   list,
@@ -137,6 +141,7 @@ async function proposeChange(args: Record<string, unknown>, context: ToolContext
     id,
     project: project.id,
     chat,
+    ...(bot === undefined ? {} : { bot }),
     beforeHash: textHash(change.before),
     after: change.after,
   });
@@ -180,7 +185,7 @@ export const SETTINGS_TOOLS: readonly ToolDefinition[] = [
 /** What starting the answering of settings questions gives back. */
 export interface SettingsQuestions {
   /** Finishes changes the person approved before a restart and drops the ones nobody answered. */
-  recover(): void;
+  recover(): Promise<void>;
 }
 
 /** Options for answering settings questions. */
@@ -200,9 +205,13 @@ const NOTES: Record<SettingsChangeOutcome, string> = {
   "out-of-date": `Did not change ${PROJECT_SETTINGS_FILE}: the file changed after the proposal.`,
 };
 
+const RESTARTED = " The server had started again.";
+
 /**
  * Makes the person's answer to a settings question write the change. The
- * chats module calls it for a question it did not ask for an agent.
+ * chats module calls it for a question it did not ask for an agent. A bot's own
+ * session is told how it ended as a message, which wakes the bot; an operator's
+ * session gets a note in its chat.
  */
 export function openSettingsQuestions(options: SettingsQuestionsOptions): SettingsQuestions {
   const file = (project: string): string => {
@@ -216,6 +225,19 @@ export function openSettingsQuestions(options: SettingsQuestionsOptions): Settin
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.beforeWrite === undefined ? {} : { beforeWrite: options.beforeWrite }),
   };
+  const tell = async (record: SettingsChangeRecord, outcome: SettingsChangeOutcome, also = ""): Promise<void> => {
+    if (record.bot === undefined) {
+      options.chats.note(record.chat, `${NOTES[outcome]}${also}`);
+      return;
+    }
+    const told = settingsChangeTold(record.id);
+    // Nobody is left to tell: not tried again at the next start.
+    if ((await options.chats.get(record.chat)) === undefined) options.store.append([told]);
+    await tellBot(options.chats, record.bot, `${NOTES[outcome]}${also}`, options.log, `its change ${record.id}`, record.chat, {
+      ...(outcome === "out-of-date" ? { appended: "Ask again if the person still wants it." } : {}),
+      alongside: [told],
+    });
+  };
   const handler: ServerQuestions = {
     owns: (chat, question) => pendingSettingsChange(options.store, chat, question) !== undefined,
     answer: (chat: string, question: string, answer: AgentAnswer, end: NewFact) => {
@@ -224,19 +246,24 @@ export function openSettingsQuestions(options: SettingsQuestionsOptions): Settin
       const apply = answer.skipped !== true && answer.choices?.[0] === APPLY_CHOICE;
       return answerSettingsChangeWith(deps, record, apply, [end]);
     },
-    settle: (chat: string, question: string) => {
+    settle: async (_chat: string, question: string) => {
       const record = getSettingsChange(options.store, question);
       if (record === undefined) return;
-      if (record.state === "declined") options.chats.note(chat, NOTES.declined);
-      if (record.state === "approved") options.chats.note(chat, NOTES[finishSettingsChange(deps, record)]);
+      if (record.state === "declined") await tell(record, "declined");
+      else if (record.state === "approved") await tell(record, finishSettingsChange(deps, record));
     },
   };
   options.chats.addServerQuestions(handler);
   return {
-    recover() {
+    async recover() {
       try {
         for (const { record, outcome } of recoverSettingsChanges(deps)) {
-          options.chats.note(record.chat, `${NOTES[outcome]} The server had started again.`);
+          if (record.bot === undefined) await tell(record, outcome, RESTARTED);
+        }
+        // The bots' changes: those finished just now, and those a killed server ended and did not tell of.
+        for (const record of untoldSettingsChanges(options.store)) {
+          const { state } = record;
+          if (state === "applied" || state === "declined" || state === "out-of-date") await tell(record, state, RESTARTED);
         }
       } catch (error) {
         options.log(`finishing the settings changes failed: ${messageOf(error)}`);

@@ -311,6 +311,11 @@ export interface PostOptions {
    * for what has to be written down before any agent has the message.
    */
   readonly stored?: (() => void) | undefined;
+  /**
+   * Facts stored in the same write as the message, so that a server killed
+   * either has both or neither: that a sender was told, for one.
+   */
+  readonly alongside?: readonly NewFact[] | undefined;
 }
 
 /** Who is sending a message to a running session. */
