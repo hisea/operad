@@ -52,12 +52,12 @@ const ROW = `group w-full rounded-lg focus-visible:ring-2 focus-visible:ring-now
  */
 export const USAGE_COLUMNS = { gap: 8, name: 88, share: 88, time: 88 } as const;
 
-type Columns = Readonly<Record<keyof typeof USAGE_COLUMNS, number>>;
+type Columns = Readonly<Record<"name" | "share" | "time", number>>;
 
 function usageColumns(scale: Scale): Columns {
   // Never under 100 %: the padding and the gaps do not shrink, so a narrower panel would take from the bar.
   const by = Math.max(1, textScale(scale));
-  return { gap: USAGE_COLUMNS.gap, name: USAGE_COLUMNS.name * by, share: USAGE_COLUMNS.share * by, time: USAGE_COLUMNS.time * by };
+  return { name: USAGE_COLUMNS.name * by, share: USAGE_COLUMNS.share * by, time: USAGE_COLUMNS.time * by };
 }
 
 const panelWidth = (scale: Scale): number => Math.ceil(PANEL_WIDTH * Math.max(1, textScale(scale)));
@@ -102,7 +102,7 @@ function ShareBar(props: { readonly id: string; readonly share: number | undefin
 function WindowLine(props: { readonly id: string; readonly row: WindowRow; readonly columns: Columns }) {
   const row = `${props.id}:${props.row.name}`;
   return (
-    <View testID={`window:${row}`} class="min-h-6 w-full flex-row items-center" style={{ gap: props.columns.gap }}>
+    <View testID={`window:${row}`} class="min-h-6 w-full flex-row items-center" style={{ gap: USAGE_COLUMNS.gap }}>
       <Text
         testID={`window-name:${row}`}
         class="shrink-0 pl-2.5 text-xs text-weak line-clamp-1"
@@ -146,7 +146,7 @@ function AgentRow(props: {
         onFocusIn={() => props.seen(agent.id)}
         expanded={agent.windows.length === 0 ? null : props.open}
         onPress={props.toggle}
-        style={[FILL, { gap: props.columns.gap }]}
+        style={[FILL, { gap: USAGE_COLUMNS.gap }]}
         class={`${ROW} min-h-7 flex-row items-center`}
       >
         <Text testID={`name:${agent.id}`} class="shrink-0 text-[13px] font-medium text-ink line-clamp-1" style={{ width: props.columns.name }}>
@@ -166,13 +166,12 @@ function AgentRow(props: {
       </BaseButton>
       {props.open ? agent.windows.map((row) => <WindowLine id={agent.id} row={row} columns={props.columns} />) : null}
       {agent.note === undefined ? null : (
-        <Text
-          testID={`note:${agent.id}`}
-          class="text-xs leading-4 text-weak line-clamp-2"
-          style={{ paddingLeft: props.columns.name + props.columns.gap }}
-        >
-          {agent.note}
-        </Text>
+        <View class="w-full flex-row" style={{ gap: USAGE_COLUMNS.gap }}>
+          <View class="shrink-0" style={{ width: props.columns.name }} />
+          <Text testID={`note:${agent.id}`} class="min-w-0 flex-1 text-xs leading-4 text-weak line-clamp-2">
+            {agent.note}
+          </Text>
+        </View>
       )}
     </View>
   );
@@ -274,7 +273,7 @@ export function Panel(props: {
           {props.model().waiting.length > 0 && (props.model().agents.length > 0 || props.model().failure !== undefined) ? <Divider /> : null}
           {props.model().agents.length === 0 && props.model().failure === undefined ? null : (
             <View testID="usage" class="px-2.5 py-0.5">
-              <View testID="usage-heading" class="w-full flex-row" style={{ gap: columns.gap }}>
+              <View testID="usage-heading" class="w-full flex-row" style={{ gap: USAGE_COLUMNS.gap }}>
                 <View testID="usage-heading-name" class="shrink-0" style={{ width: columns.name }} />
                 <View class="min-w-0 flex-1" />
                 <View testID="usage-heading-share" class="shrink-0" style={{ width: columns.share }} />

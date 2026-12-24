@@ -350,9 +350,10 @@ test("the usage rows use the panel's columns: 88px name, bar, 88px share, 88px t
   expect(app.layout("id:reset:claude")?.width).toBe(88);
   expect(Math.round(rowWidth - 88 - 88 - 88 - 3 * 8)).toBe(Math.round(bar?.width ?? 0));
   expect((bar?.width ?? 0) >= 72).toBe(true);
-  // The bar starts 88px and a gap in, inside the 10px inset; the note is inset 10px too, its text indented to that bar.
+  // The bar starts 88px and a gap in, inside the 10px inset; a note's text starts where the bar does and has the rest of the row to wrap in.
   expect((bar?.x ?? 0) - (usage?.x ?? 0)).toBe(10 + 88 + 8);
-  expect((app.layout("id:note:codex")?.x ?? 0) - (usage?.x ?? 0)).toBe(10);
+  expect((app.layout("id:note:codex")?.x ?? 0) - (usage?.x ?? 0)).toBe(10 + 88 + 8);
+  expect(Math.round(app.layout("id:note:codex")?.width ?? 0)).toBe(Math.round(rowWidth - 88 - 8));
 });
 
 test("the share is a width of the track: 12% of it for 12% left", async () => {

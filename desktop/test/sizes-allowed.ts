@@ -83,7 +83,6 @@ export const PENDING: readonly Allowed[] = [
   allow("botshell.tsx", `-${u("m", 2)}`, `the bot page's popover scroll starts 2 outside the rows so the selected row's ring is whole (task 261223-ca3u; no board draws the scroll room)`),
   allow("messagefield.tsx", u("mb", -8), "boards Main, TaskReview: margin -12 0 -8 cancels the message input's own padding (asked in the result)"),
   allow("panel.tsx", "pb-9", `${ASKED}; the clear margin of the menu bar window, room for the card's shadow`),
-  allow("panel.tsx", "paddingLeft: 96", `${ASKED}; an agent's note starts under its bar (the 88 name column and the 8 gap)`),
   allow("settings.tsx", u("m", 1), `${ASKED}; around each scale choice: 3 from its well's edge, 2 between choices`),
   allow("settings.tsx", `-${u("m", 6)}`, `${ASKED}; cancels the 6 around each font control, which makes their 12 gap`),
   allow("terminal.tsx", `-${u("m", 1)}`, `${ASKED}; cancels the 1 around each tab (with a gap instead, a tab wraps at 90 percent)`),
