@@ -230,6 +230,8 @@ export function SidebarItem(props: {
   readonly dot?: boolean;
   readonly rail?: boolean;
   readonly initial?: string;
+  /** In the 72px sidebar, a picture drawn in place of the icon; null while there is none. */
+  readonly picture?: () => JSX.Element | null;
   /** In the 72px sidebar, its name shows as a tooltip under the pointer. */
   readonly hint?: boolean;
   /** The icon is ink under the pointer and with the keyboard focus (the plus of a group), weak otherwise. */
@@ -269,7 +271,7 @@ export function SidebarItem(props: {
                   </View>
                 </View>
               ) : props.initial === undefined ? (
-                <Icon name={props.icon} size={17} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
+                () => props.picture?.() ?? <Icon name={props.icon} size={17} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
               ) : (
                 <View
                   testID={`initial:${props.testID}`}

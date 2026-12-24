@@ -158,6 +158,16 @@ export function withTransparency(text: string | undefined, transparency: number)
   return `${JSON.stringify({ ...parsedSettings(text), transparency }, null, 2)}\n`;
 }
 
+/** Whether the person turned the pixel pictures of bots on; off when the file does not say so. */
+export function botAvatarOf(text: string | undefined): boolean {
+  return parsedSettings(text).botAvatar === true;
+}
+
+/** The file's text with the Bot Avatar switch in it, every other key kept. */
+export function withBotAvatar(text: string | undefined, on: boolean): string {
+  return `${JSON.stringify({ ...parsedSettings(text), botAvatar: on }, null, 2)}\n`;
+}
+
 /** The app icon's look in the file; a missing or unknown value is the default, dark. */
 export function appIconOf(text: string | undefined): AppIconLook {
   const value = parsedSettings(text).appIcon;

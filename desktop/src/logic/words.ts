@@ -224,6 +224,8 @@ const en = {
   whenSystemDark: "When the system is dark",
   transparency: "Transparency",
   transparencyLine: "How much of what is behind the window shows through the sidebar.",
+  /** ADR 0002 D2: the switch of the pixel pictures of bots (owner, 2026-12-24). */
+  botAvatar: "Bot Avatar",
   /** ADR 0002 D2: Settings > App icon (owner, 2026-12-21); its choices are the theme names. */
   appIcon: "App icon",
   /** ADR 0002 D2: opening a task's folder in an editor (owner, 2026-12-23). */
@@ -680,6 +682,7 @@ const zhHans: Words = {
   whenSystemDark: "系统为深色时",
   transparency: "透明度",
   transparencyLine: "侧栏透出多少窗口后面的内容。",
+  botAvatar: "Bot 头像",
   appIcon: "应用图标",
   openInEditor: "在编辑器中打开",
   folderElsewhere: "文件夹在另一台机器上",

@@ -10,5 +10,7 @@ test("the app of this tree misses no file once it is staged", () => {
   const root = resolve(import.meta.dir, "../../..");
   const files = desktopFiles(root).filter(isStagedFile);
   expect(files).toContain("desktop/app/App.tsx");
+  // The pictures the app imports: the design folder is not staged, so these are the app's own copies.
+  for (const picture of ["1-head", "1-bust", "2-head", "2-bust", "3-head", "3-bust"]) expect(files).toContain(`desktop/app/bots/bot-${picture}.png`);
   expect(missingFiles(files, (file) => readFileSync(join(root, file), "utf8"))).toEqual([]);
 });

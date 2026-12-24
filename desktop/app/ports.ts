@@ -20,6 +20,7 @@ import { listWidthOf, withListWidth } from "../src/logic/listwidth";
 import type { GroupKey, GroupsOpen } from "../src/logic/sidegroups";
 import {
   appIconOf,
+  botAvatarOf,
   editorOf,
   withEditor,
   askedOf,
@@ -36,6 +37,7 @@ import {
   sidebarClosedOf,
   transparencyOf,
   withAppIcon,
+  withBotAvatar,
   withAsked,
   withChoice,
   withFontChoice,
@@ -238,6 +240,16 @@ export async function readTransparency(): Promise<number> {
 /** Persists the sidebar's transparency in `desktop.json`, keeping every other key. */
 export async function writeTransparency(transparency: number): Promise<void> {
   await updateSettings((current) => withTransparency(current, transparency));
+}
+
+/** The Bot Avatar switch kept in `desktop.json`, off when it holds none. */
+export async function readBotAvatar(): Promise<boolean> {
+  return botAvatarOf(await readSettings());
+}
+
+/** Persists the Bot Avatar switch in `desktop.json`, keeping every other key. */
+export async function writeBotAvatar(on: boolean): Promise<void> {
+  await updateSettings((current) => withBotAvatar(current, on));
 }
 
 /** The app icon's look chosen in `desktop.json`, dark when it holds none. */
