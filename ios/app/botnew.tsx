@@ -29,8 +29,7 @@ import { modelEntriesOf, modelLabel } from "../../desktop/src/logic/modelnames";
 import { WORDS } from "../../desktop/src/logic/words";
 import { ChoiceRow, Hairline } from "./chatmenu";
 import type { Connection } from "./connection";
-import { Block } from "./settings";
-import { ActionButton, Field, Glyph, GroupHeading } from "./ui";
+import { ActionButton, Block, Field, Glyph, GroupHeading } from "./ui";
 
 /** A path or a search as it is typed: no capitals, no corrections. */
 const PATH_KEYBOARD = { autoCapitalize: "none", autoCorrect: false, autoComplete: "off", keyboardType: "default" } as const;

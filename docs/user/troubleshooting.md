@@ -59,4 +59,4 @@ The reason is beside the task's state.
 
 - The Tailnet node is stopped though the switch is on, with a line about a library: build it with `bash scripts/build-libtailscale.sh`.
 - **Needs login**: press **Log in**.
-- `the tailnet node is not running` on the phone: switch it on in the app's settings.
+- `the tailnet node is not running` on the phone: switch it on in the app's **Settings**, or on **Pair** when the phone is not paired.

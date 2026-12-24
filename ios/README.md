@@ -55,10 +55,12 @@ bun ../../scripts/ios-nsh.ts package --target ios --sign "<identity>" --profile 
 # install the .ipa it writes (Xcode's Devices window, or `xcrun devicectl device install app --device <id> <ipa>`)
 ```
 
-Then on the phone: Settings, switch Tailnet node on, press Log in and log in to
-Tailscale in the browser; pair with the server's `.ts.net` address from the
-cellular network (type it, or scan `operad pair`'s code on Pair). The first
-launch asks for the camera and for the local network (the sentences are in
+Then on the phone, from the cellular network: on Pair, scan `operad pair`'s
+code, or type the server's `.ts.net` address and the token. Tailnet node shows on
+that page: switch it on, press Log in, log in to Tailscale in the browser and
+come back. The app pairs by itself once the node runs if it had already tried
+(a scan does); otherwise press Pair. The first launch asks for the camera and
+for the local network (the sentences are in
 `ios/app/nsh.json`, `ios.infoPlist` and `ios.infoPlistStrings`).
 
 ## Pairing a phone
