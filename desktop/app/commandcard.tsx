@@ -42,7 +42,7 @@ type Body =
 function bodyOf(state: CardState, scope: CardScope, opened: ReadonlySet<string>, now: number): Body | undefined {
   const data = state.data;
   if (data === undefined) return undefined;
-  if (data.name === "/queues") return { name: data.name, view: queuesView(data.answer, data.usage, scope, opened, now) };
+  if (data.name === "/queues") return { name: data.name, view: queuesView(data.answer, data.usage, scope, opened, now, data.holdsRoom) };
   if (data.name === "/today") return { name: data.name, view: todayView(data.answer, scope) };
   if (data.name === "/usage") return { name: data.name, view: usageView(data.usage, now) };
   return { name: data.name, view: doctorView(data.answer, now) };
@@ -176,7 +176,17 @@ function Queues(props: { readonly view: QueuesView; readonly now: () => number; 
               <AgentIcon agent={agent.agent} color={token("ink")} />
               <Text class="text-(length:--fs-ui-13) leading-[18px] font-medium text-ink">{agent.name}</Text>
               <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-mid">{String(agent.used)}</Text>
-              {agent.left === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{agent.left}</Text>}
+              {agent.room === undefined ? (
+                agent.left === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{agent.left}</Text>
+              ) : (
+                // The number's place is kept before it is read, so that the line does not wrap anew and push the rows down.
+                <View>
+                  <Text accessibilityElementsHidden class="text-(length:--fs-ui-13) leading-[18px] text-weak opacity-0">
+                    {agent.room}
+                  </Text>
+                  {agent.left === undefined ? null : <Text class="absolute top-0 left-0 text-(length:--fs-ui-13) leading-[18px] text-weak">{agent.left}</Text>}
+                </View>
+              )}
             </View>
           ))}
         </View>

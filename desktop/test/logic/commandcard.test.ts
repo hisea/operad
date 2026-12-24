@@ -13,6 +13,7 @@ import {
   CommandCards,
   doctorView,
   elapsedText,
+  PLANS_RECENT_MS,
   queuesView,
   todayView,
   WAITING_SHOWN,
@@ -511,5 +512,210 @@ describe("the open card's reads", () => {
     w.clock.run();
     await settle();
     expect(w.cards.state()?.failure).toBeUndefined();
+  });
+});
+
+/** A clock that runs only the waits that are due when the test moves it. */
+class TimedClock implements ReadClock {
+  private now = 0;
+  private next = 0;
+  private readonly timers = new Map<number, { readonly at: number; readonly tick: () => void }>();
+  setTimeout(tick: () => void, ms: number): unknown {
+    this.next += 1;
+    this.timers.set(this.next, { at: this.now + ms, tick });
+    return this.next;
+  }
+  clearTimeout(handle: unknown): void {
+    this.timers.delete(handle as number);
+  }
+  advance(ms: number): void {
+    this.now += ms;
+    for (const [handle, timer] of [...this.timers]) {
+      if (timer.at > this.now) continue;
+      this.timers.delete(handle);
+      timer.tick();
+    }
+  }
+}
+
+describe("/queues and the plans, which take long to read", () => {
+  /** A read asked of the server, which the test ends. */
+  interface Asked<T> {
+    readonly answer: (value: T) => Promise<void>;
+    readonly fail: (line: string) => Promise<void>;
+  }
+  type Plans = { readonly usage: readonly Usage[] };
+  const held = <T>(list: Asked<T>[]): Promise<T> =>
+    new Promise<T>((resolve, reject) =>
+      list.push({
+        answer: async (value) => (resolve(value), await settle()),
+        fail: async (line) => (reject(new Error(line)), await settle()),
+      }),
+    );
+  /** The read asked at place `at`, from 0. */
+  const nth = <T>(list: readonly T[], at: number): T => {
+    const found = list[at];
+    if (found === undefined) throw new Error(`no read ${at}`);
+    return found;
+  };
+  const world = () => {
+    const queueReads: Asked<QueuesAnswer>[] = [];
+    const planReads: Asked<Plans>[] = [];
+    const client = { listQueues: () => held(queueReads), readAgentUsage: () => held(planReads) } as unknown as OperadClient;
+    const clock = new TimedClock();
+    const cards = new CommandCards(cells, client, () => ({}), clock);
+    const shown = () => {
+      const state = cards.state();
+      const data = state?.data;
+      if (data?.name !== "/queues") return undefined;
+      const view = queuesView(data.answer, data.usage, {}, new Set(), NOW, data.holdsRoom);
+      return { tasks: view.groups[0]?.queues[0]?.rows.map((row) => row.task), agents: view.agents.map((agent) => [agent.left, agent.room]), failure: state?.failure };
+    };
+    const changed = async (): Promise<void> => {
+      cards.changed({ reconnected: false, events: [{ type: "queues" }] } as unknown as Change);
+      clock.advance(1000);
+      await settle();
+    };
+    return { cards, clock, shown, changed, planReads, queue: (at: number) => nth(queueReads, at), plan: (at: number) => nth(planReads, at) };
+  };
+  const answerOf = (...ids: readonly string[]) =>
+    queues(
+      ids.map((id) => queued(id, true)),
+      {
+        agents: [
+          { name: "claude", used: 1 },
+          { name: "pi", used: 0 },
+        ],
+      },
+    );
+  const plans = (left: number): Plans => ({ usage: [{ id: "claude", title: "Claude", windows: [{ label: "5h", leftPercent: left }], stale: false }] });
+  const unread = [
+    [undefined, "100% left"],
+    [undefined, "100% left"],
+  ];
+  const read = [
+    ["62% left", "100% left"],
+    [undefined, "100% left"],
+  ];
+
+  test("the queues are shown while the plans are still being read, with a place kept for each number", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("a"));
+    expect(w.shown()).toEqual({ tasks: ["a"], agents: unread, failure: undefined });
+  });
+
+  test("the plans are put in when their read ends, and the places stay as they were", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("a"));
+    await w.plan(0).answer(plans(62));
+    expect(w.shown()).toEqual({ tasks: ["a"], agents: read, failure: undefined });
+  });
+
+  test("plans that come first wait for the queues; a card opened when they are known keeps no place", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.plan(0).answer(plans(62));
+    expect(w.cards.state()).toEqual({ name: "/queues" });
+    await w.queue(0).answer(answerOf("a"));
+    expect(w.shown()?.agents).toEqual(read);
+    w.cards.open("/queues");
+    await w.queue(1).answer(answerOf("a"));
+    expect(w.shown()?.agents).toEqual([
+      ["62% left", undefined],
+      [undefined, undefined],
+    ]);
+  });
+
+  test("a read of the plans that fails leaves the queues as they are", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("a"));
+    await w.plan(0).fail("no provider");
+    expect(w.shown()).toEqual({ tasks: ["a"], agents: unread, failure: undefined });
+  });
+
+  test("a read of the queues that fails shows the failure, before and after the plans answer", async () => {
+    const early = world();
+    early.cards.open("/queues");
+    await early.queue(0).fail("away");
+    expect(early.cards.state()).toEqual({ name: "/queues", failure: "away" });
+    await early.plan(0).answer(plans(62));
+    expect(early.cards.state()).toEqual({ name: "/queues", failure: "away" });
+
+    const late = world();
+    late.cards.open("/queues");
+    await late.plan(0).answer(plans(62));
+    await late.queue(0).fail("away");
+    expect(late.cards.state()).toEqual({ name: "/queues", failure: "away" });
+  });
+
+  test("plans that come while the queues are read again are not lost when that read fails", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("a"));
+    await w.changed();
+    await w.plan(0).answer(plans(62));
+    await w.queue(1).fail("away");
+    expect(w.shown()).toEqual({ tasks: ["a"], agents: read, failure: "away" });
+  });
+
+  test("a change of the queues shows at once while the plans are read, and starts no second read of them", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("a"));
+    await w.changed();
+    await w.queue(1).answer(answerOf("a", "b"));
+    expect(w.shown()?.tasks).toEqual(["a", "b"]);
+    expect(w.planReads).toHaveLength(1);
+    await w.plan(0).answer(plans(62));
+    expect(w.shown()).toEqual({ tasks: ["a", "b"], agents: read, failure: undefined });
+  });
+
+  const ends: readonly { readonly name: string; readonly end: (asked: Asked<Plans>) => Promise<void> }[] = [
+    { name: "worked", end: (asked) => asked.answer(plans(62)) },
+    { name: "failed", end: (asked) => asked.fail("no provider") },
+  ];
+  for (const row of ends) {
+    test(`the plans are read again only a minute after a read that ${row.name}`, async () => {
+      const w = world();
+      w.cards.open("/queues");
+      await w.queue(0).answer(answerOf("a"));
+      await row.end(w.plan(0));
+      w.clock.advance(PLANS_RECENT_MS - 2000);
+      await w.changed();
+      await w.queue(1).answer(answerOf("a"));
+      expect(w.planReads).toHaveLength(1);
+      w.clock.advance(1000);
+      await w.changed();
+      expect(w.planReads).toHaveLength(2);
+      await w.plan(1).answer(plans(41));
+      expect(w.shown()?.agents[0]?.[0]).toBe("41% left");
+    });
+  }
+
+  test("a closed card takes nothing, and the card opened next reads for itself", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    w.cards.close();
+    await w.queue(0).answer(answerOf("a"));
+    await w.plan(0).answer(plans(62));
+    expect(w.cards.state()).toBeUndefined();
+    w.cards.open("/queues");
+    expect(w.planReads).toHaveLength(2);
+  });
+
+  test("a read of a card that was closed does not count for the card opened next", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    w.cards.open("/queues");
+    expect(w.planReads).toHaveLength(2);
+    await w.plan(0).fail("aborted");
+    w.clock.advance(PLANS_RECENT_MS);
+    await w.queue(1).answer(answerOf("a"));
+    await w.changed();
+    // The new card's own read still runs.
+    expect(w.planReads).toHaveLength(2);
   });
 });

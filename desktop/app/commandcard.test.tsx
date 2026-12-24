@@ -436,3 +436,19 @@ test("/usage in Chinese", async () => {
   await app.waitFor("id:usage:codex");
   for (const text of ["已到上限", "Codex 7d 已到上限", "剩余 12%", "45 分钟后重置"]) expect(app.texts()).toContain(text);
 });
+
+for (const width of [360, 440, 520, 900]) {
+  test(`/queues at width ${width}: the queues show while the plans are read, and the numbers come in without moving a line`, async () => {
+    const app = await page({ width });
+    await app.press("id:ctl:hold");
+    await command(app, "/queues");
+    await app.waitFor("id:queue:operad/claude");
+    expect(app.texts()).not.toContain("62% left");
+    const places = () =>
+      ["id:command-card", "id:card-agents", "id:card-agent:claude", "id:card-agent:codex", "id:card-agent:pi", "id:queue:operad/claude", "id:card-row:operad/claude:261222-k4tn"].map((id) => app.layout(id));
+    const before = places();
+    await app.press("id:ctl:release");
+    await app.waitFor("text:62% left");
+    expect(places()).toEqual(before);
+  });
+}
