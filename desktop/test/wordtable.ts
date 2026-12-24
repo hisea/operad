@@ -46,6 +46,7 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     tasksWait: [["3", words.tasksWait(3)]],
     messageAgent: [["Claude", words.messageAgent("Claude")]],
     askBot: [["Assistant", words.askBot("Assistant")]],
+    botReady: [["Assistant", words.botReady("Assistant")]],
     aboutProject: [["operad", words.aboutProject("operad")]],
     sentGoesOn: [["Claude", words.sentGoesOn("Claude")]],
     sentWorkingAgain: [["Claude", words.sentWorkingAgain("Claude")]],

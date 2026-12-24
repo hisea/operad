@@ -100,6 +100,8 @@ export function BotField(props: {
   readonly onCompositionChange: (composing: boolean) => void;
   readonly onSend: () => void;
   readonly onStop: () => void;
+  /** The message field's own input, for a page that moves the cursor in it. */
+  readonly onInput?: (input: InputRef) => void;
   readonly refusal: () => string | undefined;
   readonly columnClass: string;
   /** The height of the chat area, for the expanded field and the "/" list. */
@@ -235,6 +237,7 @@ export function BotField(props: {
               anchor={(el) => fieldAnchor.set(el)}
               onInput={(el) => {
                 inputRef = el;
+                props.onInput?.(el);
               }}
               placeholder={placeholder}
               value={held.text()}

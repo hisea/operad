@@ -11,7 +11,7 @@
 // A task with a chain lists its links under its title (./chain.tsx) and shows one of
 // them: its own chat, the chat of the task that ran the link, or what is not a chat.
 import type { Crumb } from "./botshell";
-import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { batch, cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { AgentCircle } from "./agentmark";
 import { FILL, fadeIn, jumpPresence, openClose, revealed, rules } from "./motion";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
@@ -94,6 +94,8 @@ import { BotField, ContextRing } from "./composer";
 import { collapseMessageBox, MessageCard } from "./messagefield";
 import { SentFiles } from "./sentfiles";
 import { addFiles, heldOf, incomingOfDrop } from "./botfiles";
+import { FirstChat } from "./firstchat";
+import { draftWithStart, showsFirstRows } from "../src/logic/firstchat";
 
 export interface ChatPageProps {
   readonly client: OperadClient;
@@ -1332,6 +1334,23 @@ export function ChatPage(props: ChatPageProps) {
   });
   /** Nothing is said in the chat yet and nothing waits: a page with an `empty` shows it in place of the list. */
   const nothingSaid = computed((): boolean => rows().length === 0);
+  // A bot's empty Main chat offers three rows; a press starts a message in the field and sends nothing.
+  const offersFirst = computed((): boolean => showsFirstRows({ bot: view()?.kind === "bot", id: chat }, nothingSaid()) && !cardThere());
+  let botInput: InputRef | undefined;
+  const startMessage = (start: string): void => {
+    const held = heldOf(chat);
+    batch(() => {
+      held.text.set(draftWithStart(untracked(held.text), start));
+      held.caret.set(start.length);
+    });
+    // The field stands already: it takes the focus and the cursor now, also when the same row is pressed again.
+    botInput?.focus();
+    botInput?.setSelection(start.length);
+  };
+  const botName = (): string => {
+    const open = view();
+    return open === undefined ? "" : ownerLabel({ type: "bot", id: open.owner });
+  };
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
   const ordered = computed((): readonly ChatRow[] => [...rows()].reverse());
   const listed = computed(() => withCardRow(ordered(), cardThere()));
@@ -1865,6 +1884,7 @@ export function ChatPage(props: ChatPageProps) {
               />
             );
           }
+          if (offersFirst()) return <FirstChat name={botName} columnClass={columnClass} onStart={startMessage} />;
           if (props.empty !== undefined && nothingSaid() && !cardThere()) return props.empty();
           builds.list += 1;
           // The list is made once: events change `rows`, and the rows that did not change are not made again.
@@ -1973,6 +1993,9 @@ export function ChatPage(props: ChatPageProps) {
             <BotField
               client={client}
               chat={chat}
+              onInput={(el) => {
+                botInput = el;
+              }}
               {...(now.agent === undefined ? {} : { agent: now.agent })}
               {...(now.botName === undefined ? {} : { name: now.botName })}
               {...(now.model === undefined ? {} : { model: now.model })}

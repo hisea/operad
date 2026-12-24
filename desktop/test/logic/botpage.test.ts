@@ -123,6 +123,16 @@ test("a chat's second line is the text a reader sees, with no Markdown marks and
   }
 });
 
+test("Main says No message yet before its first message, and only then", () => {
+  const idle = { working: false, waiting: false };
+  const cases: readonly (readonly [string, BotPage["main"], BotList["main"]["line"]])[] = [
+    ["nothing said", idle, { kind: "text", text: "No message yet" }],
+    ["a message with no words to show", { ...idle, lastAt: NOW }, undefined],
+    ["a reply being written", { ...idle, working: true }, { kind: "working" }],
+  ];
+  for (const [name, main, line] of cases) expect([name, list(page({ main })).main.line]).toEqual([name, line]);
+});
+
 test("All topics is there for a bot with any topic, a closed one too", () => {
   expect(list(page()).topics.any).toBe(false);
   expect(list(page({ closedTopics: 1 })).topics.any).toBe(true);
