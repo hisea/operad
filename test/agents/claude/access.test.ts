@@ -171,6 +171,7 @@ describe("tools outside the table", () => {
       "KillShell",
       "Task",
       "Agent",
+      "ToolSearch",
     ]);
   });
 
@@ -200,28 +201,38 @@ describe("tools outside the table", () => {
 });
 
 describe("a chat's access level", () => {
-  const calls: Readonly<Record<AccessLevel, { readonly name: string; readonly input: Record<string, unknown>; readonly allowed: boolean }>> = {
-    plan: { name: "Write", input: { file_path: `${CWD}/a.ts`, content: "x" }, allowed: false },
-    ask: { name: "Write", input: { file_path: "/tmp/a.ts", content: "x" }, allowed: false },
-    edits: { name: "Write", input: { file_path: `${CWD}/a.ts`, content: "x" }, allowed: true },
-    full: { name: "Bash", input: { command: "ls" }, allowed: true },
-  };
+  const load = { query: "select:NotebookEdit,mcp__files__read" };
+  const note = { notebook_path: `${CWD}/n.ipynb`, new_source: "x" };
+  const calls: ReadonlyArray<readonly [AccessLevel, string, Record<string, unknown>, "allowed" | "asked" | "refused"]> = [
+    ["plan", "Write", { file_path: `${CWD}/a.ts`, content: "x" }, "asked"],
+    ["ask", "Write", { file_path: "/tmp/a.ts", content: "x" }, "asked"],
+    ["edits", "Write", { file_path: `${CWD}/a.ts`, content: "x" }, "allowed"],
+    ["full", "Bash", { command: "ls" }, "allowed"],
+    // Loading a tool's description runs at every level and grants nothing:
+    // what it finds is judged as before.
+    ["plan", "ToolSearch", load, "allowed"],
+    ["ask", "ToolSearch", load, "allowed"],
+    ["edits", "ToolSearch", load, "allowed"],
+    ["full", "ToolSearch", load, "allowed"],
+    ["plan", "NotebookEdit", note, "asked"],
+    ["plan", "mcp__files__read", {}, "refused"],
+    ["ask", "mcp__files__read", {}, "refused"],
+    ["edits", "mcp__files__read", {}, "refused"],
+    ["full", "mcp__files__read", {}, "refused"],
+  ];
 
-  for (const level of ["plan", "ask", "edits", "full"] as const) {
-    test(`${level}: one call reaches the level's decision`, async () => {
-      const call = calls[level];
-      const profile = withAccessLevel({}, level);
-      const asked: unknown[] = [];
-      const verdict = await decideAccess(profile, call.name, call.input, CWD, undefined, async (question) => {
-        asked.push(question);
-        return { decision: "allow" };
-      });
-      expect(verdict).toEqual({ allow: true });
-      expect(asked.length).toBe(call.allowed ? 0 : 1);
-      // The default's deny rules hold at every level, full included.
-      expect(hasRules(profile)).toBe(true);
+  test.each(calls)("%s: %s reaches the level's decision", async (level, name, input, decision) => {
+    const profile = withAccessLevel({ denyPaths: ["/etc"] }, level);
+    const asked: unknown[] = [];
+    const verdict = await decideAccess(profile, name, input, CWD, undefined, async (question) => {
+      asked.push(question);
+      return { decision: "allow" };
     });
-  }
+    expect(verdict.allow).toBe(decision !== "refused");
+    expect(asked.length).toBe(decision === "asked" ? 1 : 0);
+    // The default's deny rules hold at every level, full included.
+    expect(hasRules(profile)).toBe(true);
+  });
 });
 
 describe("one-time grants", () => {

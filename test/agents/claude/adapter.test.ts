@@ -198,6 +198,31 @@ describe("the claude adapter session", () => {
     expect(String((reply?.["answer"] as { message?: unknown } | undefined)?.message)).toContain('denyCommands rule "rm"');
   });
 
+  test.each<[string, AccessProfile]>([
+    ["a chat", { level: "edits", denyCommands: ["rm"] }],
+    ["a task", { level: "edits", denyCommands: ["rm"], background: true }],
+  ])("%s reports loading a tool's description as a step that ran", async (_name, access) => {
+    const call = { toolName: "ToolSearch", toolUseId: "tool-1", input: { query: "select:mcp__files__read" } };
+    const h = setup({
+      steps: [
+        { say: systemInit() },
+        { hook: "PreToolUse", ...call },
+        { hook: "PostToolUse", ...call },
+        { say: result() },
+      ],
+    });
+    const { events, end } = await runSession(await h.adapter.start(request(h.work, access)));
+    expect(end.reason).toBe("done");
+    const start = events.find((event) => event.type === "tool-start");
+    expect(start).toMatchObject({ name: "ToolSearch", summary: "select:mcp__files__read" });
+    const toolEnd = events.find((event) => event.type === "tool-end");
+    expect(toolEnd).toMatchObject({ name: "ToolSearch" });
+    expect(toolEnd).not.toHaveProperty("error");
+    // The hook lets it run: it denies nothing.
+    const reply = h.lines().find((entry) => entry["hookReply"] === "PreToolUse");
+    expect(JSON.stringify(reply)).not.toContain("deny");
+  });
+
   test.each<[string, string, AccessProfile, Record<string, unknown>]>([
     ["an allowed call is let through without a blocked line", "ls -la", { denyCommands: ["rm"] }, {
       behavior: "allow",
