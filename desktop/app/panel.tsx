@@ -47,10 +47,10 @@ const ROW = `group w-full rounded-lg focus-visible:ring-2 focus-visible:ring-now
  * is left (at least 72px). The panel's columns differ from the MenuBar board's
  * 52 / 60 / 92 and 12px gaps: the real agent names, the Chinese share and reset
  * and "no numbers yet" do not fit there. The share is 12px so it fits beside a
- * 72px bar; the name column fits "OpenCode Go" and "Grok Premium". These are the columns up to 100 %: at a
+ * 72px bar; the name column fits "Grok Premium" and "Claude Max 20x". These are the columns up to 100 %: at a
  * larger interface size they and the panel's width are multiplied by it, as the text is.
  */
-export const USAGE_COLUMNS = { gap: 8, name: 88, share: 88, time: 88 } as const;
+export const USAGE_COLUMNS = { gap: 8, name: 104, share: 88, time: 88 } as const;
 
 type Columns = Readonly<Record<"name" | "share" | "time", number>>;
 
