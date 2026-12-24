@@ -6438,3 +6438,16 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-s3cy-M5 | src/connection/shapes.ts | a client given the text that is for the agent only | test/connection/settings-tools.test.ts: the bot is told and goes on when the change is not written because the file changed |
 | 261224-s3cy-M6 | desktop/app/pages.tsx | the desktop's buttons through `serverWord` again | desktop/app/App.test.tsx: an agent's own choices named as the server's are shown as they came |
 | 261224-s3cy-M7 | ios/app/foot.tsx | the phone's button asked for its word without the question | ios/app/task.test.tsx: a question of the server with rows offers 添加 and 不添加 in Chinese |
+| 261224-ncet-M1 | ios/app/pair.tsx | the node's group shown for any address | ios/app/tailnet.test.tsx: Pair has the node's group only for a .ts.net address while the node does not run |
+| 261224-ncet-M2 | ios/app/pair.tsx | the node's group gone as soon as the node ran | ios/app/tailnet.test.tsx: a field changed while the node was off: nothing is tried by itself |
+| 261224-ncet-M3 | ios/app/nodesection.tsx | Log out on Pair too | ios/app/tailnet.test.tsx: on Pair the group has no Log out, also when the node keeps a login |
+| 261224-ncet-M4 | ios/app/pair.tsx | the keyboard left up | ios/app/tailnet.test.tsx: a failed attempt puts the keyboard away and brings the node's group into view |
+| 261224-ncet-M5 | ios/app/pair.tsx | the group not scrolled into view | ios/app/tailnet.test.tsx: a failed attempt puts the keyboard away and brings the node's group into view |
+| 261224-ncet-M6 | ios/app/pair.tsx | a scanned code did not fill the fields | ios/app/tailnet.test.tsx: a code scanned while the node is off fills the fields and pairs after the login |
+| 261224-ncet-M7 | ios/app/pair.tsx | the same code read again was tried again | ios/app/tailnet.test.tsx: a refused token is not tried again when the camera reads the same code once more |
+| 261224-ncet-M8 | ios/app/pair.tsx | no attempt waited for the node | ios/app/tailnet.test.tsx: on Pair: the switch, the login, and once the node runs the pairing is made by itself |
+| 261224-ncet-M9 | ios/app/pair.tsx | a changed field left the waiting attempt | ios/app/tailnet.test.tsx: a field changed while the node was off: nothing is tried by itself |
+| 261224-ncet-M10 | ios/app/pair.tsx | an attempt whose fields changed while it ran still waited | ios/app/tailnet.test.tsx: a field changed while the attempt still waits for the node: nothing is tried by itself |
+| 261224-ncet-M11 | ios/app/pair.tsx | more than one attempt by itself | ios/app/tailnet.test.tsx: the page makes one attempt by itself, never a second |
+| 261224-ncet-M12 | ios/app/pair.tsx | the attempt made while the app was not in front | ios/app/tailnet.test.tsx: a node that comes to run while the app is away pairs only when the app is in front again |
+| 261224-ncet-M13 | ios/app/pair.tsx | the node-off line stayed with the switch on | ios/app/tailnet.test.tsx: on Pair: the switch, the login, and once the node runs the pairing is made by itself |
