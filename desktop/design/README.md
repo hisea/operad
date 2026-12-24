@@ -116,7 +116,6 @@ The owner's decisions after the raised look, each on the boards named.
   model's name as plain text, the ring for the context used and the send
   button. `Composer` is the message field of a bot's chat and keeps the
   rest.
-- `Project` has Tasks and Chat in its header.
 - The reading column is 760px everywhere, centered, and takes what the
   sheet leaves when that is less. The 600px column is gone.
 - A row of the list beside the sheet has one height: the title, one line

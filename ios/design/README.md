@@ -8,10 +8,9 @@ blocks, hairlines) and its words (ADR 0002 D2, 2026-12-18), and on 2026-12-19
 the desktop's raised look for the phone, with plain lists.
 
 Boards: Main (the Inbox), Task (a question docked at the foot), TaskPending,
-TaskSteps (an agent's steps opened), Tasks, Projects, Project (Chat and Tasks as
-text tabs), Bots, Bot, InboxEmpty, InboxOff ("Reconnecting…" with a hollow
-dot), Settings (the theme, four swatches), Pair; the Inbox and Task again in
-dark, paper and paper dark.
+TaskSteps (an agent's steps opened), Tasks, Projects, Bots, Bot, InboxEmpty,
+InboxOff ("Reconnecting…" with a hollow dot), Settings (the theme, four
+swatches), Pair; the Inbox and Task again in dark, paper and paper dark.
 
 Where the phone differs from the desktop:
 
@@ -65,8 +64,7 @@ Where the phone differs from the desktop:
   Active, Done, Closed (owner, 2026-12-19); "Active" is first and is the
   default, and holds the Pending, Working and Queued groups.
   Gaps (261221-y2et; where this differs from the board, this wins): 10 under the page's title; 12 from the track to
-  the first group heading, row or empty line. No board draws the tab under a project's text tabs: the 12 above the
-  track there is a proposed value, pending the design session.
+  the first group heading, row or empty line.
 - **Theme.** Chosen in Settings from the four themes; there is no choice to
   follow the system.
 - **Not on the phone:** the Terminal page.

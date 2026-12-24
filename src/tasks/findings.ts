@@ -106,17 +106,17 @@ function arrayEnd(text: string, start: number): number | undefined {
 }
 
 function findingsCandidates(result: string): readonly FindingsCandidate[] {
-  const candidates: FindingsCandidate[] = [];
+  const explicit: FindingsCandidate[] = [];
   const spans = codeFenceSpans(result);
   const fenced = /```findings[^\n]*\r?\n([\s\S]*?)```/g;
   for (const match of result.matchAll(fenced)) {
-    candidates.push({ start: match.index ?? 0, content: match[1] ?? "" });
+    explicit.push({ start: match.index ?? 0, content: match[1] ?? "" });
   }
   const tagged = /<findings>([\s\S]*?)<\/findings>/g;
   for (const match of result.matchAll(tagged)) {
     const start = match.index ?? 0;
     if (insideSpan(spans, start)) continue;
-    candidates.push({ start, content: match[1] ?? "" });
+    explicit.push({ start, content: match[1] ?? "" });
   }
   const heading = /^[ \t]*findings[ \t]*\r?$/gm;
   for (const match of result.matchAll(heading)) {
@@ -126,18 +126,30 @@ function findingsCandidates(result: string): readonly FindingsCandidate[] {
     while (cursor < result.length && /\s/.test(result.charAt(cursor))) cursor += 1;
     if (result.charAt(cursor) !== "[") continue;
     const end = arrayEnd(result, cursor);
-    candidates.push({
+    explicit.push({
       start,
       content: end === undefined ? result.slice(cursor) : result.slice(cursor, end),
     });
   }
-  return candidates;
+  if (explicit.length > 0) return explicit;
+  const json: FindingsCandidate[] = [];
+  const jsonFenced = /```json[^\n]*\r?\n([\s\S]*?)```/g;
+  for (const match of result.matchAll(jsonFenced)) {
+    const content = match[1] ?? "";
+    const findings = parseFindings(content);
+    if (findings === undefined || findings.length === 0) continue;
+    json.push({ start: match.index ?? 0, content });
+  }
+  return json;
 }
 
 /**
  * The last findings block of a result, parsed, or undefined when none parses.
  * It reads a fenced `findings` block, a `<findings>...</findings>` block and a
- * line with only `findings` followed by an array.
+ * line with only `findings` followed by an array. When there is none of those,
+ * it reads the last fenced `json` block whose content is a non-empty array of
+ * findings; any other json block is no candidate. An explicit block always
+ * wins over a json block, wherever each stands.
  */
 export function parseFindingsBlock(result: string): readonly TaskFinding[] | undefined {
   const candidates = findingsCandidates(result);
