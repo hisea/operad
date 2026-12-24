@@ -64,6 +64,7 @@ interface Ops {
   readonly submit: () => void;
 }
 
+const BOXED = "border border-edge bg-sheet";
 const CARD = "rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]";
 const HAIRLINE = "border-t border-ink/9";
 /** Stands for "Default" in a list of choices: no model or effort has this name. */
@@ -103,7 +104,7 @@ function RowSwitch(props: { readonly testID: string; readonly name: string; read
 }
 
 /** A refusal under its field: announced when it comes, and named by the control it belongs to as its description. */
-function Refusal(props: { readonly field: FormField; readonly text: () => string | undefined; readonly onRef?: (el: ViewRef) => void; readonly class?: string }) {
+export function Refusal(props: { readonly field: FormField; readonly text: () => string | undefined; readonly onRef?: (el: ViewRef) => void; readonly class?: string }) {
   return (
     <Text
       role="alert"
@@ -153,16 +154,16 @@ interface ChoiceItem {
 }
 
 /** The pill that opens a list of choices: its value and a chevron, 190px wide. */
-function Pill(props: { readonly testID: string; readonly value: string; readonly detail?: string; readonly tooltip?: string; readonly agent?: string | undefined }) {
+function Pill(props: { readonly testID: string; readonly value: string; readonly detail?: string; readonly tooltip?: string; readonly agent?: string | undefined; readonly boxed?: boolean }) {
   return (
     <BaseButton
       testID={props.testID}
       {...(props.tooltip === undefined || props.tooltip === "" ? {} : { tooltip: <Text class="text-xs text-ink">{props.tooltip}</Text> })}
-      style={{ boxShadow: shadow("lift") }}
-      class="h-(--size-control) w-[calc(var(--u)*190)] shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
+      {...(props.boxed === true ? {} : { style: { boxShadow: shadow("lift") } })}
+      class={`${props.boxed === true ? `h-[calc(var(--u)*32)] w-[calc(var(--u)*180)] rounded-(--radius-8) pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] ${BOXED}` : "h-(--size-control) w-[calc(var(--u)*190)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*12)]"} shrink-0 flex-row items-center gap-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now`}
     >
       {props.agent === undefined ? null : <AgentIcon agent={props.agent} color={token("ink")} />}
-      <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{props.value}</Text>
+      <Text class={`min-w-0 flex-1 ${props.boxed === true ? "text-(length:--fs-ui-14)" : "text-(length:--fs-ui-13) font-medium"} text-ink line-clamp-1`}>{props.value}</Text>
       {props.detail === undefined ? null : <Text class="max-w-[calc(var(--u)*84)] shrink-0 text-xs text-weak line-clamp-1">{props.detail}</Text>}
       <Icon name="down" color={token("weak")} size={14} />
     </BaseButton>
@@ -173,7 +174,7 @@ function Pill(props: { readonly testID: string; readonly value: string; readonly
 const LIST_MAX = "max-h-[calc(var(--u)*320)]";
 
 /** A list of choices in a pill; the arrow keys move in the list, Return chooses. It is made once and follows its props. */
-function Choice(props: {
+export function Choice(props: {
   readonly testID: string;
   readonly label: string;
   readonly items: () => readonly ChoiceItem[];
@@ -182,6 +183,8 @@ function Choice(props: {
   readonly describedBy: () => ViewRef | undefined;
   /** The values are agents: each has its mark before its name. */
   readonly marked?: boolean;
+  /** The pill is a box with an edge, as the first run's card has it. */
+  readonly boxed?: boolean;
   /** The full value to show as a tooltip for one choice, when the choice is a model. */
   readonly tooltipOf?: (value: string) => string | undefined;
 }) {
@@ -239,6 +242,7 @@ function Choice(props: {
           {...(shown()?.detail === undefined ? {} : { detail: shown()?.detail })}
           {...(props.tooltipOf?.(props.value()) === undefined ? {} : { tooltip: props.tooltipOf(props.value()) })}
           agent={props.marked === true ? props.value() : undefined}
+          {...(props.boxed === true ? { boxed: true } : {})}
         />
       }
     />
@@ -246,7 +250,7 @@ function Choice(props: {
 }
 
 /** A text field in the well, its border in err while it has a refusal; Return and leaving the field are told. */
-function Field(props: {
+export function Field(props: {
   readonly testID: string;
   readonly label: string;
   readonly width: string;
@@ -254,6 +258,8 @@ function Field(props: {
   readonly bad: () => boolean;
   readonly mono?: boolean;
   readonly round?: boolean;
+  /** A box with an edge on the sheet, as the first run's card has it. */
+  readonly boxed?: boolean;
   readonly placeholder?: string;
   readonly onType: (text: string) => void;
   readonly onSubmit?: () => void;
@@ -270,7 +276,7 @@ function Field(props: {
   return (
     <View
       testID={`field:${props.testID}`}
-      class={`${props.width} ${props.round === true ? "h-(--size-control) rounded-full" : "h-[calc(var(--u)*32)] rounded-(--radius-10)"} shrink-0 justify-center border px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now ${props.bad() ? "border-err bg-errbg" : "border-transparent bg-well"}`}
+      class={`${props.width} ${props.round === true ? "h-(--size-control) rounded-full" : `h-[calc(var(--u)*32)] ${props.boxed === true ? "rounded-(--radius-8)" : "rounded-(--radius-10)"}`} shrink-0 justify-center border px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now ${props.bad() ? "border-err bg-errbg" : props.boxed === true ? "border-edge bg-sheet" : "border-transparent bg-well"}`}
     >
       {props.mono === true ? (
         <Input
@@ -698,7 +704,7 @@ function FormLine(props: { readonly text: () => string | undefined }) {
   );
 }
 
-function reader(tick: () => number) {
+export function reader(tick: () => number) {
   return <T,>(get: () => T): (() => T) =>
     computed(() => {
       tick();

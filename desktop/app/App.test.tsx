@@ -11261,3 +11261,27 @@ test("Back from a scheduled task of a project's page leads to that page, with it
   expect(app.spanStyle("id:title >> text:Alpha").fontSize).toBe(26);
   expect(app.accessibility("id:nav:project:p1")?.selected).toBe(true);
 });
+
+test("an empty Main chat says the bot is ready with three rows; a press starts a message and sends nothing, and the rows go with the first one", async () => {
+  const w = running();
+  w.botsResponse = () => namedBot("Assistant");
+  w.chats.set("chat-b1", chat({ lastEventId: "1" }));
+  const app = await openOn("inbox", w);
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:first-chat >> text:Assistant is ready");
+  for (const word of ["Write to it below, or start with one of these.", "Make something new", "Add a project", "Do something on a schedule"]) {
+    expect(app.shows(`id:first-chat >> text:${word}`)).toBe(true);
+  }
+  await app.waitFor("id:bot-row:main >> text:No message yet");
+  await app.press("id:first:project");
+  expect(draftText(app)).toBe("Add the project in the folder ");
+  await app.press("id:first:make");
+  expect(draftText(app)).toBe("I want to make ");
+  // The field has the keyboard, with the cursor after the start.
+  for (const key of ["a", "Space", "g", "a", "m", "e"]) await app.keyboard.press(key);
+  expect(draftText(app)).toBe("I want to make a game");
+  expect(w.sent.get("chat-b1")).toBeUndefined();
+  await app.press("id:send");
+  await app.waitFor("id:first-chat", { state: "gone" });
+});

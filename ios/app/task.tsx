@@ -8,9 +8,9 @@
 // keyboard. A task that runs a chain has its steps as a row of text tabs under
 // the bar (./steps.tsx): the code step is the chat, which stays made while
 // another step shows its line, its log, its findings or its approval.
-import { cleanup, computed, effect, fontScale, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize, type Signal } from "nsh";
+import { batch, cleanup, computed, effect, fontScale, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize, type Signal } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
-import type { JSX, ListRef } from "nsh/types";
+import type { InputRef, JSX, ListRef } from "nsh/types";
 import type { Message, Owner, TaskDetail, Topic } from "../../desktop/src/api/operad-api";
 import { Icon, Steps, Title } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
@@ -44,6 +44,9 @@ import { MessageField, QuestionCard, TaskActions } from "./foot";
 import type { Opened } from "./inbox";
 import { StepImages, StepPanel, StepTabs, Approval } from "./steps";
 import { hasCard, TaskCard } from "./taskcard";
+import { draftWithStart, showsFirstRows } from "../../desktop/src/logic/firstchat";
+import { FirstChat } from "./firstchat";
+import { heldOf } from "./files";
 import { botOfTopic, Problem, TelegramMark, topicMaker, topicsFeed, TopicSheet, type TopicChoice, type TopicSheetMode } from "./topics";
 import { placeRecords, reportRows, resultRow, type TaskRow } from "./records";
 import { EndedRow, MessageRow, OutputRow, ReportRow, ResultRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
@@ -346,6 +349,20 @@ function TaskBody(props: {
   const ordered = computed((): readonly TaskRow[] => placeRecords([...rows()].reverse(), reports(), result(), view()?.earlier === true));
   const listed = computed(() => withCardRow(ordered(), cardThere()));
   const blank = computed(() => topicChat && rows().length === 0);
+  // A bot's empty Main chat offers three rows; a press starts a message in the field and sends nothing.
+  const offersFirst = computed((): boolean => showsFirstRows({ bot: view()?.kind === "bot", id: opened.chat }, rows().length === 0) && !cardThere());
+  let botInput: InputRef | undefined;
+  const startMessage = (start: string): void => {
+    const held = heldOf(session.chat);
+    batch(() => {
+      held.text.set(draftWithStart(untracked(held.text), start));
+      held.caret.set(start.length);
+    });
+    // The field stands already: it takes the focus and the cursor now, also when the same row is pressed again.
+    botInput?.focus();
+    botInput?.setSelection(start.length);
+  };
+  const botName = (): string => connection.ownerName({ type: "bot", id: view()?.owner ?? "" });
   // What the card of a pending task shows, as a value that changes only when the card does.
   const card = computed(
     () => {
@@ -651,6 +668,7 @@ function TaskBody(props: {
               <View class="px-5 pt-[6px]">{own() ? null : <Title text={titleNow()} />}</View>
             );
           }
+          if (offersFirst()) return <FirstChat name={botName} onStart={startMessage} />;
           if (blank() && !cardThere()) {
             return (
               <View testID="topic-empty" class="min-h-0 flex-1 items-center justify-center gap-[6px] px-8">
@@ -746,7 +764,7 @@ function TaskBody(props: {
                 isBot() ? (
                   <>
                     <WaitingStrip session={session} />
-                    <BotMessageField session={session} name={() => rowContext()?.botName} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={add} onReflect={() => void session.reflect()} cards={cards} />
+                    <BotMessageField session={session} onInput={(el) => (botInput = el)} name={() => rowContext()?.botName} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={add} onReflect={() => void session.reflect()} cards={cards} />
                   </>
                 ) : (
                   <View class={fieldShown(content()) ? "" : "hidden"}>

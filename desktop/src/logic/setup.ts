@@ -77,6 +77,30 @@ export function anyUsable(rows: readonly AgentRow[]): boolean {
   return rows.some((row) => row.state === "logged-in" || row.state === "unknown");
 }
 
+/** The agent the first bot is made on: the first of the rows that is logged in. */
+export function readyAgent(rows: readonly AgentRow[]): string | undefined {
+  return rows.find((row) => row.state === "logged-in")?.agent;
+}
+
+/**
+ * The agent the first bot's form is on once the agents are read again. What the person chose stays while it is logged in;
+ * else it is the first that is. None while no agent is logged in.
+ */
+export function firstBotAgent(rows: readonly AgentRow[], chosen: string | undefined): string | undefined {
+  return rows.some((row) => row.agent === chosen && row.state === "logged-in") ? chosen : readyAgent(rows);
+}
+
+/**
+ * What the New bot card of the first run holds: the first bot's name, agent and Create while an agent is logged in; else
+ * the New bot button, which cannot be pressed while no agent can be used.
+ */
+export type BotCardKind = "create" | "new-bot" | "blocked";
+
+export function botCardKind(rows: readonly AgentRow[]): BotCardKind {
+  if (readyAgent(rows) !== undefined) return "create";
+  return anyUsable(rows) ? "new-bot" : "blocked";
+}
+
 /** The missing git's install command, when the server has one; undefined when git is there or the server does not say. */
 export function missingGit(list: AgentSettingsList): { readonly command?: string } | undefined {
   if (list.git === undefined || list.git.installed) return undefined;

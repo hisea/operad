@@ -83,6 +83,7 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 - Reading the wiki, the knowledge base (D12), in the apps (owner, 2026-12-21): **Wiki** (知识库), "Search the wiki" (搜索知识库), "Find a note" (查找笔记), "Open" (打开), "Search the text" (搜索正文), "3 notes" (3 篇笔记), "Linked from" (链接到这里的笔记), "There is no note named X" (没有名为“X”的笔记), "X links to it. Ask a bot to write it." (X 链接到了它。可以让 bot 写这篇笔记。), "Back to X" (回到 X), "The wiki is empty" (知识库是空的) and "Notes are written by your bots. Ask one to write the first note." (笔记由你的 bot 来写。让其中一个写第一篇。). The apps only read the wiki; a change to it goes through a bot. Approved by the owner later the same day: "1 note" (1 篇笔记), the singular of "3 notes", and "esc" (esc), the key named at the foot of Find a note.
 - The round button that goes to the end of a chat or a running output, on the desktop and the iPhone (owner, 2026-12-22): its name and desktop tooltip are "Jump to the latest" (跳到最新); when something new is below, a screen reader hears "Jump to the latest, new messages below" (跳到最新，下面有新消息).
 - The Mac's notifications (task 261221-fmgg; the plan is `docs/backlog/notifications.md`): **Notifications** (通知), the section of the desktop's Settings and its switch, with the line "Show a notification when something waits for you." (有事情等你处理时弹出通知。), the line under it when the system refuses them, "Notifications are off in System Settings." (系统设置里关闭了通知。), and the one notification that stands for the rest when many things come at once, "4 more are waiting for you" (还有 4 件事在等你) and its singular "1 more is waiting for you" (还有 1 件事在等你). A notification's own title and text are the inbox row's; the login's title is "operad". Not yet approved: the owner approves them with this task.
+- The first run and a bot's empty Main chat (owner, 2026-12-23, with their Chinese): the first bot's name, **Assistant** (助手), stored as the bot's name in the app's language at that moment; "{bot} is ready" ({bot} 已就绪), "Write to it below, or start with one of these." (在下面给它写消息，或者从这几项开始。), "No message yet" (还没有消息), and three rows, each with its line and the start of a message it puts in the field: "Make something new" (做个新东西; 说说你想要什么，不需要懂代码。; 我想做一个), "Add a project" (添加一个项目; 给它一个文件夹。它会在那里开任务并跟进。; 添加这个文件夹里的项目：) and "Do something on a schedule" (定时做一件事; 每天早上，总结合并了什么。; 每天早上 9 点，).
 - The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. Every line is the owner's (owner, 2026-12-19); of the rows that came with the card of `/queues`, `/today` and `/doctor` (below) the English (owner, 2026-12-22) and the Chinese (owner, 2026-12-23) are approved, as is that of the card of `/usage`; the owner's lines include 收件箱 for inbox, 待处理 for Pending, 说明 for Brief, 报告 for Report, 阅读 for the reading font, and Bot, Agent and Token left in English. The checks of a task are 测试 in Chinese, never 检查 (owner, 2026-12-19): 测试中, 重新测试, 测试 and 测试失败; 检查 stays only where it means to look over, as for a theme file. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
 
 | English | 中文 |
@@ -474,6 +475,19 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 | A bot is a chat with an agent that keeps its memory. | Bot 是和一个 Agent 的对话，它会保留记忆。 |
 | Then ask the bot to add a project: give it the folder. | 然后让 Bot 添加一个项目：把文件夹告诉它。 |
 | Log in to one agent first. | 请先登录一个 Agent。 |
+| Assistant | 助手 |
+| Assistant is ready (Assistant) | Assistant 已就绪 |
+| Write to it below, or start with one of these. | 在下面给它写消息，或者从这几项开始。 |
+| No message yet | 还没有消息 |
+| Make something new | 做个新东西 |
+| Say what you want. No code needed. | 说说你想要什么，不需要懂代码。 |
+| I want to make  | 我想做一个 |
+| Add a project | 添加一个项目 |
+| Give it a folder. It opens tasks there and follows them. | 给它一个文件夹。它会在那里开任务并跟进。 |
+| Add the project in the folder  | 添加这个文件夹里的项目： |
+| Do something on a schedule | 定时做一件事 |
+| Every morning, a summary of what was merged. | 每天早上，总结合并了什么。 |
+| Every morning at 9,  | 每天早上 9 点， |
 
 - The first run's page and the section Agents of the desktop's Settings (task 261222-qat2; boards `Setup*` and `SettingsAgents`; owner, 2026-12-22): "Get started" (开始使用), "Skip" (跳过), "Logged in" (已登录), "Not installed" (未安装), "Checking" (正在检查), "Comes with operad" (随 operad 自带), and the lines about the agents' own logins, running a command in Terminal, the command line tools of macOS, what a bot is, adding a project and logging in to one agent first, all in the table above. "Agents" (Agent), the name of the section and of the card, is the word of those boards.
 - The line of `operad doctor` for an agents file that still has `sessions` (task 261222-fsp4; owner, 2026-12-23): `valid; "sessions" has no effect, so it can be removed (claude, pi)` (有效；“sessions” 已不起作用，可以删掉（claude、pi）). `doctor` itself speaks English only.

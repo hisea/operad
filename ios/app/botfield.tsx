@@ -110,6 +110,8 @@ export function BotMessageField(props: {
   readonly onReflect: () => void;
   /** The chat's card: /queues, /today and /doctor open it, and are listed where the server has their reads. */
   readonly cards: CommandCards;
+  /** The message field's own input, for a page that moves the cursor in it. */
+  readonly onInput?: (input: InputRef) => void;
 }) {
   const { session } = props;
   const held = heldOf(session.chat);
@@ -223,6 +225,7 @@ export function BotMessageField(props: {
         <Input
           ref={(el) => {
             inputRef = el;
+            if (el !== null && el !== undefined) props.onInput?.(el);
           }}
           testID="draft"
           accessibilityLabel={WORDS.send}

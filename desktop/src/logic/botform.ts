@@ -63,11 +63,23 @@ export function startingAccess(agent: AgentOption | undefined): BotAccess {
   return agent?.access[0] ?? DEFAULT_ACCESS;
 }
 
-/** The form of a new bot: the first agent the server lists on its default model and effort, the default access, the skills the server marks for a new bot. */
-export function startingDraft(options: BotOptions): BotDraft | undefined {
-  const agent = options.agents[0];
+/** What a new bot's form starts with where it is not the New bot page: the first run's card. */
+export interface NewBotStart {
+  readonly name: string;
+  /** Taken when the server lists it. */
+  readonly agent: string;
+  /** The rows the place shows: a refusal of another stands above the buttons. */
+  readonly fields: readonly FormField[];
+}
+
+/**
+ * The form of a new bot: the first agent the server lists (or the one asked for) on its default model and effort, the
+ * default access, the skills the server marks for a new bot.
+ */
+export function startingDraft(options: BotOptions, start?: NewBotStart): BotDraft | undefined {
+  const agent = (start === undefined ? undefined : agentOf(options, start.agent)) ?? options.agents[0];
   if (agent === undefined) return undefined;
-  return { name: "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: options.skills.filter((skill) => skill.newBots === true).map((skill) => skill.path), autoReview: false, dreaming: false };
+  return { name: start?.name ?? "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: options.skills.filter((skill) => skill.newBots === true).map((skill) => skill.path), autoReview: false, dreaming: false };
 }
 
 /** The form of a bot that is made already. */
@@ -435,11 +447,14 @@ export class NewBotForm {
   private readonly answers = new Answers();
   /** A model's name was typed: the row stays a field, also when the agent's list arrives. */
   private typedModel = false;
+  /** The agent the person chose; none while the form's own stands. */
+  private chosen: string | undefined;
 
   constructor(
     private readonly client: NewBotClient,
     private readonly onChange: () => void,
     private readonly created: (bot: Bot) => void,
+    private start?: NewBotStart,
   ) {}
 
   /** Reads what can be chosen. The draft is made once, by the first answer; a later read changes the choices, not what was typed. */
@@ -463,7 +478,7 @@ export class NewBotForm {
       if (!this.live || !this.answers.accept(ticket)) return;
       this.options = options;
       this.loadFailed = undefined;
-      this.draft ??= startingDraft(options);
+      this.draft ??= startingDraft(options, this.start);
     } catch (error) {
       if (failed === undefined || !this.live || !this.answers.accept(ticket)) return;
       failed(error);
@@ -492,11 +507,32 @@ export class NewBotForm {
     this.onChange();
   }
 
+  /**
+   * The first run's form when the agents' logins changed: it moves to the agent `agentFor` gives for the person's choice,
+   * on that agent's default model, effort and access. Nothing else the person typed or chose changes, and nothing while no
+   * agent is given.
+   */
+  follow(agentFor: (chosen: string | undefined) => string | undefined): void {
+    const name = agentFor(this.chosen);
+    if (this.start === undefined || name === undefined) return;
+    if (name !== this.chosen) this.chosen = undefined;
+    // Options that are still on their way make the draft on this agent.
+    this.start = { ...this.start, agent: name };
+    const draft = this.draft;
+    const agent = this.options === undefined ? undefined : agentOf(this.options, name);
+    if (draft === undefined || agent === undefined || draft.agent === name) return;
+    this.typedModel = false;
+    this.draft = { ...draft, agent: name, model: undefined, effort: undefined, access: startingAccess(agent) };
+    this.problems = problemsWithout(this.problems, ["agent"]);
+    this.onChange();
+  }
+
   /** Another agent: the model, effort and level it does not know go back to Default. */
   chooseAgent(name: string): void {
     const draft = this.draft;
     const options = this.options;
     if (draft === undefined || options === undefined) return;
+    this.chosen = name;
     const next = afterAgent(draft, options, name);
     if (name !== draft.agent) this.typedModel = false;
     this.draft = next;
@@ -524,7 +560,8 @@ export class NewBotForm {
     } catch (error) {
       if (!this.live) return;
       this.busy = false;
-      this.problems = problemsAfter(this.problems, error, (field) => rowShown(this.agent(), field), draft.agent);
+      const shown = (field: FormField): boolean => rowShown(this.agent(), field) && (this.start?.fields.includes(field) ?? true);
+      this.problems = problemsAfter(this.problems, error, shown, draft.agent);
     }
     this.onChange();
   }

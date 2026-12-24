@@ -23,6 +23,10 @@ The agents offered are those installed on this computer, and one that cannot wor
 
 The settings are in `bots.json`, which no agent may write: see [Bots settings](settings-bots.md).
 
+## A chat with nothing in it
+
+Before its first message, a bot's Main chat says that the bot is ready and offers three rows, on the computer and on the iPhone: **Make something new**, **Add a project** and **Do something on a schedule**. A press puts the start of a message in the field, with the cursor after it, and sends nothing. The rows go with the first message. A topic does not show them.
+
 ## Ask it about a project
 
 A project's page has a button that opens the bot's Main chat with the project's name in the message field: see [Projects](projects.md).
@@ -76,7 +80,7 @@ A task needs no link: its id in a message is shown as a chip that opens it.
 
 The list on a bot's page has, from the top:
 
-- **Main**: the bot's own chat.
+- **Main**: the bot's own chat. Before its first message it says **No message yet**.
 - **Tasks**: the open tasks that do not repeat. Three show, those waiting for you first; a row under them says how many more there are and shows them.
 - **Topics**: the open topics, and **All topics**. What a topic is, is said under Topics below.
 - **Scheduled**: each [repeating task](scheduled.md), with its next time or **Paused** and how it went last. Its runs are on its own page; a run that waits for you is said on its row.

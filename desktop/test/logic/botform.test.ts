@@ -16,6 +16,7 @@ import {
   hasEffort,
   newBotBody,
   NewBotForm,
+  type NewBotStart,
   NO_PROBLEMS,
   problemsAfter,
   refusalLine,
@@ -223,7 +224,7 @@ describe("the skills", () => {
 });
 
 describe("the New bot form", () => {
-  function newForm(overrides: { readBotOptions?: () => Promise<BotOptions>; makeBot?: (body: NewBot) => Promise<Bot> } = {}) {
+  function newForm(overrides: { readBotOptions?: () => Promise<BotOptions>; makeBot?: (body: NewBot) => Promise<Bot>; start?: NewBotStart } = {}) {
     const made: NewBot[] = [];
     const createdBots: Bot[] = [];
     let changes = 0;
@@ -241,9 +242,60 @@ describe("the New bot form", () => {
         changes += 1;
       },
       (bot) => createdBots.push(bot),
+      overrides.start,
     );
     return { form, made, createdBots, changes: () => changes };
   }
+
+  test("the first run's form starts with its name and agent and sends what the New bot page sends", async () => {
+    const start: NewBotStart = { name: "助手", agent: "codex", fields: ["name", "agent"] };
+    const first = newForm({ start });
+    await first.form.load();
+    await first.form.create();
+    const page = newForm();
+    await page.form.load();
+    page.form.type("name", "助手");
+    page.form.chooseAgent("codex");
+    await page.form.create();
+    expect(first.made).toEqual(page.made);
+    expect(first.made[0]).toMatchObject({ name: "助手", agent: "codex" });
+    // An agent the server does not list: its first.
+    const other = newForm({ start: { ...start, agent: "nobody" } });
+    await other.form.load();
+    expect(other.form.draft?.agent).toBe(OPTIONS.agents[0]?.name);
+  });
+
+  test("the first run's form moves to the agent it is given, on that agent's defaults, and the typed name stays", async () => {
+    const { form } = newForm({ start: { name: "Assistant", agent: "codex", fields: ["name", "agent"] } });
+    // Before the options came: the draft is made on the agent given last.
+    form.follow(() => "claude");
+    await form.load();
+    expect(form.draft?.agent).toBe("claude");
+    form.choose({ name: "Scout", model: "opus" });
+    form.follow(() => "codex");
+    expect(form.draft).toMatchObject({ name: "Scout", agent: "codex", model: undefined, effort: undefined });
+    // The person's choice is told to the rule; one that gives way is forgotten.
+    const told: (string | undefined)[] = [];
+    form.chooseAgent("claude");
+    for (const given of ["claude", "codex", "codex"]) {
+      form.follow((chosen) => {
+        told.push(chosen);
+        return given;
+      });
+    }
+    expect(told).toEqual(["claude", "claude", undefined]);
+    // No agent given: the form stays.
+    form.follow(() => undefined);
+    expect(form.draft?.agent).toBe("codex");
+  });
+
+  test("a refusal of a row the first run's card does not have stands above the buttons", async () => {
+    const refusal = new OperadApiError(400, "no such folder", "folder");
+    const { form } = newForm({ start: { name: "Assistant", agent: "claude", fields: ["name", "agent"] }, makeBot: () => Promise.reject(refusal) });
+    await form.load();
+    await form.create();
+    expect(form.problems).toEqual({ fields: {}, form: "no such folder" });
+  });
 
   test("the skills the server marks for a new bot are ticked, go with Create, and unticked stay off when the options are read again", async () => {
     const marked = { name: "start-project", description: "Start", path: "/srv/skills/start-project", newBots: true };
