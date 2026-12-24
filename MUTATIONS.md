@@ -6431,3 +6431,10 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-yuhz-M8 | desktop/app/botlist.tsx | the square under a row's dots on plain `menu` | desktop/app/App.test.tsx: the ground under a row's dots has the row's colour |
 | 261223-yuhz-M9 | desktop/app/botlist.tsx | the popover's row with a button keeps its own `hover:` and `focus-visible:` | desktop/app/App.test.tsx: the ground under a row's dots has the row's colour |
 | 261223-yuhz-M10 | desktop/app/wiki.tsx | a new `bg-menu` tag that is no popup | desktop/test/logic/motion.test.ts: a menu's surface that is not an nsh popup |
+| 261224-s3cy-M1 | desktop/src/logic/serverquestion.ts | a project's choices translated on any question, rows or not | desktop/test/logic/serverquestion.test.ts: the choice Add of the server's question reads 添加 in Chinese, an agent's own stays |
+| 261224-s3cy-M2 | desktop/src/logic/serverquestion.ts | `choiceWord` without the project's words, as before | desktop/test/logic/serverquestion.test.ts: the choice Cancel of the server's question reads 取消 in Chinese |
+| 261224-s3cy-M3 | desktop/src/logic/chatstate.ts | the answered line asked for its word without the question | desktop/test/logic/chatstate.test.ts: shows a project's choice in Chinese only when the question has the server's rows |
+| 261224-s3cy-M4 | src/connection/resources.ts | an answered question read without its rows | test/connection/http.test.ts: an answered question of the server still has its rows |
+| 261224-s3cy-M5 | src/connection/shapes.ts | a client given the text that is for the agent only | test/connection/settings-tools.test.ts: the bot is told and goes on when the change is not written because the file changed |
+| 261224-s3cy-M6 | desktop/app/pages.tsx | the desktop's buttons through `serverWord` again | desktop/app/App.test.tsx: an agent's own choices named as the server's are shown as they came |
+| 261224-s3cy-M7 | ios/app/foot.tsx | the phone's button asked for its word without the question | ios/app/task.test.tsx: a question of the server with rows offers 添加 and 不添加 in Chinese |
