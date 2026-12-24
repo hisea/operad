@@ -97,22 +97,29 @@ export function draftOf(bot: Bot): BotDraft {
   };
 }
 
+/** The level kept after another agent: the one the person chose while the agent carries it, else the agent's default. */
+function keptAccess(agent: AgentOption | undefined, chosen: BotAccess | null): BotAccess {
+  return chosen !== null && carries(agent, chosen) ? chosen : startingAccess(agent);
+}
+
 /**
- * The form after another agent is chosen: a model, an effort or a level the new agent does not know goes back to Default
- * (a level to the one the agent starts on). An agent with no list of models has none a typed name is held to, so a name
- * typed for the one before does not stay.
+ * The form after another agent is chosen: a model, an effort or a level the new agent does not know goes back to Default.
+ * The level is the one the person chose (`chosenAccess`) while the new agent offers it; with none given, the form keeps
+ * its own while the new agent carries it, as a bot's settings do. An agent with no list of models has none a typed name
+ * is held to, so a name typed for the one before does not stay.
  */
-export function afterAgent(draft: BotDraft, options: BotOptions, name: string): BotDraft {
+export function afterAgent(draft: BotDraft, options: BotOptions, name: string, chosenAccess?: BotAccess | null): BotDraft {
   if (name === draft.agent) return draft;
   const agent = agentOf(options, name);
   const models = agent?.models ?? [];
   const efforts = agent?.efforts ?? [];
+  const chosen = chosenAccess === undefined ? draft.access : chosenAccess;
   return {
     ...draft,
     agent: name,
     model: draft.model !== undefined && models.includes(draft.model) ? draft.model : undefined,
     effort: draft.effort !== undefined && efforts.includes(draft.effort) ? draft.effort : undefined,
-    access: carries(agent, draft.access) ? draft.access : startingAccess(agent),
+    access: keptAccess(agent, chosen),
   };
 }
 
@@ -449,6 +456,8 @@ export class NewBotForm {
   private typedModel = false;
   /** The agent the person chose; none while the form's own stands. */
   private chosen: string | undefined;
+  /** The access the person chose; none while the agent's default stands. */
+  private chosenAccess: BotAccess | null = null;
 
   constructor(
     private readonly client: NewBotClient,
@@ -501,6 +510,7 @@ export class NewBotForm {
   choose(change: Partial<BotDraft>): void {
     const draft = this.draft;
     if (draft === undefined) return;
+    if (change.access !== undefined) this.chosenAccess = change.access;
     const next = { ...draft, ...change };
     this.draft = next;
     this.problems = problemsWithout(this.problems, changedKeys(draft, next));
@@ -509,8 +519,8 @@ export class NewBotForm {
 
   /**
    * The first run's form when the agents' logins changed: it moves to the agent `agentFor` gives for the person's choice,
-   * on that agent's default model, effort and access. Nothing else the person typed or chose changes, and nothing while no
-   * agent is given.
+   * on that agent's default model and effort, and the access the person chose while it is offered else the agent's
+   * default. Nothing else the person typed or chose changes, and nothing while no agent is given.
    */
   follow(agentFor: (chosen: string | undefined) => string | undefined): void {
     const name = agentFor(this.chosen);
@@ -522,7 +532,7 @@ export class NewBotForm {
     const agent = this.options === undefined ? undefined : agentOf(this.options, name);
     if (draft === undefined || agent === undefined || draft.agent === name) return;
     this.typedModel = false;
-    this.draft = { ...draft, agent: name, model: undefined, effort: undefined, access: startingAccess(agent) };
+    this.draft = { ...draft, agent: name, model: undefined, effort: undefined, access: keptAccess(agent, this.chosenAccess) };
     this.problems = problemsWithout(this.problems, ["agent"]);
     this.onChange();
   }
@@ -533,7 +543,7 @@ export class NewBotForm {
     const options = this.options;
     if (draft === undefined || options === undefined) return;
     this.chosen = name;
-    const next = afterAgent(draft, options, name);
+    const next = afterAgent(draft, options, name, this.chosenAccess);
     if (name !== draft.agent) this.typedModel = false;
     this.draft = next;
     this.problems = problemsWithout(this.problems, ["agent", ...changedKeys(draft, next)]);

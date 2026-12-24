@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { OperadApiError, type Bot, type BotOptions, type BotUpdate, type DreamingStarted, type NewBot, type ReviewStarted } from "../../src/api/operad-api";
+import { OperadApiError, type Bot, type BotAccess, type BotOptions, type BotUpdate, type DreamingStarted, type NewBot, type ReviewStarted } from "../../src/api/operad-api";
 import {
   accessChoices,
   addedSkill,
@@ -287,6 +287,20 @@ describe("the New bot form", () => {
     // No agent given: the form stays.
     form.follow(() => undefined);
     expect(form.draft?.agent).toBe("codex");
+  });
+
+  test("another agent takes its own access unless the person chose one, which stays where the agent offers it", async () => {
+    const cases: readonly (readonly [string, NewBotStart | undefined, (form: NewBotForm) => void, string, BotAccess])[] = [
+      ["forced full then another agent", undefined, (form) => { form.chooseAgent("codex"); form.chooseAgent("claude"); }, "claude", "edits"],
+      ["chosen full then another agent", undefined, (form) => { form.choose({ access: "full" }); form.chooseAgent("codex"); form.chooseAgent("claude"); }, "claude", "full"],
+      ["the card following a login", { name: "Assistant", agent: "codex", fields: ["name", "agent"] }, (form) => form.follow(() => "claude"), "claude", "edits"],
+    ];
+    for (const [name, start, act, agent, access] of cases) {
+      const { form } = newForm(start === undefined ? {} : { start });
+      await form.load();
+      act(form);
+      expect([name, form.draft?.agent, form.draft?.access]).toEqual([name, agent, access]);
+    }
   });
 
   test("a refusal of a row the first run's card does not have stands above the buttons", async () => {
