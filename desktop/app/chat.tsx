@@ -1975,6 +1975,7 @@ export function ChatPage(props: ChatPageProps) {
               <View class={`w-full self-center gap-[calc(var(--u)*8)] ${columnClass}`}>
                 {now.questions.map((question) => (
                   <QuestionCard
+                    stacked={now.questions.length}
                     chat={chat}
                     question={question}
                     client={client}

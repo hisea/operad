@@ -488,5 +488,9 @@ removed. The "New bot" card of `Setup` is out of date.
 - The phone's boards are `ios/design/boards/PhoneProject*` and
   `PhoneFirstChat*`.
 
+As built (`app/pages.tsx`, the question card at the foot): no board draws a long question. The card's title and rows take
+at most 35% of the window's height, shared among the cards where several are stacked, and scroll inside; the choices and
+the answer field stay below. A shorter text is as tall as what it says.
+
 As built (`app/pages.tsx`, `app/askbutton.tsx`): the pill Scheduled stands beside the three where the server lists
-scheduled tasks, as on Tasks.
+scheduled tasks, as on Tasks. The board draws no such pill there; the owner keeps it (2026-12-23).

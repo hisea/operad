@@ -6,6 +6,10 @@
  * the change was worked out against is not written: the change is out of date.
  * After a restart an approved change is finished, and one nobody answered is
  * dropped, so a person is never asked about a file as it was before.
+ *
+ * A change a bot's own session proposed also owes that bot one message of how
+ * it ended. That the message was sent is stored in the message's own write, so
+ * a server killed at any point after the answer sends it once.
  */
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -19,6 +23,9 @@ export const SETTINGS_CHANGE_OBJECT_TYPE = "settings-change";
 
 /** The fact kind that indexes settings changes, so startup reads no other facts. */
 const SETTINGS_CHANGE_FACT = "projects:settings-change";
+
+/** The fact kind saying the bot that proposed a change was told how it ended. */
+const SETTINGS_CHANGE_TOLD_FACT = "projects:settings-change-told";
 
 /** The fact kind marking that settings changes stored before the index facts were backfilled. */
 const SETTINGS_CHANGE_INDEXED_FACT = "projects:settings-change-indexed";
@@ -39,6 +46,8 @@ export interface SettingsChangeRecord {
   readonly project: string;
   /** The chat the question was asked in. */
   readonly chat: string;
+  /** The bot whose own session proposed it, to be told how it ends; no other session is told. */
+  readonly bot?: string | undefined;
   readonly state: SettingsChangeState;
   /** The hash of the file's text the change was worked out against. */
   readonly beforeHash: string;
@@ -49,7 +58,7 @@ export interface SettingsChangeRecord {
 }
 
 function decode(id: string, data: Readonly<Record<string, unknown>>): SettingsChangeRecord | undefined {
-  const { project, chat, state, beforeHash, after, createdAt, decidedAt } = data;
+  const { project, chat, bot, state, beforeHash, after, createdAt, decidedAt } = data;
   if (
     typeof project !== "string" ||
     typeof chat !== "string" ||
@@ -69,6 +78,7 @@ function decode(id: string, data: Readonly<Record<string, unknown>>): SettingsCh
     id,
     project,
     chat,
+    ...(typeof bot === "string" ? { bot } : {}),
     state,
     beforeHash,
     after,
@@ -81,6 +91,7 @@ function encode(record: SettingsChangeRecord): JsonObject {
   return {
     project: record.project,
     chat: record.chat,
+    ...(record.bot === undefined ? {} : { bot: record.bot }),
     state: record.state,
     beforeHash: record.beforeHash,
     after: record.after,
@@ -89,10 +100,10 @@ function encode(record: SettingsChangeRecord): JsonObject {
   };
 }
 
-function indexFact(id: string, state: SettingsChangeState): NewFact {
+function indexFact(id: string, state: SettingsChangeState, owes = false): NewFact {
   return {
     kind: SETTINGS_CHANGE_FACT,
-    payload: { state },
+    payload: { state, ...(owes ? { owes } : {}) },
     cause: `projects:settings-change-${state}`,
     object: { type: SETTINGS_CHANGE_OBJECT_TYPE, id },
   };
@@ -112,9 +123,19 @@ export function recordSettingsChange(
   const record: SettingsChangeRecord = { ...input, state: "pending", createdAt: clock() };
   // One write: a change is never stored without its index fact.
   store.insert(SETTINGS_CHANGE_OBJECT_TYPE, record.id, encode(record), "projects:settings-change-proposed", [
-    indexFact(record.id, record.state),
+    indexFact(record.id, record.state, record.bot !== undefined),
   ]);
   return record;
+}
+
+/** The fact that says a change's bot was told; stored with the message that tells it. */
+export function settingsChangeTold(id: string): NewFact {
+  return {
+    kind: SETTINGS_CHANGE_TOLD_FACT,
+    payload: {},
+    cause: "projects:settings-change-told",
+    object: { type: SETTINGS_CHANGE_OBJECT_TYPE, id },
+  };
 }
 
 /** One change by its question id, or undefined. */
@@ -134,12 +155,14 @@ function isState(value: unknown): value is SettingsChangeState {
   );
 }
 
-function indexedState(fact: Fact): { readonly id: string; readonly state: SettingsChangeState } | undefined {
+function indexedState(
+  fact: Fact,
+): { readonly id: string; readonly state: SettingsChangeState; readonly owes: boolean } | undefined {
   if (fact.object?.type !== SETTINGS_CHANGE_OBJECT_TYPE) return undefined;
   const payload = fact.payload;
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return undefined;
   const state = payload["state"];
-  return isState(state) ? { id: fact.object.id, state } : undefined;
+  return isState(state) ? { id: fact.object.id, state, owes: payload["owes"] === true } : undefined;
 }
 
 function readIndexedStates(store: Store): Map<string, SettingsChangeState> {
@@ -318,4 +341,28 @@ export function recoverSettingsChanges(deps: SettingsChangeDeps): readonly Recov
     record,
     outcome: finish(deps, record),
   }));
+}
+
+/** Every change that ended and whose bot has not been told yet, oldest id first. */
+export function untoldSettingsChanges(store: Store): readonly SettingsChangeRecord[] {
+  const owing = new Set<string>();
+  const states = new Map<string, SettingsChangeState>();
+  for (const fact of store.readSync({ kinds: [SETTINGS_CHANGE_FACT, SETTINGS_CHANGE_TOLD_FACT] })) {
+    if (fact.kind === SETTINGS_CHANGE_TOLD_FACT) {
+      if (fact.object !== undefined) owing.delete(fact.object.id);
+      continue;
+    }
+    const indexed = indexedState(fact);
+    if (indexed === undefined) continue;
+    states.set(indexed.id, indexed.state);
+    if (indexed.owes) owing.add(indexed.id);
+  }
+  const found: SettingsChangeRecord[] = [];
+  for (const id of owing) {
+    const state = states.get(id);
+    if (state !== "applied" && state !== "declined" && state !== "out-of-date") continue;
+    const record = getSettingsChange(store, id);
+    if (record !== undefined) found.push(record);
+  }
+  return found.sort(byId);
 }

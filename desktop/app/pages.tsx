@@ -914,6 +914,9 @@ export function useQuestionDrafts(): QuestionDrafts {
   };
 }
 
+/** The most of the window's height that a question's title and rows take. */
+const QUESTION_TEXT_SHARE = 0.35;
+
 /**
  * A question an agent asks, answered in place: outlined with `edge` (radius-20),
  * options `radius-12` (chosen on `fill` with number and check in `now`), and the
@@ -928,6 +931,8 @@ export function QuestionCard(props: {
   readonly onText: (value: string) => void;
   readonly onPicked: (picked: readonly string[]) => void;
   readonly onAnswered: (shown: string) => void;
+  /** How many cards stand one above another here, which share the height of their texts. */
+  readonly stacked?: number;
 }) {
   const { question } = props;
   const refusal = signal<string | undefined>(undefined);
@@ -944,25 +949,31 @@ export function QuestionCard(props: {
     }
   };
   const yesNo = choices.length === 0 && question.freeText !== true;
+  // A longer text scrolls inside this, so what answers it stays in the window.
+  const textRoom = (): number => Math.round((windowSize().height * QUESTION_TEXT_SHARE) / (props.stacked ?? 1));
   return (
     <View
       testID={`question-card:${question.id}`}
       style={{ boxShadow: shadow("soft") }}
       class="gap-[calc(var(--u)*8)] rounded-(--radius-20) bg-lift px-[calc(var(--u)*10)] pt-[calc(var(--u)*16)] pb-[calc(var(--u)*10)]"
     >
-      <View class="px-[calc(var(--u)*10)] pb-[calc(var(--u)*2)]">
-        <QuestionText text={questionHeading(question)} />
-      </View>
-      {questionRows(question).length === 0 ? null : (
-        <View testID={`question-rows:${question.id}`} class="mx-[calc(var(--u)*10)] mb-[calc(var(--u)*4)] rounded-(--radius-12) bg-well px-[calc(var(--u)*12)] py-[calc(var(--u)*2)]">
-          {questionRows(question).map((row, at) => (
-            <View testID={`question-row:${question.id}:${at}`} class={`min-h-[calc(var(--u)*38)] flex-row items-center gap-[calc(var(--u)*16)] py-[calc(var(--u)*6)] ${at === 0 ? "" : CARD_HAIRLINE}`}>
-              <Text class="w-[calc(var(--u)*112)] shrink-0 text-sm text-weak">{row.label}</Text>
-              <Text style={codeStyle()} class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-5 text-ink">{row.value}</Text>
+      <View style={{ maxHeight: textRoom() }}>
+        <Scroll testID={`question-text:${question.id}`} class="min-h-0 shrink" contentClass="gap-[calc(var(--u)*8)]">
+          <View class="px-[calc(var(--u)*10)] pb-[calc(var(--u)*2)]">
+            <QuestionText text={questionHeading(question)} />
+          </View>
+          {questionRows(question).length === 0 ? null : (
+            <View testID={`question-rows:${question.id}`} class="mx-[calc(var(--u)*10)] mb-[calc(var(--u)*4)] rounded-(--radius-12) bg-well px-[calc(var(--u)*12)] py-[calc(var(--u)*2)]">
+              {questionRows(question).map((row, at) => (
+                <View testID={`question-row:${question.id}:${at}`} class={`min-h-[calc(var(--u)*38)] flex-row items-center gap-[calc(var(--u)*16)] py-[calc(var(--u)*6)] ${at === 0 ? "" : CARD_HAIRLINE}`}>
+                  <Text class="w-[calc(var(--u)*112)] shrink-0 text-sm text-weak">{row.label}</Text>
+                  <Text style={codeStyle()} class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-5 text-ink">{row.value}</Text>
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
-      )}
+          )}
+        </Scroll>
+      </View>
       {yesNo ? (
         <View class="flex-row gap-[calc(var(--u)*6)] px-[calc(var(--u)*10)]">
           <UiButton label={WORDS.no} testID={`no:${question.id}`} onPress={() => void send({ allow: false })} />
