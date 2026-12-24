@@ -10082,6 +10082,28 @@ test("in a narrow window there is no column: the bot's name opens the same list,
   await app.waitFor("id:bot-popover", { state: "gone" });
 });
 
+test("in the narrow window's list, the ground under a row's dots has the row's colour, under the mouse and with the keyboard", async () => {
+  const app = await openApp(topicWorld(), { width: 640 });
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:bot-name");
+  await app.press("id:bot-name");
+  await app.waitFor(`id:bot-popover >> id:${TG}`);
+  const alpha = (id: string) => app.viewStyle(`id:bot-popover >> id:${id}`)?.backgroundColor?.slice(7);
+  const both = () => [alpha(TG), alpha(`ground:${TG}`)];
+  await app.hover(`id:bot-popover >> id:${TG}`);
+  expect(both()).toEqual(["0f", "0f"]);
+  // The pointer on the dots has left the row's button, not the row.
+  await app.hover(`id:bot-popover >> id:menu:${TG}`);
+  expect(both()).toEqual(["0f", "0f"]);
+  await app.hover("id:bot-popover >> id:bot-row:main");
+  expect(alpha(TG)).toBeUndefined();
+  for (let at = 0; at < 30 && alpha(TG) !== "1a"; at += 1) await app.keyboard.press("Tab");
+  expect(both()).toEqual(["1a", "1a"]);
+  // Tab again goes to the dots: the row keeps its highlight.
+  await app.keyboard.press("Tab");
+  expect(both()).toEqual(["1a", "1a"]);
+});
+
 test("a refused New topic in a narrow window says why in the list", async () => {
   const w = topicWorld();
   const refused = { [`POST ${LOCAL}/v1/bots/*/topics`]: () => ({ status: 409, body: { message: "no more topics" } }) };

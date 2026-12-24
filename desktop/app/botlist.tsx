@@ -5,7 +5,7 @@ import { signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { BotList, ChatLine, ChatRow, ScheduledRow, TaskRow } from "../src/logic/botpage";
-import { BUTTON_WEAK, MENU_BUTTON, MENU_ON, menuWeak } from "../src/logic/menurow";
+import { BUTTON_WEAK, MENU_BUTTON, MENU_NEAR, MENU_ON, menuWeak } from "../src/logic/menurow";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { FILL } from "./motion";
 import { pulseOpacity } from "./pulse";
@@ -62,6 +62,10 @@ function ListRow(props: {
 }) {
   const near = signal(false);
   const focused = signal(false);
+  // On a menu, a row with a button of its own, and the ground under that button, are drawn from this one value: the
+  // row's `hover:` ends where the pointer goes onto the button, and its `focus-visible:` is not the button's.
+  const lit = (): string => (props.on() || focused() ? MENU_ON : near() ? MENU_NEAR : "");
+  const ground = (): string => (props.onMenu && props.menu !== undefined ? lit() : rowStates(props.on(), props.onMenu));
   return (
     <View
       class="relative w-full"
@@ -76,15 +80,15 @@ function ListRow(props: {
         selected={props.on()}
         onPress={props.onPress}
         style={props.on() && !props.onMenu ? [FILL, { boxShadow: shadow("lift") }] : FILL}
-        class={`group w-full flex-row items-start gap-[calc(var(--u)*10)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${rowStates(props.on(), props.onMenu)}`}
+        class={`group w-full flex-row items-start gap-[calc(var(--u)*10)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${ground()}`}
       >
         {props.children}
       </BaseButton>
       {() =>
         props.menu !== undefined && (near() || focused()) ? (
-          // The ground under the dots covers the row's time in the row's own colour: on a menu, the highlight over `menu`.
+          // The ground under the dots covers the row's time in the row's own colour: on a menu, the row's ink over `menu`.
           <View class={`absolute top-[calc(var(--u)*8)] right-[calc(var(--u)*8)] rounded-(--radius-6) ${props.onMenu ? "bg-menu" : "bg-hov"}`}>
-            <View class={`rounded-(--radius-6) ${props.onMenu ? (props.on() ? MENU_ON : "bg-ink/6") : ""}`}>
+            <View testID={`ground:${props.testID}`} class={`rounded-(--radius-6) ${props.onMenu ? lit() : ""}`}>
               <TopicMenu testID={`menu:${props.testID}`} row onMenu={props.onMenu} items={props.menu} />
             </View>
           </View>

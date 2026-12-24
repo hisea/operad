@@ -5,8 +5,10 @@
 
 /** The row the keyboard or the choice is on. */
 export const MENU_ON = "bg-ink/10";
+/** A row only under the mouse, where the app knows that itself. */
+export const MENU_NEAR = "bg-ink/6";
 /** A row only under the mouse. */
-export const MENU_HOVER = "hover:bg-ink/6";
+export const MENU_HOVER = `hover:${MENU_NEAR}`;
 
 /** A menu's item, which the keyboard is on while it has the focus. */
 export const MENU_ITEM = `${MENU_HOVER} focus:bg-ink/10`;

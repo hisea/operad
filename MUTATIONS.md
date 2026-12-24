@@ -6423,3 +6423,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-c94m-M6 | src/tasks/bot-sessions.ts | gave the tools to any chat a bot owns, a scheduled run too | test/connection/settings-tools.test.ts: a session named after a bot's chat and a bot's own session are; ... its scheduled run ... are not |
 | 261223-c94m-M7 | desktop/app/pages.tsx | gave a question's text no largest height | desktop/app/App.test.tsx: a settings change with 40 lines of each side leaves every answer inside a small window, at the foot of the Inbox |
 | 261223-c94m-M8 | desktop/app/chat.tsx | gave each of two stacked questions the whole height | desktop/app/App.test.tsx: two long questions in one chat share the height of their texts |
+| 261223-yuhz-M8 | desktop/app/botlist.tsx | the square under a row's dots on plain `menu` | desktop/app/App.test.tsx: the ground under a row's dots has the row's colour |
+| 261223-yuhz-M9 | desktop/app/botlist.tsx | the popover's row with a button keeps its own `hover:` and `focus-visible:` | desktop/app/App.test.tsx: the ground under a row's dots has the row's colour |
+| 261223-yuhz-M10 | desktop/app/wiki.tsx | a new `bg-menu` tag that is no popup | desktop/test/logic/motion.test.ts: a menu's surface that is not an nsh popup |
