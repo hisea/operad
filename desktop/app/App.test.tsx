@@ -10057,6 +10057,11 @@ test("in a narrow window there is no column: the bot's name opens the same list,
   await app.press("id:bot-name");
   await app.waitFor("id:bot-popover >> id:bot-row:main");
   expect(app.accessibility(`id:bot-popover >> id:${T1}`)?.selected).toBe(true);
+  // The popover is a menu's ground: the open row has ink at 10%, a row under the mouse at 6%.
+  const alpha = (row: string) => app.viewStyle(`id:bot-popover >> id:${row}`)?.backgroundColor?.slice(7);
+  expect(alpha(T1)).toBe("1a");
+  await app.hover("id:bot-popover >> id:bot-row:main");
+  expect(alpha("bot-row:main")).toBe("0f");
   // The open row too.
   await app.press(`id:bot-popover >> id:${T1}`);
   await app.waitFor("id:bot-popover", { state: "gone" });

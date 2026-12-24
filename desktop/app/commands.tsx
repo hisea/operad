@@ -7,6 +7,7 @@ import { Button as BaseButton } from "nsh/base";
 import type { Bot, OperadClient, Project, TaskSummary, Topic, WikiHit } from "../src/api/operad-api";
 import { commandList, movedRow, rowName, selectedRow, WIKI_PAUSE_MS, type CommandKind, type CommandRow, type CommandTarget } from "../src/logic/commands";
 import { markedRuns } from "../src/logic/fuzzy";
+import { menuMark, menuRow, menuWeak } from "../src/logic/menurow";
 import { messageOf } from "../src/logic/host";
 import { folderLine, markedParts } from "../src/logic/wiki";
 import { WORDS } from "../src/logic/words";
@@ -230,8 +231,8 @@ export function CommandsPanel(props: {
     onPress: () => activate(row),
   });
 
-  const marked = (text: string, marks: readonly number[]): JSX.Element =>
-    markedRuns(text, marks).map((part) => (part.marked ? <Text class="font-semibold text-now">{part.text}</Text> : part.text));
+  const marked = (key: string, text: string, marks: readonly number[]): JSX.Element =>
+    markedRuns(text, marks).map((part) => (part.marked ? <Text class={`font-semibold ${menuMark(selected() === key)}`}>{part.text}</Text> : part.text));
 
   const commandRow = (row: Shown & { readonly command: CommandRow }): JSX.Element => {
     const command = row.command;
@@ -242,12 +243,12 @@ export function CommandsPanel(props: {
           {...select(row)}
           style={FILL}
           accessibilityLabel={rowLabel(command)}
-          class={`h-[calc(var(--u)*30)] flex-row items-center gap-2.5 rounded-(--radius-10) px-3 ${selected() === row.key ? "bg-fill" : "hover:bg-fill"}`}
+          class={`group h-[calc(var(--u)*30)] flex-row items-center gap-2.5 rounded-(--radius-10) px-3 ${menuRow(selected() === row.key)}`}
         >
           <View class="w-4 items-center">
             <Icon name="right" color={token("weak")} size={14} />
           </View>
-          <Text class="text-(length:--fs-ui-13) tabular-nums text-weak">{command.title}</Text>
+          <Text class={`text-(length:--fs-ui-13) tabular-nums ${menuWeak(selected() === row.key)}`}>{command.title}</Text>
         </BaseButton>
       );
     }
@@ -257,7 +258,7 @@ export function CommandsPanel(props: {
         {...select(row)}
         style={FILL}
         accessibilityLabel={rowLabel(command)}
-        class={`h-9 flex-row items-center gap-2.5 rounded-(--radius-10) px-3 ${selected() === row.key ? "bg-fill" : "hover:bg-fill"}`}
+        class={`group h-9 flex-row items-center gap-2.5 rounded-(--radius-10) px-3 ${menuRow(selected() === row.key)}`}
       >
         <View class="w-4 items-center">
           {command.state === undefined ? (
@@ -266,9 +267,9 @@ export function CommandsPanel(props: {
             <Icon name={command.state.name} color={token(command.state.color)} mark={token("menu")} />
           )}
         </View>
-        <Text class="max-w-[calc(var(--u)*340)] shrink-0 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{marked(command.title, command.marks)}</Text>
-        <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{command.beside ?? ""}</Text>
-        {command.end === undefined ? null : <Text class="text-xs tabular-nums text-weak">{command.end}</Text>}
+        <Text class="max-w-[calc(var(--u)*340)] shrink-0 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{marked(row.key, command.title, command.marks)}</Text>
+        <Text class={`min-w-0 flex-1 text-(length:--fs-ui-13) line-clamp-1 ${menuWeak(selected() === row.key)}`}>{command.beside ?? ""}</Text>
+        {command.end === undefined ? null : <Text class={`text-xs tabular-nums ${menuWeak(selected() === row.key)}`}>{command.end}</Text>}
       </BaseButton>
     );
   };
@@ -279,14 +280,14 @@ export function CommandsPanel(props: {
       {...select(row)}
       style={FILL}
       accessibilityLabel={row.hit.name}
-      class={`rounded-(--radius-10) px-3 py-[calc(var(--u)*7)] ${selected() === row.key ? "bg-fill" : "hover:bg-fill"}`}
+      class={`group rounded-(--radius-10) px-3 py-[calc(var(--u)*7)] ${menuRow(selected() === row.key)}`}
     >
       <View class="flex-row items-baseline gap-3">
         <Text class="shrink-0 text-(length:--fs-ui-13) leading-[18px] font-medium text-ink">{row.hit.name}</Text>
-        <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-weak line-clamp-1">{folderLine(row.hit.path)}</Text>
+        <Text class={`min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] line-clamp-1 ${menuWeak(selected() === row.key)}`}>{folderLine(row.hit.path)}</Text>
       </View>
       <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1">
-        {markedParts(row.hit.snippet, hits()?.query ?? "").map((part) => (part.marked ? <Text class="font-semibold text-now">{part.text}</Text> : part.text))}
+        {markedParts(row.hit.snippet, hits()?.query ?? "").map((part) => (part.marked ? <Text class={`font-semibold ${menuMark(selected() === row.key)}`}>{part.text}</Text> : part.text))}
       </Text>
     </BaseButton>
   );

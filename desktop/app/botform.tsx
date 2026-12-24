@@ -39,6 +39,7 @@ import { AgentIcon } from "./agentmark";
 import { changes } from "./changes";
 import { BackButton } from "./pages";
 import { CHOICE_ITEM_CLASS } from "./choiceitem";
+import { ITEM_WEAK } from "../src/logic/menurow";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { Button, Icon, LoadFailed, Sheet, Toolbar, isNarrow } from "./ui";
@@ -217,7 +218,7 @@ export function Choice(props: {
                   <View testID={`choice:${item.value}`} class="flex-row items-center gap-[calc(var(--u)*8)]">
                     <AgentIcon agent={item.value} color={token(listTone(item.value, props.value()))} />
                     <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-ink line-clamp-1">{item.title}</Text>
-                    {detail === undefined ? null : <Text class="shrink-0 text-xs text-weak line-clamp-1">{detail}</Text>}
+                    {detail === undefined ? null : <Text class={`shrink-0 text-xs line-clamp-1 ${ITEM_WEAK}`}>{detail}</Text>}
                   </View>
                 );
               }
@@ -229,7 +230,7 @@ export function Choice(props: {
                   class="flex-row items-center gap-[calc(var(--u)*8)]"
                 >
                   <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-ink line-clamp-1">{item.title}</Text>
-                  {detail === undefined ? null : <Text class="shrink-0 text-xs text-weak line-clamp-1">{detail}</Text>}
+                  {detail === undefined ? null : <Text class={`shrink-0 text-xs line-clamp-1 ${ITEM_WEAK}`}>{detail}</Text>}
                 </View>
               );
             },

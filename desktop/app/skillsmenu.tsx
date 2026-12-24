@@ -5,6 +5,7 @@ import { Button as BaseButton, Input, Popover } from "nsh/base";
 import type { ViewRef } from "nsh/types";
 import type { ChatTools } from "../src/api/operad-api";
 import { moved } from "../src/logic/botmenu";
+import { BUTTON_WEAK, MENU_BUTTON, menuRow, menuWeak } from "../src/logic/menurow";
 import { filterSkills, serverStateWord } from "../src/logic/skillsmenu";
 import { WORDS } from "../src/logic/words";
 import { FILL, popupMotion } from "./motion";
@@ -16,7 +17,7 @@ export type SettingsPart = "skills" | "servers";
 
 const HEADING = "px-[calc(var(--u)*10)] pt-[calc(var(--u)*6)] pb-[calc(var(--u)*4)] text-xs leading-4 text-weak";
 const PART = "mt-[calc(var(--u)*4)] border-t border-edge pt-[calc(var(--u)*4)]";
-const ROW = "h-[calc(var(--u)*32)] w-full shrink-0 flex-row items-center rounded-(--radius-10) hover:bg-fill focus-visible:ring-2 focus-visible:ring-now";
+const ROW = `group h-[calc(var(--u)*32)] w-full shrink-0 flex-row items-center rounded-(--radius-10) ${MENU_BUTTON} focus-visible:ring-2 focus-visible:ring-now`;
 
 function Nothing(props: { readonly testID: string }) {
   return (
@@ -137,7 +138,7 @@ export function SkillsMenu(props: {
                   accessibilityState={{ selected: active() === at }}
                   onPress={() => choose(at)}
                   style={FILL}
-                  class={`w-full shrink-0 flex-row gap-[calc(var(--u)*10)] rounded-(--radius-10) px-[calc(var(--u)*10)] py-[calc(var(--u)*6)] ${active() === at ? "bg-fill" : ""}`}
+                  class={`w-full shrink-0 flex-row gap-[calc(var(--u)*10)] rounded-(--radius-10) px-[calc(var(--u)*10)] py-[calc(var(--u)*6)] ${menuRow(active() === at)}`}
                 >
                   <View class="h-[18px] shrink-0 justify-center">
                     <Icon name="spark" color={token("weak")} size={14} />
@@ -145,7 +146,7 @@ export function SkillsMenu(props: {
                   <View class="min-w-0 flex-1">
                     <Text class="text-(length:--fs-ui-13) leading-[18px] font-medium text-ink line-clamp-1">{skill.name}</Text>
                     {skill.description === undefined ? null : (
-                      <Text testID={`skill-description:${skill.name}`} class="text-xs leading-4 text-weak line-clamp-2">
+                      <Text testID={`skill-description:${skill.name}`} class={`text-xs leading-4 line-clamp-2 ${menuWeak(active() === at)}`}>
                         {skill.description}
                       </Text>
                     )}
@@ -177,7 +178,7 @@ export function SkillsMenu(props: {
               <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-ink line-clamp-1">{server.name}</Text>
               <View class="shrink-0 flex-row items-center gap-[calc(var(--u)*6)]">
                 {server.state === "waiting" ? <View testID={`tool-server-dot:${server.name}`} class="size-1.5 rounded-full bg-warn" /> : null}
-                <Text testID={`tool-server-state:${server.name}`} class={`text-xs ${server.state === "waiting" ? "text-warn" : server.state === "on" ? "text-mid" : "text-weak"}`}>
+                <Text testID={`tool-server-state:${server.name}`} class={`text-xs ${server.state === "waiting" ? "text-warn" : server.state === "on" ? "text-mid" : BUTTON_WEAK}`}>
                   {serverStateWord(server.state)}
                 </Text>
               </View>

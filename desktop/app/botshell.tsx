@@ -111,7 +111,7 @@ export function BotShell(props: BotShellProps) {
    * The list, or why there is none. In the popover too a row only goes where it leads: the page beside is made again with
    * its toolbar, and the popover goes with the old one. A refused New topic stays and says why.
    */
-  const listBody = (): JSX.Element => {
+  const listBody = (onMenu: boolean): JSX.Element => {
     const topicOf = (row: ChatRow): Topic => ({ chat: row.chat, bot: props.bot, lastAt: 0, fromTelegram: row.telegram, closed: false });
     return (
       <View class="w-full">
@@ -127,6 +127,7 @@ export function BotShell(props: BotShellProps) {
           if (shown === undefined) return <Weak text="…" />;
           return (
             <BotListView
+              onMenu={onMenu}
               list={shown}
               bot={props.bot}
               name={props.name()}
@@ -202,7 +203,7 @@ export function BotShell(props: BotShellProps) {
                 >
                   <View testID="bot-popover" role="dialog" accessibilityLabel={props.name()} class="min-h-0 shrink">
                     <Scroll class="-m-[calc(var(--u)*2)] min-h-0 shrink" contentClass="w-full p-[calc(var(--u)*2)]">
-                      {listBody()}
+                      {listBody(true)}
                     </Scroll>
                   </View>
                 </Popover>
@@ -317,7 +318,7 @@ export function BotShell(props: BotShellProps) {
         isNarrow() || missing() ? null : (
           <ListColumn heading={props.name()} bare testID="bot-column" sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
             <Scroll testID="bot-column-scroll" class="-mt-[calc(var(--u)*2)] flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*8)] pt-[calc(var(--u)*2)] pb-[calc(var(--u)*12)]">
-              {listBody()}
+              {listBody(false)}
             </Scroll>
           </ListColumn>
         )

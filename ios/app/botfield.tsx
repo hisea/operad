@@ -16,6 +16,7 @@ import { MAX_FILE_BYTES, chipLine, fieldEmpty, uploading, type Chip, incomingOfP
 import { commandsFor, skillCommandText, waitingLine, type Command } from "../../desktop/src/logic/botmenu";
 import { codeStyle } from "../../desktop/app/typeface";
 import { WORDS } from "../../desktop/src/logic/words";
+import { MENU_ON } from "../../desktop/src/logic/menurow";
 import type { ChatSession } from "./chat";
 import { ChatMenuButton, ChatMenuSheet, type ChatMenu } from "./chatmenu";
 import { addFiles, heldOf, incomingOfPictures, removeFile } from "./files";
@@ -82,7 +83,7 @@ export function CommandList(props: { readonly commands: () => readonly Command[]
                   accessibilityState={{ selected: at === 0 }}
                   accessibilityLabel={WORDS.joined([command.name, command.line])}
                   onPress={() => props.onChoose(command)}
-                  class={`min-h-[52px] w-full shrink-0 justify-center rounded-[14px] px-[14px] py-2 focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "bg-well" : ""}`}
+                  class={`min-h-[52px] w-full shrink-0 justify-center rounded-[14px] px-[14px] py-2 focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? MENU_ON : ""}`}
                 >
                   <Text style={codeStyle()} class="font-mono text-sm leading-5 font-semibold text-ink">
                     {command.name}

@@ -332,7 +332,9 @@ edge. Only a menu, a popover and a dialog have a spread shadow, on a ground of t
 
 `pri` is unchanged. A theme file may leave out `menu` and `card`: `menu` is then its `lift` surface and `card` its `lift`
 shadow. Every menu is on `menu` now, also the ones that were on `sheet` (the More menu, the model menu of a chat, the New
-terminal popover, the tray panel). An expanded row of a scheduled task is a card.
+terminal popover, the tray panel). An expanded row of a scheduled task is a card. A row on `menu` that the keyboard or the
+choice is on is highlighted with `ink` at 10 % (a row only under the mouse at 6 %), not with `fill`, which is nearly
+`menu`'s colour (owner, 2026-12-23).
 
 ## The wiki, 2026-12-21
 

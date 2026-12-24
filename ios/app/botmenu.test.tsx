@@ -250,6 +250,9 @@ test('"/" lists the commands above the field, what is typed narrows it, and noth
   expect(app.shows("id:command:/new")).toBe(true);
   expect(app.shows("id:command:/reflect")).toBe(true);
   expect(app.shows("id:command:/review")).toBe(false);
+  // The list is a menu's ground: the first row, which Return runs, has ink at 10%.
+  expect(app.viewStyle("id:command:/model")?.backgroundColor?.slice(7)).toBe("1a");
+  expect(app.viewStyle("id:command:/effort")?.backgroundColor).toBeUndefined();
   expect(app.texts()).toContain("Choose the model");
   expect(app.texts()).toContain("Choose the effort");
   expect(app.texts()).toContain("New topic");

@@ -1,7 +1,8 @@
 // The menu bar's panel (the MenuBar board): the text and bar colors it puts on
 // its surfaces, in the four themes. Text at 4.5:1, bars at 3:1 on their track.
-// The board's last `.rw:hover` rule is a 3% `ink` tint over the card, as the
-// app's own rows have, so a hovered row is that tint and not `hov`.
+// A row under the mouse is a 6% `ink` tint over the card, as every row on a
+// `menu` ground (owner, 2026-12-23; the board has 3%). The row the keyboard is
+// on is measured in `menu-contrast.test.ts`.
 import { describe, expect, test } from "bun:test";
 import { builtInThemes } from "../../src/logic/builtin-themes";
 import { contrastRatio, loadThemes, pairRatio, parseColor, type ColorToken, type ResolvedTheme, type Rgba } from "../../src/logic/theme";
@@ -25,16 +26,16 @@ function opaque(theme: ResolvedTheme, token: ColorToken): Rgba {
   return color;
 }
 
-/** The card (the panel is on the `menu` surface) with the hover tint on it: 3% of `ink` over `menu`. */
+/** The card (the panel is on the `menu` surface) with the hover tint on it: 6% of `ink` over `menu`. */
 function hovered(theme: ResolvedTheme): Rgba {
   const menu = opaque(theme, "menu");
   const ink = opaque(theme, "ink");
-  const mix = (a: number, b: number): number => a * 0.97 + b * 0.03;
+  const mix = (a: number, b: number): number => a * 0.94 + b * 0.06;
   return { r: mix(menu.r, ink.r), g: mix(menu.g, ink.g), b: mix(menu.b, ink.b), a: 1 };
 }
 
 describe("the panel's surfaces", () => {
-  test("its text is at 4.5:1 on the card (menu) and on a hovered row (3% ink over it), in all four themes", () => {
+  test("its text is at 4.5:1 on the card (menu) and on a hovered row (6% ink over it), in all four themes", () => {
     for (const id of IDS) {
       const theme = themeOf(id);
       // Titles and names ink, the reason and shares mid, ages, times, notes and shortcuts weak, a low share warn.

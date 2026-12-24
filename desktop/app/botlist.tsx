@@ -5,6 +5,7 @@ import { signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { BotList, ChatLine, ChatRow, ScheduledRow, TaskRow } from "../src/logic/botpage";
+import { BUTTON_WEAK, MENU_BUTTON, MENU_ON, menuWeak } from "../src/logic/menurow";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { FILL } from "./motion";
 import { pulseOpacity } from "./pulse";
@@ -29,11 +30,25 @@ export interface BotListProps {
   readonly onScheduled: (row: ScheduledRow) => void;
   /** A topic's menu (Rename, Close topic). */
   readonly topicMenu: (row: ChatRow) => readonly TopicMenuItem[];
+  /** The list stands on a `menu` ground (the popover), not on the sheet: its rows are highlighted as a menu's. */
+  readonly onMenu: boolean;
 }
 
 const TITLE = "min-w-0 shrink text-sm leading-5 font-medium text-ink line-clamp-1";
-const SMALL = "shrink-0 text-xs tabular-nums text-weak";
+const SMALL = "shrink-0 text-xs tabular-nums";
 const LINE = "text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1";
+
+/** The classes of a row that is or is not the open one, on the sheet or on a menu. */
+function rowStates(on: boolean, onMenu: boolean): string {
+  if (onMenu) return on ? MENU_ON : MENU_BUTTON;
+  return on ? "bg-lift" : "hover:bg-hov";
+}
+
+/** The grey of a row's time: a highlighted row of a menu needs the darker one. */
+function timeTone(on: boolean, onMenu: boolean): string {
+  if (!onMenu) return "text-weak";
+  return on ? menuWeak(on) : BUTTON_WEAK;
+}
 
 /** One row: a button that is the whole row, raised while it is the open one. `after` stands over its right end. */
 function ListRow(props: {
@@ -43,6 +58,7 @@ function ListRow(props: {
   readonly onPress: () => void;
   readonly children: JSX.Element;
   readonly menu?: readonly TopicMenuItem[] | undefined;
+  readonly onMenu: boolean;
 }) {
   const near = signal(false);
   const focused = signal(false);
@@ -59,15 +75,18 @@ function ListRow(props: {
         accessibilityLabel={props.label}
         selected={props.on()}
         onPress={props.onPress}
-        style={props.on() ? [FILL, { boxShadow: shadow("lift") }] : FILL}
-        class={`w-full flex-row items-start gap-[calc(var(--u)*10)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${props.on() ? "bg-lift" : "hover:bg-hov"}`}
+        style={props.on() && !props.onMenu ? [FILL, { boxShadow: shadow("lift") }] : FILL}
+        class={`group w-full flex-row items-start gap-[calc(var(--u)*10)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${rowStates(props.on(), props.onMenu)}`}
       >
         {props.children}
       </BaseButton>
       {() =>
         props.menu !== undefined && (near() || focused()) ? (
-          <View class="absolute top-[calc(var(--u)*8)] right-[calc(var(--u)*8)] rounded-(--radius-6) bg-hov">
-            <TopicMenu testID={`menu:${props.testID}`} row items={props.menu} />
+          // The ground under the dots covers the row's time in the row's own colour: on a menu, the highlight over `menu`.
+          <View class={`absolute top-[calc(var(--u)*8)] right-[calc(var(--u)*8)] rounded-(--radius-6) ${props.onMenu ? "bg-menu" : "bg-hov"}`}>
+            <View class={`rounded-(--radius-6) ${props.onMenu ? (props.on() ? MENU_ON : "bg-ink/6") : ""}`}>
+              <TopicMenu testID={`menu:${props.testID}`} row onMenu={props.onMenu} items={props.menu} />
+            </View>
           </View>
         ) : null
       }
@@ -102,16 +121,16 @@ function Line(props: { readonly line: ChatLine | undefined }) {
 }
 
 /** Main and a topic: the title, the Telegram mark, the time, and the second line. */
-function ChatEntry(props: { readonly testID: string; readonly row: ChatRow; readonly on: () => boolean; readonly onPress: () => void; readonly menu?: readonly TopicMenuItem[] }) {
+function ChatEntry(props: { readonly testID: string; readonly row: ChatRow; readonly on: () => boolean; readonly onPress: () => void; readonly menu?: readonly TopicMenuItem[]; readonly onMenu: boolean }) {
   const { row } = props;
   return (
-    <ListRow testID={props.testID} label={row.title} on={props.on} onPress={props.onPress} menu={props.menu}>
+    <ListRow testID={props.testID} label={row.title} on={props.on} onPress={props.onPress} menu={props.menu} onMenu={props.onMenu}>
       <View class="min-w-0 flex-1 gap-0.5">
         <View class="flex-row items-center gap-[calc(var(--u)*8)]">
           <Text class={TITLE}>{row.title}</Text>
           {row.telegram ? <TelegramMark testID={`telegram:${props.testID}`} size={12} /> : null}
           <View class="flex-1" />
-          {row.time === undefined ? null : <Text class={SMALL}>{row.time}</Text>}
+          {row.time === undefined ? null : <Text class={`${SMALL} ${timeTone(props.on(), props.onMenu)}`}>{row.time}</Text>}
         </View>
         <Line line={row.line} />
       </View>
@@ -120,7 +139,7 @@ function ChatEntry(props: { readonly testID: string; readonly row: ChatRow; read
 }
 
 /** A group's heading with how many it has; Topics has its plus. */
-function Heading(props: { readonly testID: string; readonly title: string; readonly count: number; readonly onAdd?: () => void }) {
+function Heading(props: { readonly testID: string; readonly title: string; readonly count: number; readonly onAdd?: () => void; readonly onMenu: boolean }) {
   return (
     <View testID={props.testID} class="mt-[calc(var(--u)*8)] h-[calc(var(--u)*32)] flex-row items-center gap-[calc(var(--u)*8)] pr-[calc(var(--u)*6)] pl-[calc(var(--u)*12)]">
       <Text role="header" class="text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink">{props.title}</Text>
@@ -132,7 +151,7 @@ function Heading(props: { readonly testID: string; readonly title: string; reado
           accessibilityLabel={WORDS.newTopic}
           onPress={props.onAdd}
           style={FILL}
-          class="size-[calc(var(--u)*24)] shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+          class={`size-[calc(var(--u)*24)] shrink-0 items-center justify-center rounded-(--radius-8) ${props.onMenu ? MENU_BUTTON : "hover:bg-hov"} focus-visible:ring-2 focus-visible:ring-now`}
         >
           <Icon name="plus" color={token("mid")} size={14} />
         </BaseButton>
@@ -142,7 +161,7 @@ function Heading(props: { readonly testID: string; readonly title: string; reado
 }
 
 /** The row behind which the rest stand, and All topics: a short row with an arrow. `named` is what a screen reader says of a row that shows only a number. */
-function ShortRow(props: { readonly testID: string; readonly label: string; readonly named?: string; readonly onPress: () => void; readonly on?: () => boolean; readonly opens?: boolean }) {
+function ShortRow(props: { readonly testID: string; readonly label: string; readonly named?: string; readonly onPress: () => void; readonly on?: () => boolean; readonly opens?: boolean; readonly onMenu: boolean }) {
   return (
     <BaseButton
       testID={props.testID}
@@ -151,7 +170,7 @@ function ShortRow(props: { readonly testID: string; readonly label: string; read
       {...(props.opens === true ? { expanded: false } : {})}
       onPress={props.onPress}
       style={FILL}
-      class={`h-[calc(var(--u)*32)] w-full flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-10) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on?.() === true ? "bg-lift" : "hover:bg-hov"}`}
+      class={`h-[calc(var(--u)*32)] w-full flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-10) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${rowStates(props.on?.() === true, props.onMenu)}`}
     >
       {props.opens === true ? <Icon name="right" color={token("weak")} size={14} /> : null}
       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-mid">{props.label}</Text>
@@ -165,12 +184,12 @@ export function BotListView(props: BotListProps): JSX.Element {
   const on = (key: string) => (): boolean => props.selected() === key;
   return (
     <View testID={`bot-list:${props.bot}`} class="w-full gap-0.5">
-      <ChatEntry testID="bot-row:main" row={list.main} on={on("main")} onPress={props.onMain} />
+      <ChatEntry onMenu={props.onMenu} testID="bot-row:main" row={list.main} on={on("main")} onPress={props.onMain} />
       {list.tasks.count === 0 ? null : (
         <View class="gap-0.5">
-          <Heading testID="group:tasks" title={WORDS.tasks} count={list.tasks.count} />
+          <Heading onMenu={props.onMenu} testID="group:tasks" title={WORDS.tasks} count={list.tasks.count} />
           {list.tasks.rows.map((row) => (
-            <ListRow testID={`bot-row:task:${row.id}`} label={row.title} on={on(`task:${row.chat}`)} onPress={() => props.onTask(row)}>
+            <ListRow onMenu={props.onMenu} testID={`bot-row:task:${row.id}`} label={row.title} on={on(`task:${row.chat}`)} onPress={() => props.onTask(row)}>
               <View class="h-5 shrink-0 justify-center">
                 <Icon name={row.icon.name} color={token(row.icon.color)} mark={token("sheet")} size={14} />
               </View>
@@ -178,31 +197,31 @@ export function BotListView(props: BotListProps): JSX.Element {
                 <View class="flex-row items-center gap-[calc(var(--u)*8)]">
                   <Text class={TITLE}>{row.title}</Text>
                   <View class="flex-1" />
-                  {row.time === undefined ? null : <Text class={SMALL}>{row.time}</Text>}
+                  {row.time === undefined ? null : <Text class={`${SMALL} ${timeTone(props.selected() === `task:${row.chat}`, props.onMenu)}`}>{row.time}</Text>}
                 </View>
                 <Text testID={`line:${row.id}`} class={LINE}>{row.line}</Text>
               </View>
             </ListRow>
           ))}
-          {list.tasks.more === 0 ? null : <ShortRow testID="bot-row:more" label={`+${list.tasks.more}`} named={`${WORDS.tasks} +${list.tasks.more}`} opens onPress={props.onMoreTasks} />}
+          {list.tasks.more === 0 ? null : <ShortRow onMenu={props.onMenu} testID="bot-row:more" label={`+${list.tasks.more}`} named={`${WORDS.tasks} +${list.tasks.more}`} opens onPress={props.onMoreTasks} />}
         </View>
       )}
       <View class="gap-0.5">
-        <Heading testID="group:topics" title={WORDS.topics} count={list.topics.count} onAdd={props.onNewTopic} />
+        <Heading onMenu={props.onMenu} testID="group:topics" title={WORDS.topics} count={list.topics.count} onAdd={props.onNewTopic} />
         {list.topics.rows.map((row) => (
-          <ChatEntry testID={`bot-row:topic:${row.chat}`} row={row} on={on(`topic:${row.chat}`)} onPress={() => props.onTopic(row)} menu={props.topicMenu(row)} />
+          <ChatEntry onMenu={props.onMenu} testID={`bot-row:topic:${row.chat}`} row={row} on={on(`topic:${row.chat}`)} onPress={() => props.onTopic(row)} menu={props.topicMenu(row)} />
         ))}
         {list.topics.any ? (
-          <ShortRow testID="bot-row:all-topics" label={WORDS.allTopics} on={on("topics")} onPress={props.onAllTopics} />
+          <ShortRow onMenu={props.onMenu} testID="bot-row:all-topics" label={WORDS.allTopics} on={on("topics")} onPress={props.onAllTopics} />
         ) : (
           <Text testID="topics-none" class="px-[calc(var(--u)*12)] text-(length:--fs-ui-13) leading-[19px] text-weak">{WORDS.topicLine(props.name)}</Text>
         )}
       </View>
       {list.scheduled.count === 0 ? null : (
         <View class="gap-0.5">
-          <Heading testID="group:scheduled" title={WORDS.scheduled} count={list.scheduled.count} />
+          <Heading onMenu={props.onMenu} testID="group:scheduled" title={WORDS.scheduled} count={list.scheduled.count} />
           {list.scheduled.rows.map((row) => (
-            <ListRow testID={`bot-row:scheduled:${row.id}`} label={row.title} on={on(`scheduled:${row.id}`)} onPress={() => props.onScheduled(row)}>
+            <ListRow onMenu={props.onMenu} testID={`bot-row:scheduled:${row.id}`} label={row.title} on={on(`scheduled:${row.id}`)} onPress={() => props.onScheduled(row)}>
               <View class="h-5 shrink-0 justify-center">
                 <Icon name="clock" color={token("weak")} size={14} />
               </View>

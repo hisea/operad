@@ -23,6 +23,7 @@ import { cardScope, CommandCards, withCardRow } from "../../desktop/src/logic/co
 import { CommandCard } from "./commandcard";
 import { jumping } from "../../desktop/app/jumping";
 import { AT_END, newestOfChat } from "../../desktop/src/logic/jump";
+import { MENU_ITEM } from "../../desktop/src/logic/menurow";
 import { JumpButton } from "./jump";
 import { asksSomething, currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
 import { chatRows, instructionMessages, messageSize, reuseRows, withOffered, type ChatRow } from "../../desktop/src/logic/chatpage";
@@ -97,7 +98,7 @@ function MoreMenu(props: { readonly controls: TaskControls }) {
           >
             <View testID="more-menu" class="w-full">
               {items.map((item) => (
-                <MenuItem testID={`more:${item.id}`} onSelect={item.select} class="min-h-11 w-full justify-center rounded-(--radius-8) px-3 focus:bg-fill">
+                <MenuItem testID={`more:${item.id}`} onSelect={item.select} class={`min-h-11 w-full justify-center rounded-(--radius-8) px-3 ${MENU_ITEM}`}>
                   <Text class="text-base leading-[22px] text-ink">{item.label}</Text>
                 </MenuItem>
               ))}

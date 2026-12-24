@@ -7,6 +7,7 @@ import { FILL, popupMotion, popupPresence } from "./motion";
 import type { ChatSettings, Context } from "../src/api/operad-api";
 import { choicesOf, hasList, modelGroups, modelRowsOf, moved, reasonFor, valueText, type Command, type MenuList, type ModelRow } from "../src/logic/botmenu";
 import { markedRuns } from "../src/logic/fuzzy";
+import { ITEM_WEAK, MENU_BUTTON, MENU_ITEM, menuRow, menuWeak } from "../src/logic/menurow";
 import { contextColumns, contextRing } from "../src/logic/context";
 import { modelEntriesOf, modelLabel, type ModelLabel } from "../src/logic/modelnames";
 import { WORDS } from "../src/logic/words";
@@ -111,9 +112,10 @@ export function ModelMenu(props: {
         <MenuItem
           testID={`menu:${list}`}
           closeOnSelect={false}
-          style={FILL} class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill"
+          style={FILL}
+          class={`group h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] ${MENU_ITEM}`}
         >
-          <Text class="w-16 shrink-0 text-(length:--fs-ui-13) text-weak">{listName(list)}</Text>
+          <Text class={`w-16 shrink-0 text-(length:--fs-ui-13) ${ITEM_WEAK}`}>{listName(list)}</Text>
           {list === "agent" ? <AgentIcon agent={settings.agent?.value} color={token("ink")} /> : null}
           <Text testID={`menu-value:${list}`} class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">
             {valueText(settings, list, props.model)}
@@ -133,13 +135,13 @@ export function ModelMenu(props: {
             disabled={choice.dimmed}
             accessibilityDescription={why ?? null}
             onSelect={() => props.onChoose(list, choice.value)}
-            style={FILL} class="min-h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill disabled:opacity-45"
+            style={FILL} class={`group min-h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${MENU_ITEM} disabled:opacity-45`}
           >
             {list === "agent" ? <AgentIcon agent={choice.agent} color={token("ink")} /> : null}
             <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*8)]">
               <Text class="text-(length:--fs-ui-13) text-ink line-clamp-1">{choice.label}</Text>
-              {choice.detail === undefined ? null : <Text class="shrink-0 text-xs text-weak line-clamp-1">{choice.detail}</Text>}
-              {list === "agent" && why !== undefined ? <Text testID={`why:${choice.value ?? "default"}`} class="text-xs text-weak">{why}</Text> : null}
+              {choice.detail === undefined ? null : <Text class={`shrink-0 text-xs line-clamp-1 ${ITEM_WEAK}`}>{choice.detail}</Text>}
+              {list === "agent" && why !== undefined ? <Text testID={`why:${choice.value ?? "default"}`} class={`text-xs ${ITEM_WEAK}`}>{why}</Text> : null}
             </View>
             {choice.chosen ? <Icon name="check" color={token("mid")} size={14} /> : null}
           </MenuItem>
@@ -163,9 +165,9 @@ export function ModelMenu(props: {
         closeOnSelect={false}
         onSelect={() => open.set("model")}
         style={FILL}
-        class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill"
+        class={`group h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] ${MENU_ITEM}`}
       >
-        <Text class="w-16 shrink-0 text-(length:--fs-ui-13) text-weak">{WORDS.model}</Text>
+        <Text class={`w-16 shrink-0 text-(length:--fs-ui-13) ${ITEM_WEAK}`}>{WORDS.model}</Text>
         <Text testID="menu-value:model" class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">
           {valueText(settings, "model", props.model)}
         </Text>
@@ -197,7 +199,7 @@ export function ModelMenu(props: {
         accessibilityLabel={WORDS.back}
         onPress={() => open.set("menu")}
         style={FILL}
-        class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+        class={`h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*6)] ${MENU_BUTTON} focus-visible:ring-2 focus-visible:ring-now`}
       >
         <Icon name="left" color={token("weak")} size={14} />
         <Text class="text-(length:--fs-ui-13) font-medium text-ink">{WORDS.model}</Text>
@@ -243,12 +245,12 @@ export function ModelMenu(props: {
                       focusable={false}
                       accessibilityState={{ selected: row.chosen, checked: row.chosen }}
                       onPress={() => choose(row)}
-                      class={`h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${active() === at ? "bg-fill" : ""}`}
+                      class={`h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${menuRow(active() === at)}`}
                     >
                       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-ink line-clamp-1">
                         {markedRuns(row.label, row.marked).map((run) => (run.marked ? <Text class="font-semibold underline">{run.text}</Text> : run.text))}
                       </Text>
-                      {row.detail === undefined ? null : <Text class="shrink-0 text-xs text-weak line-clamp-1">{row.detail}</Text>}
+                      {row.detail === undefined ? null : <Text class={`shrink-0 text-xs line-clamp-1 ${menuWeak(active() === at)}`}>{row.detail}</Text>}
                       {row.chosen ? <Icon name="check" color={token("mid")} size={14} /> : null}
                     </BaseButton>
                   );
@@ -339,10 +341,10 @@ export function CommandList(props: {
                   role="option"
                   accessibilityState={{ selected: props.selected() === index }}
                   onPress={() => props.onChoose(index)}
-                  class={`h-[34px] shrink-0 flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${props.selected() === index ? "bg-fill" : ""}`}
+                  class={`h-[34px] shrink-0 flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${menuRow(props.selected() === index)}`}
                 >
                   <Text style={codeStyle()} class={`shrink-0 font-mono text-(length:--fs-code-13) text-ink line-clamp-1 ${command.skill === undefined ? "w-[76px]" : "min-w-[76px] max-w-[180px]"}`}>{command.name}</Text>
-                  <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{command.line}</Text>
+                  <Text class={`min-w-0 flex-1 text-(length:--fs-ui-13) line-clamp-1 ${menuWeak(props.selected() === index)}`}>{command.line}</Text>
                 </BaseButton>
               ))}
             </Scroll>

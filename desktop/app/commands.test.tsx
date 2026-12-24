@@ -1,6 +1,8 @@
 // `nsh test`: the list of commands (boards Commands, CommandsFilter, CommandsWiki, CommandsNone), in the app. The
 // server is stubbed route by route; the app's clock is manual: a wait moves it, no test waits in real time.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import light from "../themes/light.tokens.json";
+import { MENU_HOVER, MENU_ON } from "../src/logic/menurow";
 import { bot, chat, task } from "../test/fixtures";
 
 const HOME = "/Users/p";
@@ -166,6 +168,47 @@ test("Shift+Command+P opens the list, named operad, with the commands parted and
   await app.waitFor("id:commands-dialog");
   await app.keyboard.press("escape");
   await closed(app);
+});
+
+// The light theme's ink at a shared class's percent, as a view's background reads it.
+const inkAt = (classes: string): string => `${light.color.ink.$value}${Math.round((Number(classes.split("/")[1]) / 100) * 255).toString(16).padStart(2, "0")}`.toLowerCase();
+
+test("the chosen row has the shared highlight of a menu, and a row under the mouse the lighter one; their text steps up", async () => {
+  const w = world();
+  const app = await launch(w);
+  await opened(app);
+  await app.waitFor("id:command:search-wiki");
+  const ground = (key: string) => app.viewStyle(`id:command:${key}`)?.backgroundColor?.toLowerCase();
+  const color = () => app.spanStyle("id:command:find-note >> text:⌘P")?.color;
+  expect(ground("search-wiki")).toBe(inkAt(MENU_ON));
+  expect(ground("find-note")).toBeUndefined();
+  const weak = color();
+  await app.hover("id:command:find-note");
+  expect(ground("find-note")).toBe(inkAt(MENU_HOVER));
+  expect(color()).toBe(weak);
+  await app.keyboard.press("down");
+  await app.waitUntil(() => selected(app, "find-note") === true);
+  expect(ground("find-note")).toBe(inkAt(MENU_ON));
+  expect(ground("search-wiki")).toBeUndefined();
+  expect(color()).not.toBe(weak);
+});
+
+test("the marked letters are blue, and ink on the chosen row and on a row under the mouse", async () => {
+  const w = world();
+  const app = await launch(w);
+  await opened(app);
+  await app.type("id:commands-input", "In");
+  await app.waitFor("id:command:page:inbox");
+  const mark = (key: string, text: string) => app.spanStyle(`id:command:${key} >> text:${text}`);
+  const ink = `${light.color.ink.$value}ff`.toLowerCase();
+  const chosen = () => mark("page:inbox", "In");
+  const other = () => mark("page:settings", "in");
+  expect(selected(app, "page:inbox")).toBe(true);
+  expect([chosen()?.color?.toLowerCase(), chosen()?.underline]).toEqual([ink, true]);
+  const blue = other()?.color;
+  expect([blue?.toLowerCase() === ink, other()?.underline]).toEqual([false, false]);
+  await app.hover("id:command:page:settings");
+  expect([other()?.color?.toLowerCase(), other()?.underline]).toEqual([ink, true]);
 });
 
 test("an empty wiki is a wiki: both commands of the notes are listed", async () => {

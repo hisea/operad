@@ -455,6 +455,10 @@ test("Close is in More and asks before it closes the task", async () => {
   const app = await openTask(w, "t1");
   await app.waitFor("id:more");
   await app.press("id:more");
+  // The menu's ground: the item the keyboard is on has ink at 10%.
+  await app.keyboard.press("ArrowDown");
+  const alphas = ["moveToFront", "close"].map((id) => app.viewStyle(`id:more:${id}`)?.backgroundColor?.slice(7));
+  expect(alphas.filter((alpha) => alpha !== undefined)).toEqual(["1a"]);
   await app.press("id:more:close");
   await app.waitFor("id:risk-close");
   expect(app.texts()).toContain("A closed task cannot be opened again.");
