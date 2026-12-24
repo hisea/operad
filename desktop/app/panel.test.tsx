@@ -427,3 +427,32 @@ test("on a short display the focus moves a row out of view into view", async () 
   expect(app.layout("id:agent:pi")?.clipped).toBe(false);
   expect(app.layout("id:action:quit")?.clipped).toBe(false);
 });
+
+for (const size of [90, 110, 125] as const) {
+  for (const languages of [["en-US"], ["zh-CN"]]) {
+    test("at an interface size of " + size + " % in " + languages[0] + " the panel's columns, rows and window grow with the text", async () => {
+      const by = Math.max(1, size / 100);
+      const app = await open("./panel-check.tsx", { platform: "macos", width: 600, height: 700, clock: {}, host: { params: { scenario: "long", scale: size } }, localeSettings: { languages } });
+      const zh = languages[0] === "zh-CN";
+      // The columns hold the widest drawn texts (measured at 100 %) at this size, and the bar keeps its 72px.
+      for (const [id, name, reset] of [["codex", "OpenCode Go", zh ? "5 天 10 小时" : "5d 10h"], ["pi", "Grok Premium", undefined]] as const) {
+        expect(box(app, "id:name:" + id).width).toBeGreaterThanOrEqual(DRAWN.names[name] * by);
+        expect(box(app, "id:share:" + id).width).toBeGreaterThanOrEqual(DRAWN.shares[zh ? "还没有数据" : "no numbers yet"] * by);
+        // An empty time has no view on a real host: the heading over that column says it there.
+        expect(box(app, reset === undefined ? "id:usage-heading-reset" : "id:reset:" + id).width).toBeGreaterThanOrEqual((reset === undefined ? DRAWN.resets[zh ? "23 小时 59 分钟" : "resets in"] : DRAWN.resets[reset]) * by);
+        expect(box(app, "id:bar:" + id).width).toBeGreaterThanOrEqual(72);
+      }
+      await app.press("id:agent:claude");
+      for (const [row, text] of [["agent:claude", "name:claude"], ["window:claude:5h", "window-reset:claude:5h"], ["action:quit", "action-label:quit"]] as const) {
+        const line = box(app, "id:" + row);
+        const words = box(app, "id:" + text);
+        expect(words.y).toBeGreaterThanOrEqual(line.y);
+        expect(words.y + words.height).toBeLessThanOrEqual(line.y + line.height);
+      }
+      expect(box(app, "id:panel").width).toBe(Math.ceil(392 * by));
+      await app.press("id:open-window");
+      // The window is the panel and the margin of 24 on each side.
+      expect(app.window("menubar-panel").state()?.placement.bounds.size.width).toBe(Math.ceil(392 * by) + 48);
+    });
+  }
+}

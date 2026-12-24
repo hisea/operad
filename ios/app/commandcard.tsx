@@ -85,10 +85,10 @@ function TaskLine(props: {
         {props.time === undefined ? null : <Text class="shrink-0 text-xs leading-[22px] tabular-nums text-weak">{time()}</Text>}
       </View>
       <View class="mt-1 flex-row flex-wrap items-center gap-x-2 gap-y-1 pl-[26px]">
-        <TaskId id={props.task} inRow slot={props.testID} />
+        <TaskId id={props.task} inRow grows slot={props.testID} />
         {props.status === undefined ? null : (
           <View class="min-w-0 shrink flex-row flex-wrap items-center gap-x-[6px] gap-y-1">
-            {lineParts(props.status).map((part, at) => ("id" in part ? <TaskId id={part.id} inRow slot={`${props.testID}#${at}`} /> : <Text class={`min-w-0 shrink ${SECOND}`}>{part.text}</Text>))}
+            {lineParts(props.status).map((part, at) => ("id" in part ? <TaskId id={part.id} inRow grows slot={`${props.testID}#${at}`} /> : <Text class={`min-w-0 shrink ${SECOND}`}>{part.text}</Text>))}
           </View>
         )}
         {props.own === undefined ? null : <Text class="text-sm leading-5 text-weak">{props.own}</Text>}
@@ -104,9 +104,9 @@ function TaskLine(props: {
 
 function Heading(props: { readonly name: string; readonly first: boolean }) {
   return (
-    <View role="header" accessible accessibilityLabel={props.name} class={`h-8 flex-row items-center gap-2 ${props.first ? "mt-[6px]" : "mt-3"}`}>
+    <View role="header" accessible accessibilityLabel={props.name} class={`min-h-8 flex-row items-center gap-2 ${props.first ? "mt-[6px]" : "mt-3"}`}>
       <Icon name="stack" size={14} color={token("weak")} />
-      <Text class="text-sm leading-5 font-semibold text-ink">{props.name}</Text>
+      <Text class="min-w-0 shrink text-sm leading-5 font-semibold text-ink">{props.name}</Text>
     </View>
   );
 }
@@ -115,7 +115,7 @@ function Queue(props: { readonly queue: QueueBlock; readonly rule: boolean; read
   const { queue } = props;
   return (
     <View testID={`queue:${queue.key}`} class={props.rule ? RULE : ""}>
-      <View class="h-10 flex-row items-center gap-[10px]">
+      <View class="min-h-10 flex-row items-center gap-[10px]">
         <Text class="min-w-14 text-sm font-semibold text-ink">{queue.name}</Text>
         <View role="image" accessible accessibilityLabel={queue.label} testID={`places:${queue.key}`} class="flex-row gap-[3px]">
           {Array.from({ length: Math.max(queue.places, queue.used) }, (_, at) => (
@@ -156,7 +156,7 @@ function Queue(props: { readonly queue: QueueBlock; readonly rule: boolean; read
           testID={`more:${queue.key}`}
           accessibilityState={{ expanded: false }}
           onPress={() => props.onMore(queue.key)}
-          class={`h-11 w-full flex-row items-center gap-[6px] ${RULE} focus-visible:ring-2 focus-visible:ring-now`}
+          class={`min-h-11 w-full flex-row items-center gap-[6px] ${RULE} focus-visible:ring-2 focus-visible:ring-now`}
         >
           <Icon name="down" size={14} color={token("mid")} />
           <Text class="text-sm font-medium text-mid">{WORDS.moreRows(queue.more)}</Text>
@@ -174,7 +174,7 @@ function Queues(props: { readonly view: QueuesView; readonly now: () => number; 
       {props.view.agents.length === 0 ? null : (
         <View testID="card-agents" class={WELL}>
           {props.view.agents.map((agent) => (
-            <View testID={`card-agent:${agent.agent}`} class="flex-row items-center gap-[6px]">
+            <View testID={`card-agent:${agent.agent}`} class="max-w-full flex-row flex-wrap items-center gap-x-[6px]">
               <AgentIcon agent={agent.agent} color={token("mid")} />
               <Text class="text-sm leading-5 font-medium text-ink">{agent.name}</Text>
               <Text class="text-sm leading-5 tabular-nums text-mid">{String(agent.used)}</Text>
@@ -235,7 +235,7 @@ function Today(props: { readonly groups: readonly TodayGroup[]; readonly onOpen:
             {group.sections.length === 0 ? <Text class={`${SECOND} pt-2`}>{WORDS.empty}</Text> : null}
             {group.sections.map((section, at) => (
               <View testID={`card-section:${section.key}`} class={at > 0 ? RULE : ""}>
-                <View role="header" accessible accessibilityLabel={`${section.heading} ${section.count}`} class="h-10 flex-row items-center gap-2">
+                <View role="header" accessible accessibilityLabel={`${section.heading} ${section.count}`} class="min-h-10 flex-row items-center gap-2">
                   <Text class="text-sm font-semibold text-ink">{section.heading}</Text>
                   <Text class="text-sm tabular-nums text-weak">{String(section.count)}</Text>
                 </View>

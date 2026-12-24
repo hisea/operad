@@ -6459,3 +6459,9 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-ncet-M11 | ios/app/pair.tsx | more than one attempt by itself | ios/app/tailnet.test.tsx: the page makes one attempt by itself, never a second |
 | 261224-ncet-M12 | ios/app/pair.tsx | the attempt made while the app was not in front | ios/app/tailnet.test.tsx: a node that comes to run while the app is away pairs only when the app is in front again |
 | 261224-ncet-M13 | ios/app/pair.tsx | the node-off line stayed with the switch on | ios/app/tailnet.test.tsx: on Pair: the switch, the login, and once the node runs the pairing is made by itself |
+| 261224-xbjx-M9 | ios/app/commandcard.tsx | a project's heading 32 high, as before | ios/app/commandcard.test.tsx: /queues and /today on 320 at the iPhone's own 200 %, every heading and line holds its text |
+| 261224-xbjx-M10 | ios/app/commandcard.tsx | the task id pill of a card of a fixed height, as before | ios/app/commandcard.test.tsx: /queues on 320 at 125 %, every heading and line holds its text |
+| 261224-xbjx-M11 | ios/app/commandcard.tsx | an agent's line of the card does not wrap, as before | ios/app/commandcard.test.tsx: /queues on 320 in en-US at the iPhone's own 200 %, every heading and line holds its text |
+| 261224-xbjx-M12 | desktop/app/panel.tsx | the panel's columns not multiplied by the interface size, as before | desktop/app/panel.test.tsx: at an interface size of 110 %, the columns, rows and window grow with the text |
+| 261224-xbjx-M13 | desktop/app/panel.tsx | the panel's window as wide as at 100 % | desktop/app/panel.test.tsx: at an interface size of 110 %, the columns, rows and window grow with the text |
+| 261224-xbjx-M14 | desktop/app/panel.tsx | the columns and the panel narrower at 90 % | desktop/app/panel.test.tsx: at an interface size of 90 %, the columns, rows and window grow with the text |

@@ -45,7 +45,7 @@ function Group(props: { readonly group: UsageGroup; readonly rule: boolean; read
   const { group } = props;
   return (
     <View testID={`usage:${group.key}`} class={props.rule ? "border-t border-ink/9" : ""}>
-      <View role="header" accessible accessibilityLabel={WORDS.joined(group.plan === undefined ? [group.name] : [group.name, group.plan])} class="h-10 flex-row items-center gap-2">
+      <View role="header" accessible accessibilityLabel={WORDS.joined(group.plan === undefined ? [group.name] : [group.name, group.plan])} class="min-h-10 flex-row items-center gap-2">
         {agentMarkSource(group.key, token("mid")) === undefined ? null : <AgentIcon agent={group.key} color={token("mid")} />}
         <Text class="shrink-0 text-sm font-semibold text-ink">{group.name}</Text>
         {group.plan === undefined ? null : <Text class="min-w-0 shrink text-sm text-weak line-clamp-1">{group.plan}</Text>}

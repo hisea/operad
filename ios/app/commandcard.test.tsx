@@ -695,3 +695,74 @@ for (const languages of [["en-US"], ["zh-CN"]]) {
     });
   }
 }
+
+// /queues and /today with their project headings, which only a card about all projects has: every text is inside what
+// holds it, over no other and not past the card, at each text size of Settings and at the iPhone's own 200 %.
+const CARD_SIZES = [
+  { name: "90 %", scale: "90", fontScale: 1 },
+  { name: "100 %", scale: "100", fontScale: 1 },
+  { name: "110 %", scale: "110", fontScale: 1 },
+  { name: "125 %", scale: "125", fontScale: 1 },
+  { name: "the iPhone's own 200 %", scale: undefined, fontScale: 2 },
+] as const;
+
+type Frame = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+type Drawn = { readonly type: string; readonly hidden?: boolean; readonly testID?: string; readonly frame: Frame; readonly children: readonly Drawn[] };
+
+function cardProblems(app: App): string[] {
+  const problems: string[] = [];
+  const texts: Frame[] = [];
+  const card = app.layout("id:command-card");
+  if (card === null) return ["no card"];
+  const walk = (nodes: readonly Drawn[], inCard: boolean, parent: Frame | undefined): void => {
+    for (const node of nodes) {
+      if (node.hidden === true) continue;
+      const inside = inCard || node.testID === "command-card";
+      const at = node.frame;
+      if (inside && node.type === "text" && at.width > 0) {
+        texts.push(at);
+        if (parent !== undefined && (at.y < parent.y - 1 || at.y + at.height > parent.y + parent.height + 1)) problems.push(`taller than what holds it: ${JSON.stringify(at)} in ${JSON.stringify(parent)}`);
+        if (at.x + at.width > card.x + card.width + 1) problems.push(`past the card: ${JSON.stringify(at)}`);
+      }
+      walk(node.children, inside, at);
+    }
+  };
+  walk(app.layoutTree() as readonly Drawn[], false, undefined);
+  for (const [index, one] of texts.entries()) {
+    for (const other of texts.slice(index + 1)) {
+      const across = Math.min(one.x + one.width, other.x + other.width) - Math.max(one.x, other.x);
+      const down = Math.min(one.y + one.height, other.y + other.height) - Math.max(one.y, other.y);
+      if (across > 1 && down > 1) problems.push(`over another: ${JSON.stringify(one)} ${JSON.stringify(other)}`);
+    }
+  }
+  return problems;
+}
+
+function allProjectsWorld(): StandIn {
+  const w = queuesWorld([
+    { project: "operad", queues: [queue("claude", 3, [held("261222-k4tn", "Pair again", 12)]), queue("pi", 2, [waitingForTasks])] },
+    { project: "atlas", queues: [queue("claude", 2, [held("261222-t5bn", "Map tiles", 18)])] },
+  ]);
+  const today = todayWorld([day("operad", { working: 3, opened: 5, merged: [merged("261222-h7mc", "One place for the agents")], mergedCount: 1 }), day("atlas", { working: 1, opened: 2 })]).card["/v1/today"];
+  if (today !== undefined) w.card["/v1/today"] = today;
+  w.chats["chat-b1"] = chat({ id: "chat-b1", messages: [message("b1", "Anything tomorrow?", { from: "person", time: NOW - MINUTE })] });
+  return w;
+}
+
+for (const name of ["/queues", "/today"] as const) {
+  for (const languages of [["en-US"], ["zh-CN"]]) {
+    for (const size of CARD_SIZES) {
+      test(`${name} on 320 in ${languages[0]} at ${size.name}: every heading and line holds its text`, async () => {
+        const app = await openPhone("./tab-check.tsx", allProjectsWorld(), { clock: { time: NOW }, languages, width: 320, height: 2000, fontScale: size.fontScale, storage: { settings: JSON.stringify({ address: SERVER }), ...(size.scale === undefined ? {} : { scale: size.scale }) } });
+        await app.waitFor("id:inbox");
+        await app.press("id:go:bots");
+        await app.press("id:owner:bot:b1");
+        await app.press("id:topic-row:main");
+        await app.waitFor("id:draft");
+        await command(app, name);
+        await app.waitFor("id:card-project:atlas");
+        expect(cardProblems(app)).toEqual([]);
+      });
+    }
+  }
+}
