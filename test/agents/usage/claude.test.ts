@@ -237,6 +237,33 @@ describe("the session is started once and closed", () => {
   const never = () => new Promise<never>(() => undefined);
   const answers = () => Promise.resolve(ANSWER);
 
+  const account = (subscriptionType: unknown) => ({
+    account: { subscriptionType, email: "person@example.invalid", organization: "Example Org" },
+  });
+  test.each([
+    { name: "the plan is named as the first-connect answer names it, without Claude", first: account("Claude Ultra"), plan: "Ultra" },
+    { name: "a name with spaces, after Claude in any case, comes as it is", first: account("CLAUDE Max 20x"), plan: "Max 20x" },
+    { name: "a name without Claude comes as it is", first: account("Enterprise"), plan: "Enterprise" },
+    { name: "Claude alone names no plan", first: account("Claude"), plan: "max" },
+    { name: "an empty name is none", first: account(""), plan: "max" },
+    { name: "a name that is not a string is none", first: account(5), plan: "max" },
+    { name: "a first answer without the account keeps the kind", first: {}, plan: "max" },
+  ])("$name", async ({ first, plan }) => {
+    const fakeClaude = await fakeClaudeFile();
+    const source = createClaudeSource(
+      createClaudeAsk(() =>
+        Promise.resolve({
+          ...fakeSession(() => Promise.resolve(ANSWER), { asks: 0, closes: 0 }),
+          started: () => Promise.resolve(first),
+        }),
+      ),
+    );
+    const snapshot = await source.read(testEnv({ claudeCommand: fakeClaude }));
+    // The whole snapshot: nothing of the account but the plan's name is in it.
+    expect(snapshot).toEqual({ ...parseClaudeUsage(ANSWER), plan });
+    expect(source.titleOf?.(snapshot)).toBe(`Claude ${plan}`);
+  });
+
   // `waits`: the ask ends only when its time limit fires.
   test.each([
     {

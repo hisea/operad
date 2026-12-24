@@ -14,7 +14,7 @@
  * and closes the session.
  */
 
-import { messageOf } from "../../../platform/support.ts";
+import { isRecord, messageOf } from "../../../platform/support.ts";
 import {
   findProgram,
   KILL_GRACE_MS,
@@ -69,7 +69,8 @@ export interface ClaudeSession {
   askUsage(): Promise<unknown>;
   /**
    * Resolves once the claude behind the session has started; a rejection is a
-   * start failure, not an answer that could not be read. Absent on a fake.
+   * start failure, not an answer that could not be read. It resolves with the
+   * first-connect answer, which names the account's plan. Absent on a fake.
    */
   started?(): Promise<unknown>;
   /** Ends the session, and ends what it left behind. */
@@ -149,6 +150,19 @@ function executableOf(command: string): string | undefined {
   }
 }
 
+/**
+ * The plan's name in the first-connect answer, as a person knows it ("Claude
+ * Ultra" gives "Ultra": the row says Claude already). Nothing else of the
+ * account is read. Undefined when an older claude names none.
+ */
+function planNameOf(first: unknown): string | undefined {
+  if (!isRecord(first) || !isRecord(first.account)) return undefined;
+  const type = first.account.subscriptionType;
+  if (typeof type !== "string") return undefined;
+  const name = type.trim().replace(/^claude(?:\s+|$)/i, "");
+  return name.length === 0 ? undefined : name;
+}
+
 /** One ask, with the session start given as a value so a test can fake it. */
 export function createClaudeAsk(
   start: ClaudeQuery,
@@ -174,15 +188,18 @@ export function createClaudeAsk(
       timer = clock.setTimeout(() => reject(new ClaudeAskError("timeout", "claude did not answer in time")), timeoutMs);
     });
     try {
+      let plan: string | undefined;
       try {
         // The SDK returns its session before the claude it holds is up. Waiting
         // for it tells a launch that failed from an answer that was unreadable.
-        await Promise.race([session.started?.() ?? Promise.resolve(), ended]);
+        plan = planNameOf(await Promise.race([session.started?.() ?? Promise.resolve(), ended]));
       } catch (error) {
         if (error instanceof ClaudeAskError) throw error;
         throw new ClaudeAskError("start", "claude could not be started");
       }
-      return await Promise.race([session.askUsage(), ended]);
+      const answer = await Promise.race([session.askUsage(), ended]);
+      // The usage answer's own `subscription_type` is only the kind ("max").
+      return plan === undefined || !isRecord(answer) ? answer : { ...answer, subscription_type: plan };
     } catch (error) {
       if (error instanceof ClaudeAskError) throw error;
       throw new ClaudeAskError("answer", "claude's usage answer could not be read");

@@ -6498,3 +6498,12 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-7q5q-M9 | desktop/src/logic/commandcard.ts | a usage event does not touch the card of /usage | desktop/test/logic/commandcard.test.ts: /usage shows what was read before at once, reads afresh, and asks again only after a reconnect or Try again |
 | 261224-7q5q-M10 | desktop/src/logic/changes.ts | a usage event reads the inbox | desktop/test/logic/changes.test.ts: a reading of a plan that ended reads the plans again, and not the inbox; so does a reconnect |
 | 261224-7q5q-M11 | desktop/app/App.tsx | the menu bar is not told of a usage event | desktop/app/App.test.tsx: the menu bar reads the usage again when the stream says a reading of a plan ended |
+| 261224-qg5x-M1 | src/agents/usage/sources/claude-sdk.ts | the first-connect answer's plan name is not used | test/agents/usage/claude.test.ts: the plan is named as the first-connect answer names it, without Claude |
+| 261224-qg5x-M2 | src/agents/usage/sources/claude-sdk.ts | the leading "Claude" is kept in the name | test/agents/usage/claude.test.ts: a name with spaces, after Claude in any case, comes as it is |
+| 261224-qg5x-M3 | src/agents/usage/sources/claude-sdk.ts | an empty name is taken as the plan | test/agents/usage/claude.test.ts: Claude alone names no plan |
+| 261224-qg5x-M4 | src/agents/usage/sources/claude-sdk.ts | a name that is not a string is taken as the plan | test/agents/usage/claude.test.ts: a name that is not a string is none |
+| 261224-qg5x-M5 | src/agents/usage/sources/claude-sdk.ts | an answer without the account names a plan of its own | test/agents/usage/claude.test.ts: a first answer without the account keeps the kind |
+| 261224-qg5x-M6 | src/agents/usage/sources/claude-sdk.ts | a name is changed, not shown as it comes | test/agents/usage/claude.test.ts: a name without Claude comes as it is |
+| 261224-qg5x-M7 | desktop/src/logic/tray.ts | the panel back to 392 wide | desktop/test/logic/tray.test.ts: at the right edge it stays on the screen, a gap from the edge |
+| 261224-qg5x-M8 | desktop/app/panel.tsx | the name column back to 88 | desktop/app/panel.test.tsx: the usage rows use the panel's columns: 104px name (run by the lead on a Mac at 317181ff: 3 of 33 fail, this one and the en and zh cases of the real names) |
+| 261224-qg5x-M9 | src/agents/usage/sources/claude-sdk.ts | the account's email goes into the snapshot with the plan's name | test/agents/usage/claude.test.ts: the plan is named as the first-connect answer names it, without Claude |

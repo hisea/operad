@@ -339,7 +339,7 @@ export const PANEL_WINDOW = {
 } as const;
 
 /** The panel's width and the gap it keeps to the edges of the screen. */
-export const PANEL_WIDTH = 392;
+export const PANEL_WIDTH = 408;
 const SCREEN_GAP = 8;
 const ICON_GAP = 6;
 

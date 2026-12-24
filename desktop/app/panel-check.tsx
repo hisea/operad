@@ -97,7 +97,7 @@ const LONG_INBOX: Inbox = {
 const LONG_USAGE: Usage[] = [
   {
     id: "claude",
-    title: "Claude Max",
+    title: "Claude Max 20x",
     windows: [{ label: "5h", leftPercent: 100, resetsAt: NOW + 105 * MINUTE }],
     checkedAt: NOW - MINUTE,
     stale: false,

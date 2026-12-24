@@ -209,8 +209,8 @@ describe("what the answers say", () => {
     const usage = [
       {
         id: "claude",
-        title: "Claude max",
-        plan: "max",
+        title: "Claude Max 20x",
+        plan: "Max 20x",
         windows: [
           { label: "5h", leftPercent: 60, resetsAt: NOW + 125 * MINUTE },
           { label: "7d", group: "Opus", leftPercent: 12 },
@@ -225,7 +225,7 @@ describe("what the answers say", () => {
     expect(usageText(usage, NOW).split("\n")).toEqual([
       "/usage — Codex 7d limit reached",
       "",
-      "Claude · max",
+      "Claude · Max 20x",
       "5h: 60% left · resets in 2h 5m",
       "7d, Opus: 12% left",
       "",
