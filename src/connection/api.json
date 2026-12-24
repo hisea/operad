@@ -639,7 +639,7 @@
     "/v1/chats/{chat}/questions/{question}/answer": {
       "post": {
         "operationId": "answerQuestion",
-        "summary": "Answer a question the chat's agent asks, as the person.",
+        "summary": "Answer a question the chat's agent asks, as the person. A command question of a bot's chat offers, after `allow_once`, the choice `Allow all in this chat`: the command runs, the chat's own access becomes full, as a change of its settings would make it, and the rest of the reply is not asked about commands. No session can choose it.",
         "parameters": [
           { "$ref": "#/components/parameters/chat" },
           { "name": "question", "in": "path", "required": true, "schema": { "type": "string" } }

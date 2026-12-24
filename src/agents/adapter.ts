@@ -29,6 +29,8 @@ export interface AgentQuestion {
   readonly choices?: readonly AgentQuestionChoice[] | undefined;
   readonly multiple?: boolean | undefined;
   readonly freeText?: boolean | undefined;
+  /** The call an ordinary command question is about; absent on every other question. Never stored or sent to a client. */
+  readonly command?: { readonly tool: string; readonly value: string } | undefined;
 }
 
 /** A person's answer to one question. */

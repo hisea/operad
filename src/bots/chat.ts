@@ -137,6 +137,11 @@ export function botAccessProfile(
   return withAccessLevel(base, botAccess(bot));
 }
 
+/** Whether a command question offers "Allow all in this chat": in a bot's chats only, never a task's or a review's, whose ids name no bot. */
+export function offersAllowAll(chatId: string, agent: string): boolean {
+  return botOfChat(chatId) !== undefined && agentCapabilities(agent).access.includes("full");
+}
+
 /** What a bot's chat is opened with, and kept in line with while the settings change; `bots` is the list of bots whose memory it may read and not write. */
 export function botChatInput(bot: Bot, home?: string | undefined, bots: readonly Bot[] = []): Omit<OpenChatInput, "id"> {
   return {

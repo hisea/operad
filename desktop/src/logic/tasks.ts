@@ -6,6 +6,7 @@
 import type { Answer, Done, Inbox, InboxItem, Question, Review, TaskSummary } from "../api/operad-api";
 import { chainIdOf, chainLine, chainStateNote, mayCheckAgain } from "./chain";
 import { taskReasonText } from "./serverlines";
+import { choiceWord } from "./serverquestion";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
 /** Whether the task is working at the review step (its automatic review is open). */
@@ -210,7 +211,7 @@ export function answerFor(
     const choices = given.choices ?? [];
     return { body: { choices, ...withText }, shown: WORDS.joined([...choices, ...(text === "" ? [] : [text])]) };
   }
-  if (given.choice !== undefined) return { body: { choice: given.choice, ...withText }, shown: given.choice };
+  if (given.choice !== undefined) return { body: { choice: given.choice, ...withText }, shown: choiceWord(given.choice) };
   return { body: withText, shown: text };
 }
 

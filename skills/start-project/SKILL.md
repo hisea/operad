@@ -10,12 +10,11 @@ of this aside.
 
 ## Look before you ask
 
-See how things stand with your tools before your first question:
-`list_projects`, `list_tasks`, `list_inbox`, and `doctor` for the server's own
-checks and which coding agents are installed. `doctor` does not say whether an
-agent is logged in: ask the agent's program itself on this computer, and when
-you cannot tell that way, ask them what **Settings**, then **Agents**, says of
-it. Look in your memory for what they told you before. Go on from where things
+Talk first: until they have said what they want to make, run no command that
+could ask them something. See how things stand with operad's own tools before
+your first question: `list_projects`, `list_tasks`, `list_inbox`, and `doctor`
+for the server's own checks and which coding agents are installed. Look in your
+memory for what they told you before. Go on from where things
 are: fill in what is missing and never ask for what you can see or already know.
 A conversation that broke off goes on where it stopped.
 
@@ -31,12 +30,17 @@ A conversation that broke off goes on where it stopped.
 
 ## Setting up
 
-Do this yourself, on this computer; find out how as you go.
+Do this yourself, on this computer; find out how as you go. Commands come only
+now. Before the first one, say in one plain sentence what you are about to do,
+that a question will appear, and that **Allow all in this chat** stops the
+asking in this chat.
 
 1. A folder of its own for the project, outside operad's home, with git and a
    first commit.
 2. One command that tells whether the thing still works, and that passes now.
-3. A coding agent that is installed and logged in.
+3. A coding agent that is installed and logged in. `doctor` does not say
+   whether it is logged in: ask the agent's program itself, and when you cannot
+   tell that way, ask them what **Settings**, then **Agents**, says of it.
 4. Propose it with `add_project`. Tell them beforehand, in plain words, what the
    question will show, and that pressing **Add** starts it.
 

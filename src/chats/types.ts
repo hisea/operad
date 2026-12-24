@@ -27,6 +27,13 @@ export const MESSAGE_FACT = "chat.message";
 /** The fact kind of a question an agent asks while it runs. */
 export const QUESTION_FACT = "chat.question";
 
+/**
+ * The choice of a command question that also sets the chat's access to full (ADR 0002 D2). It is one more plain
+ * choice with the person's words as its label, between `allow_once` and `reject_once`, which stay as they were: an
+ * app that does not know it shows the question with all three and can still allow once or refuse.
+ */
+export const ALLOW_ALL_CHOICE = "Allow all in this chat";
+
 /** The fact kind of a question that was answered or closed. */
 export const QUESTION_END_FACT = "chat.question-end";
 
@@ -441,6 +448,8 @@ export interface ChatsOptions {
   readonly claimFor?: ((chatId: string) => SessionClaim | undefined) | undefined;
   /** The worker node the chat's next session runs on, with the work ready there; undefined runs it on this machine. */
   readonly nodeFor?: ((chatId: string) => AgentNode | undefined) | undefined;
+  /** Whether a command question of this chat, run by `agent`, offers `ALLOW_ALL_CHOICE`; never when not given. */
+  readonly offersFullAccess?: ((chatId: string, agent: string) => boolean) | undefined;
   /** Text a new session of a bot prepends to its first prompt, such as its memory snapshot. */
   readonly memoryFor?: ((chatId: string, text: string) => string | undefined) | undefined;
   /** How a bot's chat keeps its memory across a compaction; undefined for a chat that is not a bot's. */

@@ -6376,3 +6376,18 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-abgp-M1 | desktop/src/logic/botform.ts | kept the access the earlier agent forced instead of the new agent's default | desktop/test/logic/botform.test.ts: another agent takes its own access unless the person chose one, which stays where the agent offers it |
 | 261223-zyde-M26 | desktop/src/logic/tailnetpage.ts | did not say that a server has no tailnet route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it; another failure says nothing |
 | 261223-zyde-M27 | desktop/src/logic/setup.ts | took an old 404 of the agents after a newer good read | desktop/test/logic/sectionfacts.test.ts: a 404 that comes after a newer good read says nothing of the agents |
+| 261223-bcbe-M1 | src/agents/runtime/session.ts | marked a send outward as an ordinary command | test/connection/allow-all.test.ts: in a bot's chat, a send outward |
+| 261223-bcbe-M2 | src/bots/chat.ts | offered it in a chat that is no bot's | test/connection/allow-all.test.ts: a bot's chats only, and only for an agent that can carry full access |
+| 261223-bcbe-M3 | src/tasks/runner.ts | the runner never offered it | test/connection/allow-all.test.ts: the server's own runner offers it in a bot's chat and not in a task's |
+| 261223-bcbe-M4 | src/chats/chats.ts | did not set the chat's access | test/connection/allow-all.test.ts: lets the command run and sets the chat's access |
+| 261223-bcbe-M5 | src/chats/chats.ts | asked a later command question of the reply | test/connection/allow-all.test.ts: covers the reply that runs |
+| 261223-bcbe-M6 | src/chats/chats.ts | left a command question open beside the answered one | test/connection/allow-all.test.ts: covers the reply that runs |
+| 261223-bcbe-M7 | src/chats/chats.ts | allowed a later command that full access would not let run | test/connection/allow-all.test.ts: covers the reply that runs |
+| 261223-bcbe-M8 | src/chats/chats.ts | took the choice from a session | test/connection/allow-all.test.ts: no session can choose it |
+| 261223-bcbe-M9 | src/chats/chats.ts | told the agent the new choice instead of allowing once | test/connection/allow-all.test.ts: lets the command run and sets the chat's access |
+| 261223-bcbe-M10 | src/chats/chats.ts | put the new choice after refusing | test/connection/allow-all.test.ts: in a bot's chat, a command |
+| 261223-bcbe-M11 | src/connection/telegram/pending.ts | offered it in Telegram | test/connection/telegram/pending.test.ts: allowing all in a chat is not offered in Telegram |
+| 261223-bcbe-M12 | desktop/src/logic/chatsession.ts | did not read the chat's access again when a question ended | desktop/test/logic/chatsession.test.ts: a question that ended reads the chat's choices again |
+| 261223-bcbe-M13 | desktop/src/logic/serverquestion.ts | left the choice English on the desktop | desktop/test/logic/serverquestion.test.ts: the choice that allows all commands of a chat |
+| 261223-bcbe-M14 | desktop/src/logic/tasks.ts | showed the given answer in English | desktop/test/logic/serverquestion.test.ts: the choice that allows all commands of a chat |
+| 261223-bcbe-M15 | ios/app/foot.tsx | left the choice English on the phone | ios/app/task.test.tsx: a command question offers to allow all in the chat (zh-Hans-CN) |

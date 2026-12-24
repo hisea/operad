@@ -12,6 +12,7 @@ import type { InputRef } from "nsh/types";
 import type { Question } from "../../desktop/src/api/operad-api";
 import { iconSource } from "../../desktop/src/logic/icons";
 import { messageOf } from "../../desktop/src/logic/host";
+import { choiceWord } from "../../desktop/src/logic/serverquestion";
 import { WORDS } from "../../desktop/src/logic/words";
 import { shadow } from "../../desktop/app/raised";
 import { readStyle } from "../../desktop/app/typeface";
@@ -89,7 +90,7 @@ export function QuestionCard(props: {
               >
                 <Text class={`w-[14px] text-sm font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="min-w-0 flex-1">
-                  <Text class="text-base leading-[22px] font-medium text-ink">{choice.label}</Text>
+                  <Text class="text-base leading-[22px] font-medium text-ink">{choiceWord(choice.label)}</Text>
                   {choice.description === undefined ? null : <Text class="text-sm leading-[19px] text-mid">{choice.description}</Text>}
                 </View>
                 {on() ? <Image src={iconSource("check", token("now"))} class="size-[18px]" /> : null}
