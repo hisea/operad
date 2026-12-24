@@ -13,6 +13,7 @@
  */
 
 import {
+  agentCapabilities,
   AgentSessions,
   sessionIsOn,
   withDefaultAccess,
@@ -269,7 +270,8 @@ class TaskRunner implements Runner {
       claimFor: (id) => this.tasks.sessionClaim(id),
       nodeFor: (id) => this.nodeFolders.nodeRounds.get(id),
       // A bot's chats only: a task's and a review's chat never offer it.
-      offersFullAccess: offersAllowAll,
+      offersFullAccess: (chatId, agent) =>
+        offersAllowAll({ bot: this.bots.botOfChat(chatId), task: this.tasks.get(chatId) !== undefined }, agentCapabilities(agent).access),
       memoryFor: (chatId, text) => this.bots.memoryFor(chatId, text),
       memoryKeepingFor: (chatId) => this.bots.memoryKeepingFor(chatId),
       settingsFor: (chatId) => {

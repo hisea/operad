@@ -4,7 +4,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import type { AgentAdapter, AgentResumeRequest, AgentSession, AgentStartRequest } from "../../src/agents/adapter.ts";
 import { SessionRuntime } from "../../src/agents/runtime/session.ts";
 import type { CallQuestion } from "../../src/agents/worker/io.ts";
-import { offersAllowAll } from "../../src/bots/index.ts";
+import type { AccessLevel } from "../../src/agents/access/index.ts";
+import { offersAllowAll, openBots, type Bot } from "../../src/bots/index.ts";
 import { openWorld, makeProject } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { chatEvent, httpFixture, raw, type HttpFixture } from "./http-support.ts";
@@ -43,7 +44,8 @@ class AskingAdapter implements AgentAdapter {
 
 /** The bot's chat with a reply that runs. */
 async function replying(): Promise<{ readonly f: HttpFixture; readonly adapter: AskingAdapter; readonly session: SessionRuntime }> {
-  const f = await httpFixture({}, [], undefined, undefined, offersAllowAll);
+  // Which chats offer it is the runner's rule, tested below.
+  const f = await httpFixture({}, [], undefined, undefined, (chat) => chat === "bot-helper");
   const adapter = new AskingAdapter();
   f.chats.setAdapters([adapter]);
   await f.api.sendMessage("bot-helper", { text: "go" });
@@ -85,33 +87,63 @@ describe("which question offers it", () => {
     await f.stop();
   });
 
-  test("a bot's chats only, and only for an agent that can carry full access", () => {
-    expect(["bot-ada", "bot-ada.topic", "261223-bcbe", "project-alpha"].map((chat) => offersAllowAll(chat, "claude"))).toEqual([true, true, false, false]);
-  });
+  const bot: Bot = { id: "helper", name: "helper", agent: "fake", folder: "/work", ownFolder: "/work", skillPaths: [], createdAt: 0, updatedAt: 0 };
+  const rule: { readonly title: string; readonly bot: Bot | undefined; readonly task: boolean; readonly carried: readonly AccessLevel[]; readonly offered: boolean }[] = [
+    { title: "a chat of a bot, an agent that carries full access", bot, task: false, carried: ["edits", "full"], offered: true },
+    { title: "a chat of a bot, an agent that cannot carry full access", bot, task: false, carried: ["plan", "edits"], offered: false },
+    { title: "a chat of no bot", bot: undefined, task: false, carried: ["full"], offered: false },
+    { title: "the chat of a task or a review", bot, task: true, carried: ["full"], offered: false },
+  ];
 
-  test("the server's own runner offers it in a bot's chat and not in a task's", async () => {
+  for (const row of rule) {
+    test(row.title, () => {
+      expect(offersAllowAll({ bot: row.bot, task: row.task }, row.carried)).toBe(row.offered);
+    });
+  }
+
+  test("the server's own runner offers it in the chats of a bot that exists, never in a task's or a review's, whatever the id", async () => {
     const root = await tempRoot();
     makeProject(`${root}/p`, {});
     const world = openWorld({ root, follow: false });
+    openBots({ store: world.store, home: `${root}/home` }).apply({ name: "helper", agent: "fake" });
+    // Ids that look like a bot's chat: a generated id never does, and access must not rest on that.
+    const task = { owner: { type: "project", id: "p" }, opener: { type: "session", id: "lead" }, message: "do it" } as const;
+    world.project().openTask({ ...task, id: "bot-helper.task", title: "a task" });
+    world.project().openTask({ ...task, id: "bot-helper.review", title: "a review", review: { of: "bot-helper.task", commit: "abc" } });
+    // Closed, so the runner starts no session of its own for them; they stay stored tasks.
+    world.runner.tasks.close("bot-helper.task");
+    world.runner.tasks.close("bot-helper.review");
     const adapter = new AskingAdapter();
     world.runner.chats.setAdapters([adapter]);
-    const offered: (readonly string[])[] = [];
-    for (const id of ["bot-helper", "task-1"]) {
-      world.runner.chats.open({ id, agent: "fake", folder: root });
-      const stream = world.runner.chats.stream(id);
-      const round = world.runner.chats.sendMessage(id, { text: "go" });
+    const rows = [
+      { chat: "bot-helper", offered: true },
+      { chat: "bot-helper.topic", offered: true },
+      { chat: "bot-helper.task", offered: false },
+      { chat: "bot-helper.review", offered: false },
+      { chat: "bot-nobody", offered: false },
+      { chat: "task-1", offered: false },
+    ];
+    for (const { chat, offered } of rows) {
+      world.runner.chats.open({ id: chat, agent: "fake", folder: root });
+      const stream = world.runner.chats.stream(chat);
+      const round = world.runner.chats.sendMessage(chat, { text: "go" });
       const session = await adapter.session();
-      void session.askCall(command("pwd"));
+      const answered = session.askCall(command("pwd"));
       for await (const event of stream) {
         if (event.type !== "question") continue;
-        offered.push(labels(event.question));
+        expect({ chat, choices: labels(event.question) }).toEqual({ chat, choices: offered ? ["allow_once", ALL, "reject_once"] : ["allow_once", "reject_once"] });
+        if (!offered) {
+          // Named all the same, it allows nothing and raises nothing.
+          await world.runner.chats.answerQuestion(chat, event.question.id, { choices: [ALL] });
+          expect((await answered).decision).toBe("deny");
+          expect(await world.runner.chats.chosen(chat)).toEqual({});
+        }
         break;
       }
       stream.close();
       session.end("done");
       await round;
     }
-    expect(offered).toEqual([["allow_once", ALL, "reject_once"], ["allow_once", "reject_once"]]);
     await world.runner.stop();
     world.store.close();
   });
@@ -173,6 +205,25 @@ describe("choosing it", () => {
     // The server answers only what full access would let run: this is asked about, whoever asked it.
     void session.askCall(command("sudo ls"));
     await asked(f, 5);
+    session.end("done");
+    await f.stop();
+  });
+
+  test("access put back while the reply runs counts for that reply; a change of the model alone does not", async () => {
+    const { f, session } = await replying();
+    let count = 0;
+    for (const back of ["edits", null] as const) {
+      const first = session.askCall(command("pwd"));
+      await f.api.answerQuestion("bot-helper", (await asked(f, ++count)).id, { choice: ALL });
+      expect(await first).toEqual({ decision: "allow" });
+      await f.api.changeChatSettings("bot-helper", { model: "small" });
+      expect(await session.askCall(command("ls"))).toEqual({ decision: "allow" });
+      await f.api.changeChatSettings("bot-helper", { access: back });
+      void session.askCall(command("env"));
+      const again = await asked(f, ++count);
+      expect(labels(again)).toContain(ALL);
+      await f.api.answerQuestion("bot-helper", again.id, { allow: false });
+    }
     session.end("done");
     await f.stop();
   });

@@ -12,7 +12,7 @@ Answers: what each access level allows, which agents can be held at which, what 
 
 A question is asked in the bot's chat and in the inbox. A bot that asks too often needs a higher level; a change counts from its next reply.
 
-A question about a command ("Run this command?") in a bot's chat also offers **Allow all in this chat**, in the desktop app and on the iPhone, not in Telegram. The command runs, and this one chat gets Full access: the reply that is running and the later ones run commands without asking. The bot's own access and its other chats stay as they are. The chat shows its access where it is chosen for one chat (see [Bots](bots.md)): in the menu on the model's name in the desktop app, from the ring beside **Add a file** on the iPhone. Change it back there. Whatever Full access still asks about is still asked.
+A question about a command ("Run this command?") in a bot's chat also offers **Allow all in this chat**, in the desktop app and on the iPhone, not in Telegram. The command runs, and this one chat gets Full access: the reply that is running and the later ones run commands without asking. The bot's own access and its other chats stay as they are. The chat shows its access where it is chosen for one chat (see [Bots](bots.md)): in the menu on the model's name in the desktop app, from the ring beside **Add a file** on the iPhone. Change it back there: it counts for the reply that is running too. Whatever Full access still asks about is still asked.
 
 Not every agent can be held at every level:
 

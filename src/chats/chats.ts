@@ -1088,6 +1088,9 @@ class ChatService implements Chats {
       updatedAt: this.clock(),
     };
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(next), "chats:choose");
+    // Access put back while a reply runs counts at once: its later commands are asked about again.
+    const running = this.active.get(id);
+    if (running !== undefined && chosen.access !== "full") running.allowed = undefined;
     return chosen;
   }
 
