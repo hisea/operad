@@ -172,7 +172,7 @@ export class AgentList {
       this.changed(list);
     } catch (error) {
       // Nothing to show of it: the page never stands in the way.
-      if (!this.dropped && error instanceof OperadApiError && error.status === 404) this.missing();
+      if (!this.dropped && error instanceof OperadApiError && error.status === 404 && this.answers.accept(ticket)) this.missing();
     }
   }
 

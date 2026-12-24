@@ -1,7 +1,7 @@
 // What the app learns of the server's sections of Settings: from the answers of its own reads, a server without a route
 // among them, and nothing of the server before.
 import { describe, expect, test } from "bun:test";
-import { OperadApiError } from "../../src/api/operad-api";
+import { OperadApiError, type AgentSettingsList } from "../../src/api/operad-api";
 import { SectionFacts } from "../../src/logic/sectionfacts";
 import type { ServerSections } from "../../src/logic/settingspage";
 import { AgentList } from "../../src/logic/setup";
@@ -46,5 +46,30 @@ describe("what the app knows of the server's sections", () => {
       await Promise.all([agents.read(), nodes.read(), tailnet.read()]);
       expect([status, agentsMissing, nodesMissing, tailnet.missing()]).toEqual([status, missing, missing, missing]);
     }
+  });
+
+  test("a 404 that comes after a newer good read says nothing of the agents", async () => {
+    const answers: { readonly give: (list: AgentSettingsList) => void; readonly fail: (error: Error) => void }[] = [];
+    const agents = new AgentList(
+      {
+        readAgentSettings: () =>
+          new Promise<AgentSettingsList>((give, fail) => {
+            answers.push({ give, fail });
+          }),
+        watchAgentStatus: never,
+      },
+      () => undefined,
+    );
+    let missing = false;
+    agents.missing = () => {
+      missing = true;
+    };
+    const older = agents.read();
+    const newer = agents.read();
+    answers[1]?.give({ agents: [] });
+    await newer;
+    answers[0]?.fail(new OperadApiError(404, "no"));
+    await older;
+    expect(missing).toBe(false);
   });
 });
