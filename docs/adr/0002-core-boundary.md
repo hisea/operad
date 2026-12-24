@@ -362,9 +362,9 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 | Don't add | 不添加 |
 | Remove this project? Its folder stays on this computer. | 移除这个项目？它的文件夹会留在这台电脑上。 |
 | Allow all in this chat | 这个对话里都允许 |
-| Allow once (owner, 2026-12-23) | 只允许这一次 |
-| Don't allow (owner, 2026-12-23) | 不允许 |
-| Send once (owner, 2026-12-23) | 只发这一次 |
+| Allow once | 只允许这一次 |
+| Don't allow | 不允许 |
+| Send once | 只发这一次 |
 | Edit | 编辑 |
 | Withdraw | 撤回 |
 | Save | 保存 |
