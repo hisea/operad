@@ -16,6 +16,7 @@ interface Options {
   readonly other?: StandIn;
   readonly theme?: string;
   readonly languages?: string[];
+  readonly fontScale?: number;
 }
 
 function openApp(w: StandIn, options: Options = {}): Promise<App> {
@@ -24,6 +25,7 @@ function openApp(w: StandIn, options: Options = {}): Promise<App> {
     storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
     network: { ...routes(w), ...(options.other === undefined ? {} : routes(options.other, OTHER_SERVER)) },
     languages: options.languages,
+    ...(options.fontScale === undefined ? {} : { fontScale: options.fontScale }),
   });
 }
 
@@ -245,6 +247,30 @@ test("the question is docked at the foot with its options and its answer field, 
   await app.waitFor("id:message-field");
   expect(app.shows("id:question-card:q1")).toBe(false);
 });
+
+for (const [language, word, answered] of [
+  ["en-US", "Allow all in this chat", "Answered: Allow all in this chat"],
+  ["zh-Hans-CN", "这个对话里都允许", "已回答：这个对话里都允许"],
+] as const) {
+  test(`a command question offers to allow all in the chat, whole at the largest text size, and sends the server's label: ${language}`, async () => {
+    const w = makeStandIn();
+    asking(w, { text: "Run this command? pwd", choices: [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }] });
+    const app = await openAsking(w, { languages: [language], fontScale: 1.5 });
+    const row = app.layout("id:choice:q1:1");
+    const label = app.layout(`id:choice:q1:1 >> text:${word}`);
+    if (row === null || label === null) throw new Error("no choice");
+    // The words wrap inside their row, which grows: none of them is cut.
+    expect(label.x).toBeGreaterThanOrEqual(row.x);
+    expect(label.x + label.width).toBeLessThanOrEqual(row.x + row.width);
+    expect(label.y).toBeGreaterThanOrEqual(row.y);
+    expect(label.y + label.height).toBeLessThanOrEqual(row.y + row.height);
+    await app.press("id:choice:q1:1");
+    await app.waitUntil(() => w.posts.length === 1);
+    expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Allow all in this chat" });
+    await app.waitFor("id:ended:q1");
+    expect(app.texts()).toContain(answered);
+  });
+}
 
 test("a half-written answer stays when the question's item changes and when the page is left and opened again", async () => {
   const w = makeStandIn();

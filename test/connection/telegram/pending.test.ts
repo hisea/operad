@@ -76,6 +76,19 @@ describe("inbox messages in Telegram", () => {
     w.close();
   });
 
+  test("allowing all in a chat is not offered in Telegram: access is raised in a person's app", async () => {
+    const { w, api, session } = await setupQuestion({
+      id: "q1",
+      prompt: "Run this command? pwd",
+      choices: [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }],
+    });
+    await makeInbox(w, api).sync();
+    expect(api.sent[0]?.keyboard?.flat().map((button) => button.text)).toEqual(["allow_once", "reject_once"]);
+    expect(api.sent[0]?.text).not.toContain("Allow all");
+    session.end("done");
+    w.close();
+  });
+
   test("a tap on an already answered item says so and changes nothing", async () => {
     const { w, api, session } = await setupQuestion({
       id: "q1",

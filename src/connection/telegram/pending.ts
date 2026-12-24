@@ -7,7 +7,7 @@
  */
 
 import type { PendingQuestion, Chats } from "../../chats/index.ts";
-import { CHAT_OBJECT_TYPE, QUESTION_END_FACT, QUESTION_FACT } from "../../chats/index.ts";
+import { ALLOW_ALL_CHOICE, CHAT_OBJECT_TYPE, QUESTION_END_FACT, QUESTION_FACT } from "../../chats/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../../tasks/persistence.ts";
@@ -244,12 +244,14 @@ export class InboxSender implements PendingResponder {
     const question = item.question;
     if (question === undefined) return undefined;
     const lines = [question.prompt];
-    for (const choice of question.choices ?? []) {
+    // Access is raised in a person's app only, so Telegram does not offer it.
+    const choices = (question.choices ?? []).filter((choice) => choice.label !== ALLOW_ALL_CHOICE);
+    for (const choice of choices) {
       if (choice.description !== undefined && choice.description.trim().length > 0) {
         lines.push(`${choice.label}: ${choice.description}`);
       }
     }
-    const options: SentOption[] = (question.choices ?? []).map((choice) => ({
+    const options: SentOption[] = choices.map((choice) => ({
       label: choice.label,
       choice: choice.label,
     }));

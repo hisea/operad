@@ -2316,6 +2316,20 @@ test("a question with rows is in Chinese where the words are approved, and the a
   expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "Don't add" });
 });
 
+test("a command question of a bot's chat offers to allow all in the chat, in the language in use, and sends the server's label", async () => {
+  const w = speaking("zh-Hans");
+  const choices = [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }];
+  w.inbox = [{ kind: "question", chat: "bot-ada", question: { id: "q1", text: "Run this command? pwd", askedAt: 1, freeText: true, choices } }];
+  const app = await openApp(w, { languages: ["en-US"] });
+  await app.waitFor("id:question-card:q1");
+  expect(app.shows("id:choice:q1:0 >> text:allow_once")).toBe(true);
+  expect(app.shows("id:choice:q1:1 >> text:这个对话里都允许")).toBe(true);
+  expect(app.shows("id:choice:q1:2 >> text:reject_once")).toBe(true);
+  await app.press("id:choice:q1:1");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "Allow all in this chat" });
+});
+
 test("opening a task from the menu bar marks Inbox in the sidebar and shows Back to Inbox", async () => {
   const w = running();
   w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "Review parser" }) }];

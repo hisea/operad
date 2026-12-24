@@ -97,6 +97,31 @@ describe("what the two apps ask differently", () => {
     made.session.dispose();
   });
 
+  test("a question that ended reads the chat's choices again: an answer may have set its access", async () => {
+    const at = (level: "edits" | "full"): Chat => ({ ...CHAT, settings: { agent: { value: "claude", isDefault: true }, model: { isDefault: true }, effort: { isDefault: true }, access: { value: level, isDefault: level === "edits" }, options: { models: [], typed: false, efforts: [], access: ["edits", "full"] } } });
+    let held = at("edits");
+    const body = `id: 2\ndata: ${JSON.stringify({ type: "question-end", question: "q1", reason: "answered" })}\n\n`;
+    let tell = (_: string): void => undefined;
+    const ended = new Promise<string>((resolve) => (tell = resolve));
+    const { fake, session } = open(
+      {
+        readChat: () => Promise.resolve(held),
+        chatEvents: () => {
+          held = at("full");
+          return Promise.resolve(new Response(body));
+        },
+      },
+      { onQuestionEnd: (question) => tell(question) },
+    );
+    await ended;
+    await fake.next("readChat");
+    await fake.next("readChat");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(session.view()?.settings?.access.value).toBe("full");
+    session.dispose();
+  });
+
   test("when a list of models may have arrived, the menu's choices are read again, also when it came while the chat was read", async () => {
     const offering = (...models: string[]): Chat => ({ ...CHAT, settings: { agent: { value: "claude", isDefault: true }, model: { isDefault: true }, effort: { isDefault: true }, access: { value: "edits", isDefault: true }, options: { models, typed: false, efforts: [], access: ["edits"] } } });
     let held = offering();

@@ -208,7 +208,11 @@ export class ChatSession {
           signal: stop,
           onEvent: (event) => {
             this.events.push(event);
-            if (event.data.type === "question-end") this.options.onQuestionEnd?.(event.data.question);
+            if (event.data.type === "question-end") {
+              this.options.onQuestionEnd?.(event.data.question);
+              // An answer may have set the chat's access ("Allow all in this chat"), in this app or in another.
+              void this.readSettings();
+            }
             if (event.data.type === "task") this.loadDetail(event.data.task.id);
             else if (read.task !== undefined && ((this.options.reports === true && mayHaveReported(event.data)) || this.mayHaveFolder(event.data))) this.loadDetail(read.task.id);
           },

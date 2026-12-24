@@ -14,6 +14,7 @@ import {
   type TaskSummary,
 } from "../api/operad-api";
 import { modelNameIn } from "./modelnames";
+import { choiceWord } from "./serverquestion";
 import { withStep, type LiveStep } from "./transcript";
 import { WORDS } from "./words";
 
@@ -74,7 +75,7 @@ export interface ChatView {
 function answerText(answered: AnsweredQuestion): string | undefined {
   const { answer } = answered;
   if (answer.skipped === true) return undefined;
-  const parts = [...(answer.choices ?? []), ...(answer.text === undefined ? [] : [answer.text])];
+  const parts = [...(answer.choices ?? []).map(choiceWord), ...(answer.text === undefined ? [] : [answer.text])];
   return parts.length === 0 ? undefined : WORDS.joined(parts);
 }
 

@@ -121,7 +121,14 @@ export class QuestionBridge {
     const choices = call.outward === undefined ? ["allow_once", "reject_once"] : (asked?.choices ?? ["send_once", "reject_once"]);
     this.emit({
       type: "question",
-      question: { id, prompt, choices: choices.map((label) => ({ label })), freeText: true },
+      question: {
+        id,
+        prompt,
+        choices: choices.map((label) => ({ label })),
+        freeText: true,
+        // A send outward is not an ordinary command question, whatever its kind.
+        ...(call.kind === "command" && call.outward === undefined ? { command: { tool: call.tool ?? "bash", value: call.value } } : {}),
+      },
     });
     return new Promise<CallAnswer>((resolve) => {
       this.pending.set(id, { kind: "call", resolve });
