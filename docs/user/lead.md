@@ -43,7 +43,7 @@ The session is told when a task it opened waits, ends or reports.
 
 ## Change a project's settings
 
-A session named after a bot's chat, `bot-` and the bot's id, gets two tools more:
+To change a project's settings, a person asks their bot in the app: see [Project settings](settings-project.md). A session you make yourself gets the same two tools only when it is named after a bot's chat, `bot-` and the bot's id:
 
 ```sh
 operad serve token --project greeter --session bot-helper

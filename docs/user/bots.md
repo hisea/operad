@@ -41,7 +41,7 @@ Besides its agent's own tools:
 - manage its scheduled tasks;
 - search its own chats and memory, search and read the wiki, and add notes to it;
 - search and read this manual;
-- propose changes to its memory and skills, a tool server, or adding or removing a project. The person decides each.
+- propose changes to its memory and skills, a tool server, adding or removing a project, or a change to a project's settings ([Project settings](settings-project.md)). The person decides each.
 
 It cannot accept a task, answer a question for the person, or change its own settings.
 
