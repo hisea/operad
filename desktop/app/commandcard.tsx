@@ -1,7 +1,7 @@
 // The card of /queues, /today, /doctor and /usage (boards CommandCard, CommandQueues, CommandToday, CommandDoctor,
 // CommandUsage and their dark ones): the last thing in the chat, above the message field. It scrolls with the chat and has no scroll of its
 // own. What it says is worked out by ../src/logic/commandcard.ts; this draws it.
-import { computed, token, Text, View } from "nsh";
+import { computed, signal, token, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { AgentIcon } from "./agentmark";
@@ -294,6 +294,7 @@ export function CommandCard(props: {
   readonly onOpen: (chat: string) => void;
 }) {
   let last: CardState | undefined;
+  const resetColumn = signal(0);
   const state = computed((): CardState | undefined => {
     const now = props.cards.state();
     if (now !== undefined) last = now;
@@ -357,7 +358,7 @@ export function CommandCard(props: {
           if (shown === undefined) return failure() === undefined ? <Weak text="…" /> : null;
           if (shown.name === "/queues") return <Queues view={shown.view} now={now} onOpen={props.onOpen} onMore={(queue) => props.cards.more(queue)} />;
           if (shown.name === "/today") return <Today groups={shown.view} onOpen={props.onOpen} />;
-          if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} />;
+          if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} column={resetColumn} />;
           return <Doctor view={shown.view} />;
         }}
       </View>

@@ -139,6 +139,8 @@ function plans(): readonly Usage[] {
     ];
   }
   if (example === "eight") return [claude(Array.from({ length: 8 }, (_, at) => window(`w${at}`, at === 6 ? 18 : 90 - at, 2 * hour)))];
+  // The longest real times to a reset, and one longer than any: the headless runner draws narrower than a Mac does.
+  if (example === "long") return [claude([20 * 24 + 22, 29 * 24 + 23, 23 + 59 / 60, 4 + 58 / 60, 100_000 * 24 + 23].map((hours, at) => window("w" + at, 100, hours * hour)))];
   return [
     claude([window("5h", claudeLeft, 2 * hour + 5 * MINUTE), window("7d", 74, 76 * hour), window("7d", 71, 76 * hour, "Opus")]),
     ...(codexPlan ? [{ id: "codex", title: "Codex", plan: "Pro", windows: [window("5h", 41, 250 * MINUTE)], stale: false }] : []),

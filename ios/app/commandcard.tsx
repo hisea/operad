@@ -2,7 +2,7 @@
 // PhoneUsage and their dark ones): the last thing in the chat, above the message field, with no scroll of its own. A line of a task is two lines
 // high and every target at least 44. What it says is worked out by ../../desktop/src/logic/commandcard.ts, as on the
 // desktop; this draws it.
-import { computed, Text, token, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { AgentIcon } from "../../desktop/app/agentmark";
@@ -85,10 +85,10 @@ function TaskLine(props: {
         {props.time === undefined ? null : <Text class="shrink-0 text-xs leading-[22px] tabular-nums text-weak">{time()}</Text>}
       </View>
       <View class="mt-1 flex-row flex-wrap items-center gap-x-2 gap-y-1 pl-[26px]">
-        <TaskId id={props.task} inRow slot={props.testID} />
+        <TaskId id={props.task} inRow grows slot={props.testID} />
         {props.status === undefined ? null : (
           <View class="min-w-0 shrink flex-row flex-wrap items-center gap-x-[6px] gap-y-1">
-            {lineParts(props.status).map((part, at) => ("id" in part ? <TaskId id={part.id} inRow slot={`${props.testID}#${at}`} /> : <Text class={`min-w-0 shrink ${SECOND}`}>{part.text}</Text>))}
+            {lineParts(props.status).map((part, at) => ("id" in part ? <TaskId id={part.id} inRow grows slot={`${props.testID}#${at}`} /> : <Text class={`min-w-0 shrink ${SECOND}`}>{part.text}</Text>))}
           </View>
         )}
         {props.own === undefined ? null : <Text class="text-sm leading-5 text-weak">{props.own}</Text>}
@@ -104,9 +104,9 @@ function TaskLine(props: {
 
 function Heading(props: { readonly name: string; readonly first: boolean }) {
   return (
-    <View role="header" accessible accessibilityLabel={props.name} class={`h-8 flex-row items-center gap-2 ${props.first ? "mt-[6px]" : "mt-3"}`}>
+    <View role="header" accessible accessibilityLabel={props.name} class={`min-h-8 flex-row items-center gap-2 ${props.first ? "mt-[6px]" : "mt-3"}`}>
       <Icon name="stack" size={14} color={token("weak")} />
-      <Text class="text-sm leading-5 font-semibold text-ink">{props.name}</Text>
+      <Text class="min-w-0 shrink text-sm leading-5 font-semibold text-ink">{props.name}</Text>
     </View>
   );
 }
@@ -115,7 +115,7 @@ function Queue(props: { readonly queue: QueueBlock; readonly rule: boolean; read
   const { queue } = props;
   return (
     <View testID={`queue:${queue.key}`} class={props.rule ? RULE : ""}>
-      <View class="h-10 flex-row items-center gap-[10px]">
+      <View class="min-h-10 flex-row items-center gap-[10px]">
         <Text class="min-w-14 text-sm font-semibold text-ink">{queue.name}</Text>
         <View role="image" accessible accessibilityLabel={queue.label} testID={`places:${queue.key}`} class="flex-row gap-[3px]">
           {Array.from({ length: Math.max(queue.places, queue.used) }, (_, at) => (
@@ -156,7 +156,7 @@ function Queue(props: { readonly queue: QueueBlock; readonly rule: boolean; read
           testID={`more:${queue.key}`}
           accessibilityState={{ expanded: false }}
           onPress={() => props.onMore(queue.key)}
-          class={`h-11 w-full flex-row items-center gap-[6px] ${RULE} focus-visible:ring-2 focus-visible:ring-now`}
+          class={`min-h-11 w-full flex-row items-center gap-[6px] ${RULE} focus-visible:ring-2 focus-visible:ring-now`}
         >
           <Icon name="down" size={14} color={token("mid")} />
           <Text class="text-sm font-medium text-mid">{WORDS.moreRows(queue.more)}</Text>
@@ -174,7 +174,7 @@ function Queues(props: { readonly view: QueuesView; readonly now: () => number; 
       {props.view.agents.length === 0 ? null : (
         <View testID="card-agents" class={WELL}>
           {props.view.agents.map((agent) => (
-            <View testID={`card-agent:${agent.agent}`} class="flex-row items-center gap-[6px]">
+            <View testID={`card-agent:${agent.agent}`} class="max-w-full flex-row flex-wrap items-center gap-x-[6px]">
               <AgentIcon agent={agent.agent} color={token("mid")} />
               <Text class="text-sm leading-5 font-medium text-ink">{agent.name}</Text>
               <Text class="text-sm leading-5 tabular-nums text-mid">{String(agent.used)}</Text>
@@ -240,7 +240,7 @@ function Today(props: { readonly groups: readonly TodayGroup[]; readonly onOpen:
             {group.sections.length === 0 ? <Text class={`${SECOND} pt-2`}>{WORDS.empty}</Text> : null}
             {group.sections.map((section, at) => (
               <View testID={`card-section:${section.key}`} class={at > 0 ? RULE : ""}>
-                <View role="header" accessible accessibilityLabel={`${section.heading} ${section.count}`} class="h-10 flex-row items-center gap-2">
+                <View role="header" accessible accessibilityLabel={`${section.heading} ${section.count}`} class="min-h-10 flex-row items-center gap-2">
                   <Text class="text-sm font-semibold text-ink">{section.heading}</Text>
                   <Text class="text-sm tabular-nums text-weak">{String(section.count)}</Text>
                 </View>
@@ -278,9 +278,9 @@ function Doctor(props: { readonly view: DoctorView }) {
               <Icon name="check" color={token("ok")} />
             </View>
             <View class="min-w-0 flex-1">
-              <View class="flex-row items-baseline gap-2">
-                <Text class="min-w-0 flex-1 text-base leading-[22px] font-medium text-ink">{row.name}</Text>
-                {row.side === undefined ? null : <Text class="shrink-0 text-xs tabular-nums text-weak">{row.side}</Text>}
+              <View class="flex-row flex-wrap items-baseline gap-x-2">
+                <Text class="min-w-[72px] flex-1 text-base leading-[22px] font-medium text-ink">{row.name}</Text>
+                {row.side === undefined ? null : <Text class="ml-auto max-w-full min-w-0 text-xs tabular-nums text-weak">{row.side}</Text>}
               </View>
               <Text class={SECOND}>{row.value}</Text>
             </View>
@@ -300,6 +300,7 @@ export function CommandCard(props: {
   readonly onOpen: (chat: string, title: string) => void;
 }): JSX.Element {
   let last: CardState | undefined;
+  const resetColumn = signal(0);
   const state = computed((): CardState | undefined => {
     const now = props.cards.state();
     if (now !== undefined) last = now;
@@ -330,20 +331,21 @@ export function CommandCard(props: {
       style={[{ boxShadow: shadow("card") }, props.presence.style()]}
       class="w-full overflow-hidden rounded-(--radius-20) bg-lift"
     >
-      <View class="h-11 flex-row items-center gap-[10px] pl-4">
+      {/* Its words wrap and it grows where they do not fit on one line, so that Close stays in the card. */}
+      <View testID="card-header" class="min-h-11 flex-row items-center gap-[10px] pl-4">
         <Text style={codeStyle()} class="font-mono text-sm font-medium text-ink">
           {name()}
         </Text>
         {() => {
           const shown = head();
           return shown === undefined ? null : (
-            <Text testID="card-head" class={`text-sm ${shown.bad ? "font-medium text-err" : "text-mid"}`}>
+            <Text testID="card-head" class={`min-w-0 shrink text-sm ${shown.bad ? "font-medium text-err" : "text-mid"}`}>
               {shown.text}
             </Text>
           );
         }}
         <View class="flex-1" />
-        <Text class="text-xs text-weak">{WORDS.onlyYouSeeThis}</Text>
+        <Text class="min-w-0 shrink text-right text-xs text-weak">{WORDS.onlyYouSeeThis}</Text>
         <RoundButton icon="x" label={WORDS.close} testID="card-close" color={token("weak")} onPress={() => props.cards.close()} />
       </View>
       <View class="px-4 pb-3">
@@ -363,7 +365,7 @@ export function CommandCard(props: {
           if (shown === undefined) return failure() === undefined ? <Text class={SECOND}>…</Text> : null;
           if (shown.name === "/queues") return <Queues view={shown.view} now={now} onOpen={props.onOpen} onMore={(queue) => props.cards.more(queue)} />;
           if (shown.name === "/today") return <Today groups={shown.view} onOpen={props.onOpen} />;
-          if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} />;
+          if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} column={resetColumn} />;
           return <Doctor view={shown.view} />;
         }}
       </View>

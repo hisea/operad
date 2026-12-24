@@ -46,6 +46,8 @@ export function TaskId(props: {
   readonly testID?: string;
   readonly line?: boolean;
   readonly inRow?: boolean;
+  /** The phone's: the pill is as high as its text where that is larger, so it lies over nothing. */
+  readonly grows?: boolean;
   /** Where the pill stands (a row's key): a list that is read again rebuilds its rows, and the mark of this id in this place goes on to stand the rest of its second in the new pill, and in no other. */
   readonly slot?: string;
 }) {
@@ -64,7 +66,7 @@ export function TaskId(props: {
       if (done) announce(word);
     });
   };
-  const high = props.line === true ? "h-[calc(var(--u)*18)]" : "h-[calc(var(--u)*20)]";
+  const high = props.grows === true ? "min-h-[calc(var(--u)*20)]" : props.line === true ? "h-[calc(var(--u)*18)]" : "h-[calc(var(--u)*20)]";
   return (
     <View class="shrink-0 flex-row items-center">
       <BaseButton

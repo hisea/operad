@@ -437,6 +437,23 @@ test("/usage in Chinese", async () => {
   for (const text of ["已到上限", "Codex 7d 已到上限", "剩余 12%", "45 分钟后重置"]) expect(app.texts()).toContain(text);
 });
 
+for (const language of ["en-US", "zh-CN"] as const) {
+  test(`/usage in ${language}: the longest time to a reset is one line inside its row, and the bars are of one length`, async () => {
+    const app = await page({ example: "long", language });
+    await command(app, "/usage");
+    await app.waitFor("id:usage-row:claude:4");
+    const bars = [0, 1, 2, 3, 4].map((at) => app.layout(`id:usage-bar:claude:${at}`)?.width ?? 0);
+    expect(new Set(bars.map((width) => Math.round(width))).size).toBe(1);
+    for (const at of [0, 1, 2, 3, 4]) {
+      const reset = app.layout(`id:usage-reset:claude:${at}`);
+      const share = app.layout(`id:usage-share:claude:${at}`);
+      expect(reset?.height ?? 99).toBeLessThanOrEqual(share?.height ?? 0);
+      expect(app.layout(`id:usage-row:claude:${at}`)?.height).toBe(28);
+      expect(reset?.x ?? 0).toBeGreaterThanOrEqual((share?.x ?? 0) + (share?.width ?? 0));
+    }
+  });
+}
+
 // A read of the plans moves nothing: not a chip of the agents' line, and not a row under it.
 const PLACES = ["id:command-card", "id:card-agents", "id:card-agent:claude", "id:card-agent:codex", "id:card-agent:pi", "id:queue:operad/claude", "id:card-row:operad/claude:261222-k4tn"];
 const places = (app: App) => PLACES.map((id) => app.layout(id));
