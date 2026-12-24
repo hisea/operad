@@ -8,9 +8,12 @@ import {
   createSessionToken,
   DECLINE_CHOICE,
   getSettingsChange,
+  issueBotTools,
   openSettingsQuestions,
+  saveBot,
   type Chats,
 } from "../../src/index.ts";
+import { BotSessions } from "../../src/tasks/bot-sessions.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { call, chatTexts, fixture, ok, post, refused, type Fixture } from "./support.ts";
 
@@ -33,8 +36,11 @@ afterEach(async () => {
   open = undefined;
 });
 
-async function world(): Promise<Fixture & { file: string; text: () => string; chat: string; token: string }> {
+async function world(
+  clock?: () => number,
+): Promise<Fixture & { file: string; text: () => string; chat: string; token: string }> {
   const f = await fixture({
+    ...(clock === undefined ? {} : { clock }),
     alpha: ALPHA,
     prepareFolder: (folder) => {
       mkdirSync(join(folder, ".operad", "brief"), { recursive: true });
@@ -57,13 +63,48 @@ async function toolNames(f: Fixture, token: string): Promise<string[]> {
   return body.result.tools.map((tool) => tool.name);
 }
 
+/**
+ * What the server gives a scheduled run of the bot "helper": the run is opened by its schedule, and its session asks
+ * `BotSessions.toolsFor` with the run's task id. Undefined when it gets no tools; else the token it got.
+ */
+async function scheduledRun(f: Fixture, now: { value: number }): Promise<() => string | undefined> {
+  const home = join(f.root, "home");
+  saveBot({ store: f.store, home }, { name: "helper", agent: "fake" });
+  const own = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
+  const daily = { days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], time: "09:00", zone: "UTC" };
+  await ok(f, "open_task", { title: "Morning", text: "look", start: daily }, own);
+  f.home.setProjectSettings("bot:helper", { defaultQueue: "default", queues: { default: { agents: ["fake"], places: 1 } } } as never);
+  now.value += 2 * 86_400_000;
+  const run = f.home.tick().opened[0];
+  if (run === undefined) throw new Error("no run");
+  const botTools = (bot: string, chat?: string) =>
+    issueBotTools({ store: f.store, url: () => f.server.url, directory: join(f.root, "credentials") }, bot, chat);
+  const sessions = new BotSessions(
+    { store: f.store, home, adapters: [], projects: [], botTools },
+    f.store,
+    f.home,
+    undefined,
+    (line) => f.logged.push(line),
+  );
+  // The same source does give the bot's own chat the tools.
+  const chat = sessions.toolsFor("bot-helper", "claude");
+  expect(chat?.operad.tools).toContain("propose_settings_change");
+  chat?.end();
+  return () => {
+    const args = sessions.toolsFor(run.id, "claude")?.operad.args;
+    return args === undefined ? undefined : readFileSync(args[args.indexOf("--token-file") + 1] ?? "", "utf8");
+  };
+}
+
 async function pendingIn(chats: Chats, chat: string) {
   return (await chats.get(chat))?.pending ?? [];
 }
 
 describe("who is offered the tools", () => {
-  test("a session named after a bot's chat and a bot's own session are; a lead outside, one named after a project, a task's work agent, a bot's task session, its review and its Dreaming are not", async () => {
-    const f = await world();
+  test("a session named after a bot's chat and a bot's own session are; a lead outside, one named after a project, a task's work agent, a bot's task session, its scheduled run, its review and its Dreaming are not", async () => {
+    const now = { value: Date.parse("2026-03-02T12:00:00Z") };
+    const f = await world(() => now.value);
+    const run = await scheduledRun(f, now);
     const lead = (session: string) => () => createSessionToken(f.store, { session, projects: ["alpha"] }).token;
     const bot = (session: string, task = false) => () =>
       createSessionToken(f.store, { session, projects: [], bot: "helper", task }).token;
@@ -78,11 +119,15 @@ describe("who is offered the tools", () => {
       { token: lead("project-alpha"), offered: [] },
       { token: lead("lead"), offered: [] },
       { token: bot("bot:helper", true), offered: [] },
+      // No tools at all, so no token to list any with.
+      { token: run, offered: undefined },
       { token: bot("review:helper"), offered: [] },
       { token: bot("dreaming:helper"), offered: [] },
     ];
     for (const { token, offered } of table) {
-      expect((await toolNames(f, token())).filter((name) => both.includes(name))).toEqual(offered);
+      const given = token();
+      const listed = given === undefined ? undefined : (await toolNames(f, given)).filter((name) => both.includes(name));
+      expect(listed).toEqual(offered);
     }
   });
 
