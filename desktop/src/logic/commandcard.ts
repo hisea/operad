@@ -691,10 +691,12 @@ export class CommandCards {
       }, PLANS_RECENT_MS);
     };
     void readUsage(this.client, signal).then(
-      ({ usage }) => {
+      () => {
         const shown = this.untracked(this.state);
+        // What is known, not what this read said: a later read of the client, as the menu bar's, may have ended first.
+        const usage = knownUsage(this.client);
         // Into the queues that are shown; before the first are there, their read takes what is known.
-        if (!signal.aborted && shown?.data?.name === "/queues") this.state.set({ ...shown, data: { ...shown.data, usage } });
+        if (!signal.aborted && usage !== undefined && shown?.data?.name === "/queues") this.state.set({ ...shown, data: { ...shown.data, usage } });
         ended();
       },
       // The queues stay as they are, with what was read before.

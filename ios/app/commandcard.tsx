@@ -179,7 +179,7 @@ function Queues(props: { readonly view: QueuesView; readonly now: () => number; 
               <Text class="text-sm leading-5 font-medium text-ink">{agent.name}</Text>
               <Text class="text-sm leading-5 tabular-nums text-mid">{String(agent.used)}</Text>
               <View>
-                <Text accessibilityElementsHidden class="text-sm leading-5 tabular-nums text-weak opacity-0">
+                <Text accessibilityElementsHidden class="text-sm leading-5 tabular-nums text-weak invisible">
                   {agent.room}
                 </Text>
                 {agent.left === undefined ? null : <Text class="absolute top-0 left-0 text-sm leading-5 tabular-nums text-weak">{agent.left}</Text>}

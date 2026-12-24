@@ -20,6 +20,7 @@ import {
   withCardRow,
   type CardName,
 } from "../../src/logic/commandcard";
+import { readUsage } from "../../src/logic/usage";
 import type { Cell, Cells } from "../../src/logic/chatsession";
 import { task as fixtureTask } from "../fixtures";
 import { taskReasonLine } from "../../../src/connection/lines";
@@ -576,7 +577,7 @@ describe("/queues and the plans, which take long to read", () => {
       clock.advance(1000);
       await settle();
     };
-    return { cards, clock, shown, changed, queueReads, planReads, queue: (at: number) => nth(queueReads, at), plan: (at: number) => nth(planReads, at) };
+    return { client, cards, clock, shown, changed, queueReads, planReads, queue: (at: number) => nth(queueReads, at), plan: (at: number) => nth(planReads, at) };
   };
   const answerOf = (...ids: readonly string[]) =>
     queues(
@@ -706,6 +707,18 @@ describe("/queues and the plans, which take long to read", () => {
     await w.changed();
     await w.queue(2).answer(answerOf("new"));
     expect(w.shown()).toEqual(newest);
+  });
+
+  test("the card's read of the plans that ends after a later one of the same client puts in the later one's", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("a"));
+    // The menu bar reads the plans of the same client while the card's read runs, and is answered first.
+    const menuBar = readUsage(w.client);
+    await w.plan(1).answer(plans(41));
+    await menuBar;
+    await w.plan(0).answer(plans(62));
+    expect(w.shown()?.agents[0]).toEqual(["41% left", "100% left"]);
   });
 
   test("plans that answer after newer queues are put into those, not into the ones shown when the read began", async () => {
