@@ -15,6 +15,7 @@ import type { ChainDoer, ChainLink } from "./chain.ts";
 import type { LinkReturnCause, TaskLink, TaskLinkState } from "./links.ts";
 import { TaskIndex, type TaskView } from "./task-index.ts";
 import { TaskRuleError } from "./errors.ts";
+import { currentReason } from "./waiting.ts";
 import type { CheckCommand, FailedRerun } from "./project-settings.ts";
 import type {
   AcceptedBy,
@@ -325,7 +326,8 @@ function decodeTask(id: string, data: JsonObject, beside: Beside): Task {
     openerAuthorised: data.openerAuthorised === true,
     ...(start === undefined ? {} : { start }),
   };
-  const reason = optionalText(data.reason);
+  const stored = optionalText(data.reason);
+  const reason = stored === undefined ? undefined : currentReason(stored);
   const step = optionalText(data.step) as TaskStep | undefined;
   const lastFailure = optionalText(data.lastFailure);
   const acceptedBy = optionalText(data.acceptedBy) as AcceptedBy | undefined;

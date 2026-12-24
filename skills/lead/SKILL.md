@@ -43,13 +43,13 @@ longer says what the task does, call `rename_task` with the new title.
   inbox and holds no place in its queue. Do not call `open_review` for it. When
   the review ends, the task becomes pending only when the person must act: its
   review was clean but the server could not accept it, a changed file matches
-  `acceptByPerson`, the rounds are used up, the review gave no findings, or the
-  review failed or was closed. After a clean review the server accepts and
+  `acceptByPerson`, the rounds are used up, the review's answer could not be
+  read, or the review failed or was closed. After a clean review the server accepts and
   merges the task itself unless it changed a file matching `acceptByPerson`;
   such a task becomes pending until the person accepts. You
   may still accept, reply or close the task while its review is open under the
   usual rules. Act on what the inbox escalates (such as `review found major
-  problems` or `review gave no findings`) and on the minor findings shown in
+  problems` or `the review's answer could not be read`) and on the minor findings shown in
   `list_inbox`: open a task that comes after the accepted task for them, or
   call `dismiss_findings`.
 - Without that setting, when a task changes code and waits for acceptance
