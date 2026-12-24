@@ -83,8 +83,37 @@ describe("inbox messages in Telegram", () => {
       choices: [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }],
     });
     await makeInbox(w, api).sync();
-    expect(api.sent[0]?.keyboard?.flat().map((button) => button.text)).toEqual(["allow_once", "reject_once"]);
+    expect(api.sent[0]?.keyboard?.flat().map((button) => button.text)).toEqual(["Allow once", "Don't allow"]);
     expect(api.sent[0]?.text).not.toContain("Allow all");
+    session.end("done");
+    w.close();
+  });
+
+  test.each([
+    ["allow_once", "Allow once"],
+    ["reject_once", "Don't allow"],
+    ["send_once", "Send once"],
+  ])("the choice %s reads %s in Telegram and is sent back as its label", async (label, words) => {
+    const { w, api, session } = await setupQuestion({ id: "q1", prompt: "Go on?", choices: [{ label, description: "this time" }] });
+    const inbox = makeInbox(w, api);
+    await inbox.sync();
+    expect(api.sent[0]?.keyboard?.flat().map((button) => button.text)).toEqual([words]);
+    expect(api.sent[0]?.text).toBe(`Go on?\n${words}: this time`);
+    const callback = { id: "cb-1", from: { id: 42 }, message: { message_id: 9_001, chat: { id: 42, type: "private" } }, data: "o:0" };
+    expect(await inbox.handleCallback(callback)).toBe(true);
+    expect(session.answers).toEqual([{ questionId: "q1", answer: { choices: [label] } }]);
+    expect(api.edits[0]?.text).toEndWith(`answered: ${words}`);
+    expect(await inbox.handleCallback(callback)).toBe(true);
+    expect(api.callbacks.at(-1)?.text).toBe(`already answered: ${words}`);
+    // An answer stored before the words holds the label, and reads as words too.
+    writePending(w.home, Object.fromEntries(Object.entries(readPending(w.home)).map(([key, sent]) => [key, { ...sent, answered: label }])));
+    const later = makeInbox(w, api);
+    expect(await later.handleCallback(callback)).toBe(true);
+    expect(api.callbacks.at(-1)?.text).toBe(`already answered: ${words}`);
+    const reply = replyUpdate(101, 42, 42, "again", 9_001).message;
+    if (reply === undefined) throw new Error("no message");
+    expect(await later.handleReply(reply)).toBe(true);
+    expect(api.sent.at(-1)?.text).toBe(`already answered: ${words}`);
     session.end("done");
     w.close();
   });

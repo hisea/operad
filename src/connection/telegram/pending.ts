@@ -71,6 +71,17 @@ function bounded(text: string): string {
   return text.length <= TEXT_MAX ? text : `${text.slice(0, TEXT_MAX)}…`;
 }
 
+/** The words a person reads for the labels of a command question and of a send (ADR 0002 D2); the label is what is sent. */
+const CHOICE_WORDS: ReadonlyMap<string, string> = new Map([
+  ["allow_once", "Allow once"],
+  ["reject_once", "Don't allow"],
+  ["send_once", "Send once"],
+]);
+
+function choiceWord(label: string): string {
+  return CHOICE_WORDS.get(label) ?? label;
+}
+
 function buttonData(index: number): string {
   return `o:${index}`;
 }
@@ -94,7 +105,7 @@ function keyOfSent(sent: SentItem): string {
 function wordsOf(sent: SentItem, answer: { choices?: readonly string[]; text?: string; skipped?: boolean }): string {
   if (answer.skipped === true) return "skipped";
   if (answer.text !== undefined && answer.text.length > 0) return answer.text;
-  return (answer.choices ?? []).join(", ");
+  return (answer.choices ?? []).map(choiceWord).join(", ");
 }
 
 export class InboxSender implements PendingResponder {
@@ -248,7 +259,7 @@ export class InboxSender implements PendingResponder {
     const choices = (question.choices ?? []).filter((choice) => choice.label !== ALLOW_ALL_CHOICE);
     for (const choice of choices) {
       if (choice.description !== undefined && choice.description.trim().length > 0) {
-        lines.push(`${choice.label}: ${choice.description}`);
+        lines.push(`${choiceWord(choice.label)}: ${choice.description}`);
       }
     }
     const options: SentOption[] = choices.map((choice) => ({
@@ -265,7 +276,7 @@ export class InboxSender implements PendingResponder {
     message: BuiltMessage,
   ): Promise<void> {
     const keyboard: InlineButton[][] = message.options.map((option, index) => [
-      { text: option.label, data: buttonData(index) },
+      { text: choiceWord(option.label), data: buttonData(index) },
     ]);
     let messageId: number;
     try {
@@ -374,7 +385,7 @@ export class InboxSender implements PendingResponder {
     }
     const { key, sent } = found;
     if (sent.answered !== undefined) {
-      await this.tell(callback.id, clipped(`already answered: ${sent.answered}`, CALLBACK_TEXT_MAX));
+      await this.tell(callback.id, clipped(`already answered: ${choiceWord(sent.answered)}`, CALLBACK_TEXT_MAX));
       return true;
     }
     const index = /^o:(\d+)$/.exec(callback.data ?? "")?.[1];
@@ -396,7 +407,7 @@ export class InboxSender implements PendingResponder {
       await this.tell(callback.id, clipped(messageOf(error), CALLBACK_TEXT_MAX));
       return true;
     }
-    await this.settle(key, sent, option.label);
+    await this.settle(key, sent, choiceWord(option.label));
     await this.tell(callback.id, undefined);
     return true;
   }
@@ -411,7 +422,7 @@ export class InboxSender implements PendingResponder {
     const { key, sent } = found;
     if (sent.kind !== "question" || sent.questionId === undefined) return false;
     if (sent.answered !== undefined) {
-      await this.say(message.chat.id, `already answered: ${clipped(sent.answered)}`);
+      await this.say(message.chat.id, `already answered: ${clipped(choiceWord(sent.answered))}`);
       return true;
     }
     const answer = { text };

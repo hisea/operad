@@ -272,6 +272,19 @@ for (const [language, word, answered] of [
   });
 }
 
+test("a command question's choices are words, and the server's label is sent", async () => {
+  const w = makeStandIn();
+  asking(w, { text: "Run this command? pwd", choices: [{ label: "allow_once" }, { label: "reject_once" }] });
+  const app = await openAsking(w, { languages: ["zh-Hans-CN"] });
+  expect(app.shows("id:choice:q1:0 >> text:只允许这一次")).toBe(true);
+  expect(app.shows("id:choice:q1:1 >> text:不允许")).toBe(true);
+  await app.press("id:choice:q1:1");
+  await app.waitUntil(() => w.posts.length === 1);
+  expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "reject_once" });
+  await app.waitFor("id:ended:q1");
+  expect(app.texts()).toContain("已回答：不允许");
+});
+
 test("a half-written answer stays when the question's item changes and when the page is left and opened again", async () => {
   const w = makeStandIn();
   asking(w);

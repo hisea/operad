@@ -22,16 +22,23 @@ function known(): ReadonlyMap<string, string> {
     ["Remove this project? Its folder stays on this computer.", WORDS.removeProjectLine],
     ["Remove", WORDS.remove],
     ["Cancel", WORDS.cancel],
-    [ALLOW_ALL_CHOICE, WORDS.allowAllInChat],
+    ...choiceWords(),
   ]);
 }
 
-/** The server's label of the choice that allows all commands of a chat. */
-const ALLOW_ALL_CHOICE = "Allow all in this chat";
+/** The server's labels of the choices of a command question and of a send, and the app's word for each. */
+function choiceWords(): ReadonlyMap<string, string> {
+  return new Map([
+    ["Allow all in this chat", WORDS.allowAllInChat],
+    ["allow_once", WORDS.allowOnce],
+    ["reject_once", WORDS.dontAllow],
+    ["send_once", WORDS.sendOnce],
+  ]);
+}
 
-/** An answer's choice as the person reads it: the one above in the language in use, any other as it came. */
+/** A choice as the person reads it: one of those above in the language in use, any other as it came. The label is what is sent. */
 export function choiceWord(label: string): string {
-  return label === ALLOW_ALL_CHOICE ? WORDS.allowAllInChat : label;
+  return choiceWords().get(label) ?? label;
 }
 
 /** A word of the server's question in the language in use; any other text as it is. */
