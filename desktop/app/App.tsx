@@ -25,7 +25,7 @@ import { AgentList, agentRows, endsSetup, missingGit, serverPlace, setupKnown, s
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
-import { Answers, CoalescedRead, touchesInbox, touchesProjects } from "../src/logic/changes";
+import { Answers, CoalescedRead, touchesInbox, touchesProjects, touchesUsage } from "../src/logic/changes";
 import { changes, readClock } from "./changes";
 import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "./taskbook";
 import { closeWindow, showWindow, startMenuBar } from "./menubar";
@@ -377,6 +377,7 @@ changes.subscribe((change) => {
     if (heldTasksChanged.size > 0) heldTasksRead.request();
   }
   if (touchesInbox(change)) heldRead.request();
+  if (touchesUsage(change)) void menuBar.usageMoved();
   if (change.reconnected || change.events.some((event) => event.type === "bot")) botsRead.request();
   if (change.reconnected || change.events.some((event) => event.type === "topics" && event.bot === openBot())) topicsReader.request();
   if (touchesProjects(change)) projectsRead.request();

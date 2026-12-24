@@ -6372,6 +6372,17 @@ test("the menu bar reads when the stream says so, and every 30 seconds only whil
   await app.waitUntil(() => w.trays.at(-1) === "2");
 });
 
+test("the menu bar reads the usage again when the stream says a reading of a plan ended", async () => {
+  const w = running();
+  w.changeStreams = [changesAt({ after: 40_000, event: { type: "usage" } })];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.usageReads > 0);
+  await app.clock?.runFor(39_000);
+  const reads = w.usageReads;
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => w.usageReads === reads + 1);
+});
+
 test("a task's opened confirmation stays when its own row changes in the background", async () => {
   const w = running();
   const line = 'task "t1" has not passed its checks on the latest work; a person can confirm to merge it without them';

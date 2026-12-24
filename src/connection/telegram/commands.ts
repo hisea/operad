@@ -323,7 +323,8 @@ export interface CommandReads {
   readonly queues: () => QueueStatusOptions;
   readonly today: () => Omit<TodayOptions, "now" | "zone">;
   readonly doctor: () => Promise<DoctorAnswer>;
-  readonly usage: () => Promise<readonly SubscriptionUsage[]>;
+  /** With `wait`, the readings that are due are waited for; without, the last ones are answered at once. */
+  readonly usage: (wait: boolean) => Promise<readonly SubscriptionUsage[]>;
   readonly now: () => number;
 }
 
@@ -331,11 +332,12 @@ export interface CommandReads {
 export function commandAnswers(reads: CommandReads): (command: TelegramCommand) => Promise<string> {
   return async (command) => {
     if (command === "queues") {
-      // What is left of a plan is beside the queues: without it they are still told.
-      const usage = await reads.usage().catch(() => []);
+      // What is left of a plan is beside the queues: they are told at once, with what was read before.
+      const usage = await reads.usage(false).catch(() => []);
       return queuesText(queueStatus(reads.queues()) as unknown as QueuesRead, usage, reads.now());
     }
-    if (command === "usage") return usageText(await reads.usage(), reads.now());
+    // A message cannot be brought up to date later, and the plans are all this one says.
+    if (command === "usage") return usageText(await reads.usage(true), reads.now());
     if (command === "today") return todayText((await todayStatus({ ...reads.today(), now: reads.now() })) as unknown as TodayRead);
     return doctorText(await reads.doctor(), reads.now());
   };

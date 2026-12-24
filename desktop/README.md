@@ -221,7 +221,8 @@ display that holds the icon, over the icon when the icon is in the lower half
 of its display) and keeps its top edge when its height changes. Opening it
 reads the inbox and the usage again; it has no timer of its own. The inbox is
 read when the server's change stream says it changed, and every 30 seconds only
-while that stream is away; the usage every 5 minutes on an injected clock; both
+while that stream is away; the usage every 5 minutes on an injected clock and
+when the change stream says a reading of a plan ended or begins again; both
 again when the app is reopened. The app's one owner of the held inbox
 (`src/logic/heldinbox.ts`) orders every inbox read and gives what it accepts to
 the sidebar, the pages and the menu bar. A secondary click, and a system that

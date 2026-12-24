@@ -13,6 +13,8 @@ import {
   type Fact,
 } from "../../src/index.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
+import { forgetUsageReadings, readAgentUsage, watchAgentUsage } from "../../src/agents/usage/index.ts";
+import { testEnv } from "../agents/usage/support.ts";
 import { httpFixture, type HttpFixture } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
@@ -38,6 +40,33 @@ const openTask = async (f: HttpFixture, title: string): Promise<string> =>
   (await f.api.openTask("alpha", { title, text: `do ${title}` })).id;
 
 describe("the change stream", () => {
+  test("a reading of a plan that ends is told once, and the read that follows gets it and starts no other", async () => {
+    forgetUsageReadings();
+    const reads: ((snapshot: { windows: { label: string; usedPercent: number }[] }) => void)[] = [];
+    const sources = [
+      {
+        id: "claude",
+        title: "Claude",
+        available: () => Promise.resolve(true),
+        read: () => new Promise<{ windows: { label: string; usedPercent: number }[] }>((resolve) => reads.push(resolve)),
+      },
+    ];
+    const f = await httpFixture({
+      readUsage: () => readAgentUsage({ agents: ["claude"], sources, env: testEnv() }),
+      watchUsage: watchAgentUsage,
+    });
+    const stream = await followChanges(f);
+    expect((await f.api.readAgentUsage()).usage).toEqual([{ id: "claude", title: "Claude", windows: [], stale: false }]);
+    await waitUntil(() => reads.length === 1);
+    reads[0]?.({ windows: [{ label: "5h", usedPercent: 10 }] });
+    expect((await stream.next()).data).toEqual({ type: "usage" });
+    expect((await f.api.readAgentUsage()).usage[0]?.windows).toEqual([{ label: "5h", leftPercent: 90 }]);
+    expect(reads).toHaveLength(1);
+    stream.close();
+    await f.stop();
+    forgetUsageReadings();
+  });
+
   test("a task's state change is sent with its id and owner, and no content", async () => {
     const f = await httpFixture();
     const task = await openTask(f, "one");

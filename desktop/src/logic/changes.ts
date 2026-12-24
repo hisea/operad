@@ -79,7 +79,12 @@ export function touchesProjects(change: Change): boolean {
 
 /** True when the change may change the inbox: a task, a question, a login or a bot. */
 export function touchesInbox(change: Change): boolean {
-  return change.reconnected || change.events.length > 0;
+  return change.reconnected || change.events.some((event) => event.type !== "usage");
+}
+
+/** True when the plans may be read again: the server says a reading of one ended, or the stream began again. */
+export function touchesUsage(change: Change): boolean {
+  return change.reconnected || change.events.some((event) => event.type === "usage");
 }
 
 /** True when the change may change what can be chosen of an agent: the server says so when a list of models arrives, or the stream began again. */

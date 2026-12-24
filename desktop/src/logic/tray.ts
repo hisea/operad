@@ -52,7 +52,7 @@ export function dropFailure(run: () => unknown): void {
 
 /** How often the inbox is read. The server has no stream of the inbox. */
 export const INBOX_READ_MS = 30_000;
-/** How often the agents' usage is read; each read asks every provider. */
+/** How often the agents' usage is read; a read may have the server ask the providers again. */
 export const USAGE_READ_MS = 5 * 60_000;
 /** The most inbox items the menu lists. */
 export const TRAY_ITEMS = 8;
@@ -506,6 +506,11 @@ export class MenuBar {
     if (this.updateReady === ready) return;
     this.updateReady = ready;
     this.show();
+  }
+
+  /** The server says a reading of a plan ended, or the stream began again: read the usage now. */
+  usageMoved(): Promise<void> {
+    return this.readUsage();
   }
 
   /** The inbox was read elsewhere (the inbox page): show it without reading again. */

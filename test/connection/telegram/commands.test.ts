@@ -298,6 +298,26 @@ describe("who is answered", () => {
     w.close();
   });
 
+  test("/queues takes the plans as they were last read, and /usage waits for them", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const waited: boolean[] = [];
+    const answer = commandAnswers({
+      queues: () => ({ served: [], store: w.store, agentNames: ["claude"] }),
+      today: () => ({ served: [], store: w.store, chats: w.chats }),
+      doctor: () => Promise.reject(new Error("not asked")),
+      usage: (wait) => {
+        waited.push(wait);
+        return Promise.resolve([{ id: "claude", title: "Claude", windows: [], stale: false }]);
+      },
+      now: () => NOW,
+    });
+    // A plan not read yet has no share beside its agent, and /usage says it has no numbers yet.
+    expect(await answer("queues")).toBe("/queues\nClaude 0\n\nNothing here");
+    expect(await answer("usage")).toBe("/usage\n\nClaude\nno numbers yet");
+    expect(waited).toEqual([false, true]);
+    w.close();
+  });
+
   test("/queues is told without what is left when that cannot be read", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const answer = commandAnswers({

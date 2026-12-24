@@ -1465,11 +1465,16 @@ export interface AgentsChange {
   readonly type: "agents";
 }
 
+/** A reading of a subscription ended: read the usage again. Older servers never send it. */
+export interface UsageChange {
+  readonly type: "usage";
+}
+
 /**
  * One event of the change stream, by type: task, question, bot, login, projects, topics,
- * queues and agents. It names what changed and carries no content.
+ * queues, agents and usage. It names what changed and carries no content.
  */
-export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange | TopicsChange | QueuesChange | AgentsChange;
+export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange | TopicsChange | QueuesChange | AgentsChange | UsageChange;
 
 /**
  * An agent's state: logged in, needs login, not installed, checking, or unknown when its own
@@ -2160,8 +2165,11 @@ export interface OperadClient {
    */
   readAgentSettings(signal?: AbortSignal): Promise<AgentSettingsList>;
   /**
-   * How much of each subscription the agents use is left, one row per subscription. A row
-   * whose numbers could not be read keeps the last known ones, marked stale, with the reason.
+   * How much of each subscription the agents use is left, one row per subscription. The answer
+   * comes at once from the last readings; a row whose reading is older than a minute is read
+   * again after the answer, and the change stream says when that ended (a usage change). A row
+   * with no checkedAt, no error and stale false has not been read yet. A row whose numbers
+   * could not be read keeps the last known ones, marked stale, with the reason.
    */
   readAgentUsage(signal?: AbortSignal): Promise<UsageList>;
   /** One bot. */
