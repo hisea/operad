@@ -2,12 +2,14 @@
 // ./panel.tsx on a model built from fixed inbox and usage rows, in whatever
 // language and theme the test opens it with. What a choice does is written in
 // the line under it, and the panel's height as it is reported.
-import { host, mount, signal, Text, View } from "nsh";
+import { host, mount, setFontScale, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { Inbox, TaskSummary, Usage } from "../src/api/operad-api";
+import { isScale, textScale } from "../src/logic/fonts";
 import { panelModel } from "../src/logic/tray";
 import { shownLanguage } from "./language";
-import { Panel } from "./panel";
+import { Panel, PanelWindows } from "./panel";
+import { scale } from "./scale";
 
 /** The clock's time the rows were read at. */
 export const NOW = 1_000 * 3_600_000;
@@ -126,6 +128,12 @@ const LONG_USAGE: Usage[] = [
 
 const cap = Number((host.params as Record<string, unknown> | undefined)?.["maxHeight"]);
 const scenario = String((host.params as Record<string, unknown> | undefined)?.["scenario"] ?? "full");
+// The interface size, as Settings sets it.
+const size = Number((host.params as Record<string, unknown> | undefined)?.["scale"] ?? 100);
+if (isScale(size)) {
+  scale.set(size);
+  setFontScale(textScale(size));
+}
 
 function App() {
   const chosen = signal("");
@@ -146,10 +154,15 @@ function App() {
               ? panelModel({ inbox: { items: [] }, usage: USAGE, now: NOW })
               : panelModel({ inbox: INBOX, usage: USAGE, now: NOW });
   };
+  // The panel in its own window, as a click on the tray icon opens it.
+  const windows = new PanelWindows({ model, choose: () => undefined, opened: () => undefined, clock: { now: () => NOW } });
   return (
     <View class="flex-1 bg-ground">
       <Text testID="chosen">{chosen()}</Text>
       <Text testID="height">{String(height())}</Text>
+      <View testID="open-window" focusable={false} class="absolute top-0 right-0" onPress={() => windows.click({ origin: { x: 600, y: 0 }, size: { width: 24, height: 24 } })}>
+        <Text>window</Text>
+      </View>
       <Panel
         model={model}
         choose={(action, data) => chosen.set(JSON.stringify({ action, data }))}

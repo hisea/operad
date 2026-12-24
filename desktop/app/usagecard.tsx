@@ -1,6 +1,7 @@
 // What the card of /usage holds (boards CommandUsage, CommandUsageDark): one group for each subscription, one row for
-// each of its windows. What it says is worked out by ../src/logic/usage.ts; this draws it.
-import { token, Text, View } from "nsh";
+// each of its windows. The reset's column is one width for the whole card, the board's or that of the longest text if
+// that is more, so the bars are of one length. What it says is worked out by ../src/logic/usage.ts; this draws it.
+import { token, Text, View, type Signal } from "nsh";
 import { agentMarkSource } from "../src/logic/agentmarks";
 import type { UsageGroup, UsageWindowRow, WindowState } from "../src/logic/usage";
 import { WORDS } from "../src/logic/words";
@@ -10,8 +11,11 @@ import { Weak } from "./ui";
 /** A row's share and its bar: a low one in the colour of a warning, a used up one in that of an error. */
 const SHARE: Readonly<Record<WindowState, string>> = { plain: "text-ink", low: "font-medium text-warn", limit: "font-medium text-err" };
 const FILL_OF: Readonly<Record<WindowState, string>> = { plain: "bg-mid", low: "bg-warn", limit: "bg-err" };
+/** The board's width of the reset's column. */
+const COLUMN = "w-[calc(var(--u)*120)]";
+const RESET = "text-xs tabular-nums text-weak";
 
-function Row(props: { readonly id: string; readonly row: UsageWindowRow; readonly old: boolean }) {
+function Row(props: { readonly id: string; readonly row: UsageWindowRow; readonly old: boolean; readonly column: Signal<number> }) {
   const { row } = props;
   return (
     <View testID={`usage-row:${props.id}`} accessible accessibilityLabel={row.label} class="h-7 flex-row items-center gap-[calc(var(--u)*12)]">
@@ -24,12 +28,14 @@ function Row(props: { readonly id: string; readonly row: UsageWindowRow; readonl
       <Text testID={`usage-share:${props.id}`} class={`w-[calc(var(--u)*96)] shrink-0 text-right text-(length:--fs-ui-13) leading-[18px] tabular-nums ${props.old && row.state === "plain" ? "text-weak" : SHARE[row.state]}`}>
         {row.shareText}
       </Text>
-      <Text class="w-[calc(var(--u)*120)] shrink-0 text-right text-xs tabular-nums text-weak">{row.reset ?? ""}</Text>
+      <Text testID={`usage-reset:${props.id}`} class={`${COLUMN} shrink-0 text-right ${RESET}`} style={props.column() > 0 ? { width: props.column() } : {}}>
+        {row.reset ?? ""}
+      </Text>
     </View>
   );
 }
 
-function Group(props: { readonly group: UsageGroup; readonly rule: boolean }) {
+function Group(props: { readonly group: UsageGroup; readonly rule: boolean; readonly column: Signal<number> }) {
   const { group } = props;
   return (
     <View testID={`usage:${group.key}`} class={`pt-[calc(var(--u)*2)] pb-[calc(var(--u)*6)] ${props.rule ? "border-t border-ink/9" : ""}`}>
@@ -45,18 +51,35 @@ function Group(props: { readonly group: UsageGroup; readonly rule: boolean }) {
         )}
       </View>
       {group.rows.map((row, at) => (
-        <Row id={`${group.key}:${at}`} row={row} old={group.old} />
+        <Row id={`${group.key}:${at}`} row={row} old={group.old} column={props.column} />
       ))}
     </View>
   );
 }
 
-export function UsageCard(props: { readonly groups: readonly UsageGroup[] }) {
+/** Every reset text of the card, not seen: it is as wide as the longest, or as the board's column if that is more. */
+function Longest(props: { readonly groups: readonly UsageGroup[]; readonly column: Signal<number> }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      style={{ pointerEvents: "none" }}
+      class="absolute top-0 left-0 items-start opacity-0"
+      onLayout={({ bounds }) => props.column.set(Math.ceil(bounds.size.width))}
+    >
+      <View class={COLUMN} />
+      {props.groups.flatMap((group) => group.rows.map((row) => <Text class={RESET}>{row.reset ?? ""}</Text>))}
+    </View>
+  );
+}
+
+/** `column` is the chat's card's: a card drawn again, a minute later, starts at the width it had. */
+export function UsageCard(props: { readonly groups: readonly UsageGroup[]; readonly column: Signal<number> }) {
   return (
     <View>
+      <Longest groups={props.groups} column={props.column} />
       {props.groups.length === 0 ? <Weak text={WORDS.empty} /> : null}
       {props.groups.map((group, index) => (
-        <Group group={group} rule={index > 0} />
+        <Group group={group} rule={index > 0} column={props.column} />
       ))}
     </View>
   );

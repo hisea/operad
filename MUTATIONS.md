@@ -6438,6 +6438,14 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-s3cy-M5 | src/connection/shapes.ts | a client given the text that is for the agent only | test/connection/settings-tools.test.ts: the bot is told and goes on when the change is not written because the file changed |
 | 261224-s3cy-M6 | desktop/app/pages.tsx | the desktop's buttons through `serverWord` again | desktop/app/App.test.tsx: an agent's own choices named as the server's are shown as they came |
 | 261224-s3cy-M7 | ios/app/foot.tsx | the phone's button asked for its word without the question | ios/app/task.test.tsx: a question of the server with rows offers 添加 and 不添加 in Chinese |
+| 261224-xbjx-M1 | ios/app/usagecard.tsx | the card as before: the reset in a column of 112 in a line 18 high | ios/app/commandcard.test.tsx: /usage on 320, the reset time is one line over nothing (8 of the 12 cases of the first run) |
+| 261224-xbjx-M2 | ios/app/usagecard.tsx | each row its own width of the reset, not the longest of the card | ios/app/commandcard.test.tsx: /usage on 320 in en-US at 100 %, the bars are of one length |
+| 261224-xbjx-M3 | ios/app/usagecard.tsx | the line of the bar does not wrap | ios/app/commandcard.test.tsx: /usage on 320 at the iPhone's own 200 %, the reset time is one line over nothing |
+| 261224-xbjx-M4 | ios/app/usagecard.tsx | no least width of the bar | ios/app/commandcard.test.tsx: /usage on 320 at the iPhone's own 150 %, the bars are of one length |
+| 261224-xbjx-M5 | ios/app/usagecard.tsx | the reset under its bar not put to the right | ios/app/commandcard.test.tsx: /usage on 320 at the iPhone's own 200 %, the reset time is one line over nothing |
+| 261224-xbjx-M6 | ios/app/commandcard.tsx | the header of a fixed height with words that do not shrink, as before | ios/app/commandcard.test.tsx: /doctor on 320, the header's words, Close and a check's side text stay in the card |
+| 261224-xbjx-M7 | ios/app/commandcard.tsx | a check's side text does not shrink, as before | ios/app/commandcard.test.tsx: /doctor on 320 at the iPhone's own 200 %, the side text stays in the card |
+| 261224-xbjx-M8 | desktop/app/usagecard.tsx | the reset column stays 120 whatever its text | desktop/app/commandcard.test.tsx: /usage in en-US, the longest time to a reset is one line inside its row |
 | 261224-ncet-M1 | ios/app/pair.tsx | the node's group shown for any address | ios/app/tailnet.test.tsx: Pair has the node's group only for a .ts.net address while the node does not run |
 | 261224-ncet-M2 | ios/app/pair.tsx | the node's group gone as soon as the node ran | ios/app/tailnet.test.tsx: a field changed while the node was off: nothing is tried by itself |
 | 261224-ncet-M3 | ios/app/nodesection.tsx | Log out on Pair too | ios/app/tailnet.test.tsx: on Pair the group has no Log out, also when the node keeps a login |
@@ -6451,3 +6459,9 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-ncet-M11 | ios/app/pair.tsx | more than one attempt by itself | ios/app/tailnet.test.tsx: the page makes one attempt by itself, never a second |
 | 261224-ncet-M12 | ios/app/pair.tsx | the attempt made while the app was not in front | ios/app/tailnet.test.tsx: a node that comes to run while the app is away pairs only when the app is in front again |
 | 261224-ncet-M13 | ios/app/pair.tsx | the node-off line stayed with the switch on | ios/app/tailnet.test.tsx: on Pair: the switch, the login, and once the node runs the pairing is made by itself |
+| 261224-xbjx-M9 | ios/app/commandcard.tsx | a project's heading 32 high, as before | ios/app/commandcard.test.tsx: /queues and /today on 320 at the iPhone's own 200 %, every heading and line holds its text |
+| 261224-xbjx-M10 | ios/app/commandcard.tsx | the task id pill of a card of a fixed height, as before | ios/app/commandcard.test.tsx: /queues on 320 at 125 %, every heading and line holds its text |
+| 261224-xbjx-M11 | ios/app/commandcard.tsx | an agent's line of the card does not wrap, as before | ios/app/commandcard.test.tsx: /queues on 320 in en-US at the iPhone's own 200 %, every heading and line holds its text |
+| 261224-xbjx-M12 | desktop/app/panel.tsx | the panel's columns not multiplied by the interface size, as before | desktop/app/panel.test.tsx: at an interface size of 110 %, the columns, rows and window grow with the text |
+| 261224-xbjx-M13 | desktop/app/panel.tsx | the panel's window as wide as at 100 % | desktop/app/panel.test.tsx: at an interface size of 110 %, the columns, rows and window grow with the text |
+| 261224-xbjx-M14 | desktop/app/panel.tsx | the columns and the panel narrower at 90 % | desktop/app/panel.test.tsx: at an interface size of 90 %, the columns, rows and window grow with the text |

@@ -23,9 +23,11 @@ import {
   type PanelPlace,
   type PanelWindow as WindowRow,
 } from "../src/logic/tray";
+import { textScale, type Scale } from "../src/logic/fonts";
 import { BUTTON_WEAK, MENU_BUTTON } from "../src/logic/menurow";
 import { WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
+import { interfaceScale } from "./scale";
 import { Steps } from "./ui";
 
 /**
@@ -45,9 +47,20 @@ const ROW = `group w-full rounded-lg focus-visible:ring-2 focus-visible:ring-now
  * is left (at least 72px). The panel's columns differ from the MenuBar board's
  * 52 / 60 / 92 and 12px gaps: the real agent names, the Chinese share and reset
  * and "no numbers yet" do not fit there. The share is 12px so it fits beside a
- * 72px bar; the name column fits "OpenCode Go" and "Grok Premium".
+ * 72px bar; the name column fits "OpenCode Go" and "Grok Premium". These are the columns up to 100 %: at a
+ * larger interface size they and the panel's width are multiplied by it, as the text is.
  */
 export const USAGE_COLUMNS = { gap: 8, name: 88, share: 88, time: 88 } as const;
+
+type Columns = Readonly<Record<"name" | "share" | "time", number>>;
+
+function usageColumns(scale: Scale): Columns {
+  // Never under 100 %: the padding and the gaps do not shrink, so a narrower panel would take from the bar.
+  const by = Math.max(1, textScale(scale));
+  return { name: USAGE_COLUMNS.name * by, share: USAGE_COLUMNS.share * by, time: USAGE_COLUMNS.time * by };
+}
+
+const panelWidth = (scale: Scale): number => Math.ceil(PANEL_WIDTH * Math.max(1, textScale(scale)));
 
 function Divider() {
   return <View class="mx-2.5 my-1.5 h-px bg-edge" />;
@@ -86,14 +99,14 @@ function ShareBar(props: { readonly id: string; readonly share: number | undefin
   );
 }
 
-function WindowLine(props: { readonly id: string; readonly row: WindowRow }) {
+function WindowLine(props: { readonly id: string; readonly row: WindowRow; readonly columns: Columns }) {
   const row = `${props.id}:${props.row.name}`;
   return (
-    <View testID={`window:${row}`} class="h-6 w-full flex-row items-center" style={{ gap: USAGE_COLUMNS.gap }}>
+    <View testID={`window:${row}`} class="min-h-6 w-full flex-row items-center" style={{ gap: USAGE_COLUMNS.gap }}>
       <Text
         testID={`window-name:${row}`}
         class="shrink-0 pl-2.5 text-xs text-weak line-clamp-1"
-        style={{ width: USAGE_COLUMNS.name }}
+        style={{ width: props.columns.name }}
       >
         {props.row.name}
       </Text>
@@ -101,14 +114,14 @@ function WindowLine(props: { readonly id: string; readonly row: WindowRow }) {
       <Text
         testID={`window-share:${row}`}
         class="shrink-0 text-right text-xs tabular-nums text-mid line-clamp-1"
-        style={{ width: USAGE_COLUMNS.share }}
+        style={{ width: props.columns.share }}
       >
         {props.row.shareText}
       </Text>
       <Text
         testID={`window-reset:${row}`}
         class="shrink-0 text-xs tabular-nums text-weak line-clamp-1"
-        style={{ width: USAGE_COLUMNS.time }}
+        style={{ width: props.columns.time }}
       >
         {props.row.reset ?? ""}
       </Text>
@@ -118,6 +131,7 @@ function WindowLine(props: { readonly id: string; readonly row: WindowRow }) {
 
 function AgentRow(props: {
   readonly agent: PanelAgent;
+  readonly columns: Columns;
   readonly open: boolean;
   readonly toggle: () => void;
   readonly reg: (key: string, ref: ViewRef) => void;
@@ -133,32 +147,31 @@ function AgentRow(props: {
         expanded={agent.windows.length === 0 ? null : props.open}
         onPress={props.toggle}
         style={[FILL, { gap: USAGE_COLUMNS.gap }]}
-        class={`${ROW} h-7 flex-row items-center`}
+        class={`${ROW} min-h-7 flex-row items-center`}
       >
-        <Text testID={`name:${agent.id}`} class="shrink-0 text-[13px] font-medium text-ink line-clamp-1" style={{ width: USAGE_COLUMNS.name }}>
+        <Text testID={`name:${agent.id}`} class="shrink-0 text-[13px] font-medium text-ink line-clamp-1" style={{ width: props.columns.name }}>
           {agent.name}
         </Text>
         <ShareBar id={agent.id} share={agent.share} text={agent.shareText} fill={agent.low ? "bg-warn" : "bg-ink"} />
         <Text
           testID={`share:${agent.id}`}
           class={`shrink-0 text-right text-xs tabular-nums line-clamp-1 ${agent.low ? "text-warn" : "text-mid"}`}
-          style={{ width: USAGE_COLUMNS.share }}
+          style={{ width: props.columns.share }}
         >
           {agent.shareText}
         </Text>
-        <Text testID={`reset:${agent.id}`} class={`shrink-0 text-xs tabular-nums line-clamp-1 ${BUTTON_WEAK}`} style={{ width: USAGE_COLUMNS.time }}>
+        <Text testID={`reset:${agent.id}`} class={`shrink-0 text-xs tabular-nums line-clamp-1 ${BUTTON_WEAK}`} style={{ width: props.columns.time }}>
           {agent.reset ?? ""}
         </Text>
       </BaseButton>
-      {props.open ? agent.windows.map((row) => <WindowLine id={agent.id} row={row} />) : null}
+      {props.open ? agent.windows.map((row) => <WindowLine id={agent.id} row={row} columns={props.columns} />) : null}
       {agent.note === undefined ? null : (
-        <Text
-          testID={`note:${agent.id}`}
-          class="text-xs leading-4 text-weak line-clamp-2"
-          style={{ paddingLeft: USAGE_COLUMNS.name + USAGE_COLUMNS.gap }}
-        >
-          {agent.note}
-        </Text>
+        <View class="w-full flex-row" style={{ gap: USAGE_COLUMNS.gap }}>
+          <View class="shrink-0" style={{ width: props.columns.name }} />
+          <Text testID={`note:${agent.id}`} class="min-w-0 flex-1 text-xs leading-4 text-weak line-clamp-2">
+            {agent.note}
+          </Text>
+        </View>
       )}
     </View>
   );
@@ -178,7 +191,7 @@ function ActionRow(props: {
       ref={(node: ViewRef) => props.reg(props.id, node)}
       onFocusIn={() => props.seen(props.id)}
       onPress={props.onPress}
-      style={FILL} class={`${ROW} h-7 flex-row items-center px-2.5`}
+      style={FILL} class={`${ROW} min-h-7 flex-row items-center px-2.5`}
     >
       <Text testID={`action-label:${props.id}`} class="min-w-0 flex-1 text-[13px] text-ink line-clamp-1">{props.label}</Text>
       <Text testID={`action-keys:${props.id}`} class={`shrink-0 text-xs line-clamp-1 ${BUTTON_WEAK}`}>{keymap.label(props.keys)}</Text>
@@ -213,6 +226,9 @@ export function Panel(props: {
   /** The most the card may be high (a short display); what is above the foot rows scrolls. */
   readonly maxHeight?: number;
 }) {
+  // The panel is built again each time it opens, so the size it opens at is the size it stays.
+  const columns = usageColumns(interfaceScale());
+  const width = panelWidth(interfaceScale());
   const open = signal<string | undefined>(undefined);
   const refs = new Map<string, ViewRef>();
   let focused: string | undefined;
@@ -247,7 +263,7 @@ export function Panel(props: {
     >
       <View
         testID="panel"
-        style={{ boxShadow: shadow("pop"), width: PANEL_WIDTH, ...(props.maxHeight === undefined ? {} : { maxHeight: props.maxHeight }) }}
+        style={{ boxShadow: shadow("pop"), width, ...(props.maxHeight === undefined ? {} : { maxHeight: props.maxHeight }) }}
         class="rounded-(--radius-16) bg-menu p-1.5"
       >
         <Scroll testID="panel-scroll" class="min-h-0 w-full" style={props.maxHeight === undefined ? {} : { maxHeight: scrollMax(props.maxHeight) }} contentClass="w-full">
@@ -258,16 +274,17 @@ export function Panel(props: {
           {props.model().agents.length === 0 && props.model().failure === undefined ? null : (
             <View testID="usage" class="px-2.5 py-0.5">
               <View testID="usage-heading" class="w-full flex-row" style={{ gap: USAGE_COLUMNS.gap }}>
-                <View testID="usage-heading-name" class="shrink-0" style={{ width: USAGE_COLUMNS.name }} />
+                <View testID="usage-heading-name" class="shrink-0" style={{ width: columns.name }} />
                 <View class="min-w-0 flex-1" />
-                <View testID="usage-heading-share" class="shrink-0" style={{ width: USAGE_COLUMNS.share }} />
-                <Text testID="usage-heading-reset" class="shrink-0 text-xs leading-4 text-weak line-clamp-1" style={{ width: USAGE_COLUMNS.time }}>
+                <View testID="usage-heading-share" class="shrink-0" style={{ width: columns.share }} />
+                <Text testID="usage-heading-reset" class="shrink-0 text-xs leading-4 text-weak line-clamp-1" style={{ width: columns.time }}>
                   {WORDS.resetsIn}
                 </Text>
               </View>
               {props.model().agents.map((agent) => (
                 <AgentRow
                   agent={agent}
+                  columns={columns}
                   open={open() === agent.id}
                   toggle={() => open.set(toggleOpen(open(), agent.id))}
                   reg={reg}
@@ -328,7 +345,8 @@ export class PanelWindows {
     const close = (): void => this.close();
     const resize = (height: number): void => this.resize(height);
     const guess = 260;
-    const place = placePanel(icon, { width: PANEL_WIDTH, height: guess }, displays());
+    const width = panelWidth(interfaceScale());
+    const place = placePanel(icon, { width, height: guess }, displays());
     this.place = place;
     this.height = guess + MARGIN.top + MARGIN.bottom;
     const ref = Window.open(
@@ -344,7 +362,7 @@ export class PanelWindows {
       {
         ...PANEL_WINDOW,
         title: "operad",
-        defaultSize: { width: PANEL_WIDTH + 2 * MARGIN.side, height: this.height },
+        defaultSize: { width: width + 2 * MARGIN.side, height: this.height },
         defaultPosition: { x: place.x - MARGIN.side, y: place.y - MARGIN.top },
       },
     );
