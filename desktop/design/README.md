@@ -496,3 +496,10 @@ the answer field stay below. A shorter text is as tall as what it says.
 
 As built (`app/pages.tsx`, `app/askbutton.tsx`): the pill Scheduled stands beside the three where the server lists
 scheduled tasks, as on Tasks. The board draws no such pill there; the owner keeps it (2026-12-23).
+
+Pixel rooms and pixel bot pictures (owner, 2026-12-24; a first version, each behind its own switch in Settings).
+`PixelGameRooms` and `PixelGameRoomsDark`: a page Projects with a room for each project, its name on a sign on the
+wall. `PixelGameProject` and `PixelGameProjectDark`: a project's page with its room above the tasks. `PixelGameApp`
+and `PixelGameAppDark`: a bot's head in the sidebar and its upper body in the chat's title. What a room says, the
+pictures, their sizes and places, the switches' words and where the pictures come from are in
+`desktop/design/pixel/README.md`.

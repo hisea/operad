@@ -258,3 +258,8 @@ on Tasks. The board draws no such pill there; the owner keeps it (2026-12-23). W
 (light only; dark is the theme's tokens). No board draws the sheets its rows open: they are the radio rows of the chat
 controls' sheet, a field for the folder and for a typed model, and the desktop's skill list. The way in that `BotsNew`
 draws on the Bots list is not built.
+
+`PhonePixelGame` and `PhonePixelGameDark` (owner, 2026-12-24): a bot's pixel picture,
+its upper body at 24 by 26 pt, in the list of bots and beside a chat's title. Not in the first version: the phone gets
+neither the pictures nor the rooms yet, and the boards are kept for later. The pictures are described in
+`desktop/design/pixel/README.md`.
