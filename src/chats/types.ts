@@ -112,7 +112,8 @@ export interface ChatContext {
 
 /**
  * One message of a chat, stored as a fact. The server's `appended` text is
- * part of what a client shows, as the message's `added` text.
+ * part of what a client shows, as the message's `added` text, unless it is
+ * marked for the agent only.
  */
 export interface ChatMessage {
   readonly id: string;
@@ -122,6 +123,8 @@ export interface ChatMessage {
   readonly sender?: ChatMessageSender | undefined;
   /** Internal: server-written text sent after this message to the agent, not part of it. */
   readonly appended?: string | undefined;
+  /** Internal: `appended` is for the agent only, and no client is given it. */
+  readonly appendedForAgent?: true | undefined;
   readonly attachments: readonly Attachment[];
   /** The person messages an agent reply answers; absent on a person message. */
   readonly replyTo?: readonly string[] | undefined;
@@ -300,6 +303,8 @@ export interface PostOptions {
   readonly sender?: ChatMessageSender | undefined;
   /** Server-written text sent after it to the agent, not part of it. */
   readonly appended?: string | undefined;
+  /** `appended` is for the agent only: a person is not shown it. */
+  readonly appendedForAgent?: true | undefined;
   /**
    * Also give it to the running reply, if there is one, once it is stored. The
    * post does not wait for the agent. A message the agent does not take is

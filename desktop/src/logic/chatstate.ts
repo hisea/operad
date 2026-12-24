@@ -75,7 +75,7 @@ export interface ChatView {
 function answerText(answered: AnsweredQuestion): string | undefined {
   const { answer } = answered;
   if (answer.skipped === true) return undefined;
-  const parts = [...(answer.choices ?? []).map(choiceWord), ...(answer.text === undefined ? [] : [answer.text])];
+  const parts = [...(answer.choices ?? []).map((label) => choiceWord(answered, label)), ...(answer.text === undefined ? [] : [answer.text])];
   return parts.length === 0 ? undefined : WORDS.joined(parts);
 }
 

@@ -45,8 +45,7 @@ describe("a question of the server with rows", () => {
     expect(answerFor(question, given)).toEqual({ body: given, shown: "Allow all in this chat" });
     setWordsLanguage("zh-Hans");
     expect(serverWord("Allow all in this chat")).toBe("这个对话里都允许");
-    expect(choiceWord("Allow all in this chat")).toBe("这个对话里都允许");
-    expect(choiceWord("Add")).toBe("Add");
+    expect(choiceWord(question, "Allow all in this chat")).toBe("这个对话里都允许");
     // What is sent stays the server's label; only the line that shows it is translated.
     expect(answerFor(question, given)).toEqual({ body: given, shown: "这个对话里都允许" });
   });
@@ -62,9 +61,26 @@ describe("a question of the server with rows", () => {
     const one: Question = { id: "q4", text: "Run this command? pwd", askedAt: 1, choices: [{ label }] };
     for (const [language, word] of [["en", english], ["zh-Hans", chinese]] as const) {
       setWordsLanguage(language);
-      expect([choiceWord(label), serverWord(label)]).toEqual([word, word]);
+      expect([choiceWord(one, label), serverWord(label)]).toEqual([word, word]);
       expect(answerFor(one, { choice: label })).toEqual({ body: { choice: label }, shown: word });
       expect(answerFor({ ...one, multiple: true }, { choices: [label] })).toEqual({ body: { choices: [label] }, shown: word });
+    }
+  });
+
+  test.each([
+    ["Add", "添加"],
+    ["Don't add", "不添加"],
+    ["Remove", "移除"],
+    ["Cancel", "取消"],
+  ])("the choice %s of the server's question reads %s in Chinese, an agent's own stays, and both are sent as the label", (label, chinese) => {
+    const agents: Question = { id: "q5", text: "Which?", askedAt: 1, choices: [{ label }] };
+    const servers: Question = { ...ADD, choices: [{ label }] };
+    for (const [language, word] of [["en", label], ["zh-Hans", chinese]] as const) {
+      setWordsLanguage(language);
+      expect(answerFor(servers, { choice: label })).toEqual({ body: { choice: label }, shown: word });
+      expect(answerFor({ ...servers, multiple: true }, { choices: [label] })).toEqual({ body: { choices: [label] }, shown: word });
+      expect(answerFor(agents, { choice: label })).toEqual({ body: { choice: label }, shown: label });
+      expect(choiceWord({ details: [] }, label)).toBe(label);
     }
   });
 

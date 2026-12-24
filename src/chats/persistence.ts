@@ -213,6 +213,7 @@ export function messageFactPayload(message: {
   readonly text: string;
   readonly sender?: ChatMessageSender | undefined;
   readonly appended?: string | undefined;
+  readonly appendedForAgent?: true | undefined;
   readonly attachments: ChatMessage["attachments"];
   readonly replyTo?: readonly string[] | undefined;
   readonly sessionId?: string | undefined;
@@ -245,6 +246,7 @@ export function messageFactPayload(message: {
   };
   if (message.sender !== undefined) data.sender = encodeSender(message.sender);
   if (message.appended !== undefined) data.appended = message.appended;
+  if (message.appendedForAgent === true) data.appendedForAgent = true;
   if (message.replyTo !== undefined) data.replyTo = [...message.replyTo];
   if (message.sessionId !== undefined) data.sessionId = message.sessionId;
   if (message.failed === true) data.failed = true;
@@ -358,6 +360,7 @@ function decodeMessage(fact: Fact, kind: string = MESSAGE_FACT): ChatMessage | u
     attachments: decodeAttachments(data.attachments),
     ...(sender === undefined ? {} : { sender }),
     ...(appended === undefined ? {} : { appended }),
+    ...(data.appendedForAgent === true ? { appendedForAgent: true as const } : {}),
     ...(replyTo === undefined ? {} : { replyTo }),
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(data.failed === true ? { failed: true } : {}),

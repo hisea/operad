@@ -234,7 +234,8 @@ export function openSettingsQuestions(options: SettingsQuestionsOptions): Settin
     // Nobody is left to tell: not tried again at the next start.
     if ((await options.chats.get(record.chat)) === undefined) options.store.append([told]);
     await tellBot(options.chats, record.bot, `${NOTES[outcome]}${also}`, options.log, `its change ${record.id}`, record.chat, {
-      ...(outcome === "out-of-date" ? { appended: "Ask again if the person still wants it." } : {}),
+      // For the bot to act on: the apps show a person no English line under what they are told.
+      ...(outcome === "out-of-date" ? { appended: "Ask again if the person still wants it.", appendedForAgent: true as const } : {}),
       alongside: [told],
     });
   };

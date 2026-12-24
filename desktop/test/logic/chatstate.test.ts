@@ -203,12 +203,25 @@ describe("a message told again as the start of a new session", () => {
 describe("an answered question of a chat that is read", () => {
   test("shows the choice that allows all commands in the language in use, and any other choice as it was given", () => {
     const answered = (id: string, choice: string, answeredAt: number) => ({ ...question({ id }), answer: { choices: [choice] }, answeredAt });
-    const read = chat({ answered: [answered("q1", "Allow all in this chat", 1), answered("q2", "allow_once", 2)] });
+    const read = chat({ answered: [answered("q1", "Allow all in this chat", 1), answered("q2", "allow_once", 2), answered("q3", "Keep them", 3)] });
     const lines = () => chatView(read).ended.map((one) => one.answer);
-    expect(lines()).toEqual(["Allow all in this chat", "Allow once"]);
+    expect(lines()).toEqual(["Allow all in this chat", "Allow once", "Keep them"]);
     setWordsLanguage("zh-Hans");
     try {
-      expect(lines()).toEqual(["这个对话里都允许", "只允许这一次"]);
+      expect(lines()).toEqual(["这个对话里都允许", "只允许这一次", "Keep them"]);
+    } finally {
+      setWordsLanguage("en");
+    }
+  });
+
+  test("shows a project's choice in Chinese only when the question has the server's rows", () => {
+    const answered = (id: string, answeredAt: number) => ({ ...question({ id }), answer: { choices: ["Cancel"] }, answeredAt });
+    const read = chat({ answered: [{ ...answered("q1", 1), details: [{ label: "Folder", value: "/work/harbor" }] }, answered("q2", 2)] });
+    const lines = () => chatView(read).ended.map((one) => one.answer);
+    expect(lines()).toEqual(["Cancel", "Cancel"]);
+    setWordsLanguage("zh-Hans");
+    try {
+      expect(lines()).toEqual(["取消", "Cancel"]);
     } finally {
       setWordsLanguage("en");
     }

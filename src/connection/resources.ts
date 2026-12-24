@@ -578,6 +578,10 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     answered: (chat?.answered ?? []).map((question) => ({
       id: question.id,
       text: question.prompt,
+      // Rows say the question was the server's own, whose choices the apps have words for.
+      ...(question.details === undefined
+        ? {}
+        : { details: question.details.map((detail) => ({ label: detail.label, value: detail.value })) }),
       answer: {
         ...(question.answer.choices === undefined ? {} : { choices: [...question.answer.choices] }),
         ...optional("text", question.answer.text),

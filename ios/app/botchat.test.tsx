@@ -798,6 +798,15 @@ test("a bot's chat read again puts an answered question after the message before
   expect(placed(app, PLACES)).toEqual(PLACES);
 });
 
+test("a bot's chat read again in Chinese says the choice of the server's question in Chinese, and an agent's as it came", async () => {
+  const answered = (id: string) => ({ id, text: "Add this project?", answer: { choices: ["Add"] }, after: "m1", answeredAt: NOW - 4 * MINUTE });
+  const w = botWorld({ answered: [{ ...answered("q1"), details: [{ label: "Folder", value: "/work/harbor" }] }, answered("q2")] });
+  const app = await openBot(w, { languages: ["zh-Hans"] });
+  await app.waitFor("id:ended:q2");
+  expect(app.texts()).toContain("已回答：添加");
+  expect(app.texts()).toContain("已回答：Add");
+});
+
 test("an empty Main chat says the bot is ready with three rows; a press starts a message and sends nothing, and the rows go with the first one", async () => {
   const w = botWorld({}, []);
   w.answers[`/v1/chats/${CHAT}/messages`] = () => ({ body: { chat: CHAT, delivered: true, message: person("m1", "Every morning at 9, the merges") } });

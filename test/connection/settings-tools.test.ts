@@ -13,6 +13,7 @@ import {
   saveBot,
   type Chats,
 } from "../../src/index.ts";
+import { messageJson } from "../../src/connection/shapes.ts";
 import { BotSessions } from "../../src/tasks/bot-sessions.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { call, chatTexts, fixture, ok, post, refused, type Fixture } from "./support.ts";
@@ -306,6 +307,8 @@ describe("a bot's own session", () => {
     expect(messages.map((message) => [message.sender?.type, message.role === "note", message.text, message.appended])).toEqual([
       ["server", false, told, added],
     ]);
+    // The line is for the bot alone: no app is given it.
+    expect(messages.map((message) => JSON.stringify(messageJson(message)).includes("Ask again"))).toEqual([false]);
   });
 
   test("asks in the chat beside its own where it was asked", async () => {

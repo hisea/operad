@@ -38,7 +38,7 @@ import { shadow } from "./raised";
 import { isHeld } from "./taskbook";
 import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
-import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
+import { choiceWord, questionHeading, questionRows } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { withoutTemplates } from "../src/logic/scheduled";
 import { taskReasonText } from "../src/logic/serverlines";
@@ -1001,7 +1001,7 @@ export function QuestionCard(props: {
               >
                 <Text class={`w-3.5 text-(length:--fs-ui-13) font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="flex-1">
-                  <Text class="text-sm leading-5 font-medium text-ink">{serverWord(choice.label)}</Text>
+                  <Text class="text-sm leading-5 font-medium text-ink">{choiceWord(question, choice.label)}</Text>
                   {choice.description === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid">{choice.description}</Text>}
                 </View>
                 {on() ? <Icon name="check" color={token("now")} /> : null}
