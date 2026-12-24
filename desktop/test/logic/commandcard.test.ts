@@ -448,7 +448,7 @@ test("/usage shows what was read before at once, reads afresh, and asks again on
   answer();
   await settle();
   expect(shown()).toBe(41);
-  // No event of the stream says a plan's numbers moved, and a read asks every provider.
+  // Only the end of a reading, and a reconnect, change what the card shows.
   cards.changed({ reconnected: false, events: [{ type: "queues" }, { type: "agents" }, { type: "projects" }] } as unknown as Change);
   clock.run();
   await settle();
@@ -457,6 +457,34 @@ test("/usage shows what was read before at once, reads afresh, and asks again on
   clock.run();
   await settle();
   expect(asked).toBe(3);
+  answer();
+  await settle();
+  cards.changed({ reconnected: false, events: [{ type: "usage" }] });
+  clock.run();
+  await settle();
+  expect(asked).toBe(4);
+});
+
+test("the card of /usage whose read ends after a later one of the same client shows the later one's", async () => {
+  const answers: ((left: number) => Promise<void>)[] = [];
+  const client = {
+    readAgentUsage: () =>
+      new Promise((done) =>
+        answers.push(async (left) => {
+          done({ usage: [{ id: "codex", title: "Codex", windows: [{ label: "5h", leftPercent: left }], stale: false }] });
+          await settle();
+        }),
+      ),
+  } as unknown as OperadClient;
+  const cards = new CommandCards(cells, client, () => ({}), new ManualReadClock());
+  cards.open("/usage");
+  // The menu bar reads the plans of the same client while the card's read runs, and is answered first.
+  const menuBar = readUsage(client);
+  await answers[1]?.(41);
+  await menuBar;
+  await answers[0]?.(62);
+  const data = cards.state()?.data;
+  expect(data?.name === "/usage" ? data.usage[0]?.windows[0]?.leftPercent : undefined).toBe(41);
 });
 
 describe("the open card's reads", () => {
@@ -752,6 +780,38 @@ describe("/queues and the plans, which take long to read", () => {
       expect(w.shown()?.agents[0]?.[0]).toBe("41% left");
     });
   }
+
+  const told = { reconnected: false, events: [{ type: "usage" }] } satisfies Change;
+
+  test("a reading that ended is read at once, however recent the card's last read, and reads no queue", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("a"));
+    await w.plan(0).answer({ usage: [{ id: "claude", title: "Claude", windows: [], stale: false }] });
+    w.clock.advance(1000);
+    w.cards.changed(told);
+    expect(w.planReads).toHaveLength(2);
+    await w.plan(1).answer(plans(62));
+    expect(w.shown()?.agents).toEqual(read);
+    expect(w.queueReads).toHaveLength(1);
+    expect(w.planReads).toHaveLength(2);
+  });
+
+  test("a reading that ended while the card reads the plans is read once after that read", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("a"));
+    w.cards.changed(told);
+    w.cards.changed(told);
+    expect(w.planReads).toHaveLength(1);
+    await w.plan(0).answer(plans(62));
+    w.clock.advance(1000);
+    expect(w.planReads).toHaveLength(2);
+    await w.plan(1).answer(plans(41));
+    w.clock.advance(1000);
+    expect(w.planReads).toHaveLength(2);
+    expect(w.shown()?.agents[0]?.[0]).toBe("41% left");
+  });
 
   test("a closed card takes nothing, and the card opened next reads for itself", async () => {
     const w = world();

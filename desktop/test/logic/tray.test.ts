@@ -810,3 +810,12 @@ test("a call that throws or rejects is caught and dropped, and the next call run
   });
   expect(calls).toBe(1);
 });
+
+test("the menu bar reads the usage again when told a reading ended, and no inbox", async () => {
+  let left: readonly Usage[] = [];
+  const w = setup({ usage: () => Promise.resolve({ usage: left }) });
+  left = [{ id: "codex", title: "Codex", windows: [{ label: "5h", leftPercent: 40 }], stale: false }];
+  await w.bar.usageMoved();
+  expect(w.panel().agents.map((agent) => agent.shareText)).toEqual(["40% left"]);
+  expect(w.reads()).toEqual({ inbox: 0, usage: 1 });
+});

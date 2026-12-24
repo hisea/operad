@@ -12,6 +12,8 @@ import {
   parseOpencodeGoUsage,
   providerOfAgent,
   readAgentUsage,
+  USAGE_FRESH_MS,
+  watchAgentUsage,
   sourceForProvider,
   usageEnv,
   type AgentsSettings,
@@ -30,7 +32,7 @@ beforeEach(forgetUsageReadings);
 
 /** Reads with these parts each time; the last known readings are the module's. */
 function readerOf(parts: UsageReadRequest) {
-  return { read: (request: UsageReadRequest) => readAgentUsage({ ...parts, ...request }) };
+  return { read: (request: UsageReadRequest) => readAgentUsage({ wait: true, ...parts, ...request }) };
 }
 
 function sourceOf(id: string): Source {
@@ -115,6 +117,7 @@ describe("the providers the home's agents use have sources", () => {
 
   test("readAgentUsage keeps a row for every provider in use, even when its source cannot answer", async () => {
     const rows = await readAgentUsage({
+      wait: true,
       agents: ["claude", "codex", "pi", "grok", "agy"],
       env: testEnv({
         runner: fakeRunner({ missing: ["claude", "codex", "grok", "agy"] }),
@@ -229,7 +232,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
       stale: false,
     });
 
-    now = 2_000;
+    now = 62_000;
     answer = { windows: [], error: "not signed in" };
     const stale = await reader.read({ agents: ["codex"] });
     expect(stale).toEqual([
@@ -245,7 +248,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
       },
     ]);
 
-    now = 3_000;
+    now = 123_000;
     answer = { windows: [{ label: "7d", usedPercent: 20 }] };
     const fresh = await reader.read({ agents: ["codex"] });
     expect(fresh[0]).toEqual({
@@ -253,7 +256,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
       title: "Codex",
       windows: [{ label: "7d", leftPercent: 80 }],
       tightest: { label: "7d", leftPercent: 80 },
-      checkedAt: 3_000,
+      checkedAt: 123_000,
       stale: false,
     });
   });
@@ -334,13 +337,14 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
     let answer: Snapshot = { windows: [{ label: "5h", usedPercent: 20 }] };
     const source = fakeSource("claude", "Claude", () => Promise.resolve(answer));
     const request = {
+      wait: true,
       agents: ["claude"],
       sources: [source],
       env: testEnv(),
       now: () => now,
     };
     expect((await readAgentUsage(request))[0]?.windows).toEqual([{ label: "5h", leftPercent: 80 }]);
-    now = 200;
+    now = 100 + USAGE_FRESH_MS;
     answer = { windows: [], error: "command missing" };
     expect((await readAgentUsage(request))[0]).toMatchObject({
       windows: [{ label: "5h", leftPercent: 80 }],
@@ -880,5 +884,108 @@ describe("Grok", () => {
       expect(text).not.toMatch(/\.claude[/\\]/);
       expect(text).not.toContain("Keychain");
     }
+  });
+});
+
+describe("answered from the last readings", () => {
+  /** A source whose readings the test ends, and a clock it moves. */
+  function world(...ids: readonly string[]) {
+    let now = 1_000;
+    const reads = new Map<string, ((snapshot: Snapshot) => void)[]>(ids.map((id) => [id, []]));
+    const sources = ids.map((id) =>
+      fakeSource(id, id, () => new Promise<Snapshot>((resolve) => reads.get(id)?.push(resolve))),
+    );
+    let told = 0;
+    watchAgentUsage(() => (told += 1));
+    const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    return {
+      read: () => readAgentUsage({ agents: ids, sources, env: testEnv(), now: () => now }),
+      started: (id: string) => reads.get(id)?.length ?? 0,
+      told: () => told,
+      at: (time: number) => void (now = time),
+      turn,
+      async end(id: string, at: number, snapshot: Snapshot): Promise<void> {
+        const resolve = reads.get(id)?.[at];
+        if (resolve === undefined) throw new Error(`no reading ${at} of ${id}`);
+        resolve(snapshot);
+        await turn();
+      },
+    };
+  }
+  const used = (percent: number): Snapshot => ({ windows: [{ label: "5h", usedPercent: percent }] });
+  const left = async (w: ReturnType<typeof world>) => (await w.read()).map((row) => row.windows[0]?.leftPercent);
+
+  test("a provider not read yet has a row with no numbers, no time and nothing failed", async () => {
+    const w = world("claude");
+    expect(await w.read()).toEqual([{ id: "claude", title: "claude", windows: [], stale: false }]);
+  });
+
+  test("a slow provider does not hold up the others", async () => {
+    const w = world("claude", "agy");
+    expect(await left(w)).toEqual([undefined, undefined]);
+    await w.turn();
+    await w.end("claude", 0, used(10));
+    expect(await left(w)).toEqual([90, undefined]);
+    expect(w.told()).toBe(1);
+    await w.end("agy", 0, used(30));
+    expect(await left(w)).toEqual([90, 70]);
+    expect(w.told()).toBe(2);
+  });
+
+  test("two requests start one reading, and a read that finds it fresh starts none", async () => {
+    const w = world("claude");
+    await w.read();
+    await w.read();
+    await w.turn();
+    expect(w.started("claude")).toBe(1);
+    await w.end("claude", 0, used(10));
+    // What a client asks when it is told: the numbers, and no further reading to be told of.
+    expect(await left(w)).toEqual([90]);
+    await w.turn();
+    expect([w.started("claude"), w.told()]).toEqual([1, 1]);
+  });
+
+  test("a reading older than the limit, counted from its end, is answered while the next one runs", async () => {
+    const w = world("claude");
+    await w.read();
+    await w.turn();
+    w.at(20_000);
+    await w.end("claude", 0, used(10));
+    w.at(20_000 + USAGE_FRESH_MS - 1);
+    await w.read();
+    await w.turn();
+    expect(w.started("claude")).toBe(1);
+    w.at(20_000 + USAGE_FRESH_MS);
+    const rows = await w.read();
+    expect(rows[0]).toMatchObject({ windows: [{ leftPercent: 90 }], checkedAt: 1_000, stale: false });
+    await w.turn();
+    expect(w.started("claude")).toBe(2);
+    await w.end("claude", 1, used(40));
+    expect((await w.read())[0]).toMatchObject({ windows: [{ leftPercent: 60 }], checkedAt: 20_000 + USAGE_FRESH_MS });
+  });
+
+  test("a failed reading keeps the old numbers, marked stale, and is not tried again within the limit", async () => {
+    const w = world("claude");
+    await w.read();
+    await w.turn();
+    await w.end("claude", 0, used(10));
+    w.at(1_000 + USAGE_FRESH_MS);
+    await w.read();
+    await w.turn();
+    await w.end("claude", 1, { windows: [], error: "not signed in" });
+    expect((await w.read())[0]).toMatchObject({ windows: [{ leftPercent: 90 }], checkedAt: 1_000, stale: true, error: "not signed in" });
+    await w.turn();
+    expect(w.started("claude")).toBe(2);
+  });
+
+  test("a caller that waits gets the reading it asked for, not the last one", async () => {
+    let now = 0;
+    let percent = 10;
+    const source = fakeSource("claude", "Claude", () => Promise.resolve(used(percent)));
+    const reader = readerOf({ sources: [source], env: testEnv(), now: () => now });
+    await reader.read({ agents: ["claude"] });
+    now = USAGE_FRESH_MS;
+    percent = 40;
+    expect((await reader.read({ agents: ["claude"] }))[0]?.windows[0]?.leftPercent).toBe(60);
   });
 });

@@ -5,7 +5,7 @@
 
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { agentProgramFound, agentSettingsFor, createAgentStatusService, createModelCatalog, defaultAgentNames, defaultAgentUse, nextDefaultAgent, readAgentUsage, readAgentsSettings, type AgentStatusService, type ModelCatalog } from "../agents/index.ts";
+import { agentProgramFound, agentSettingsFor, createAgentStatusService, createModelCatalog, defaultAgentNames, defaultAgentUse, nextDefaultAgent, readAgentUsage, watchAgentUsage, readAgentsSettings, type AgentStatusService, type ModelCatalog } from "../agents/index.ts";
 import { allMcpSecretValues, changeBotInHome, onMcpSecretsWritten, openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
@@ -487,8 +487,9 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       },
     };
     // What is left of each plan, for the routes and for /queues and /usage in Telegram: only the agents in use are asked.
-    const readUsage = () =>
+    const readUsage = (wait = false) =>
       readAgentUsage({
+        wait,
         settings: runner.currentAgentsSettings(),
         agents: defaultAgentNames(runner.currentAgentsSettings()).filter((agent) => useOf(agent) === "use"),
         home,
@@ -540,7 +541,8 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           models: modelCatalog,
           agentStatus,
           defaultAgent,
-          readUsage,
+          readUsage: () => readUsage(),
+          watchUsage: watchAgentUsage,
           terminals,
           tailnet: tailnetControl,
           version: saidVersion(SOURCE_ROOT, commit),
@@ -585,7 +587,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           }),
           today: () => ({ served: runner.served, store, chats: runner.chats, tasks: runner.tasks, bots, models: modelCatalog }),
           doctor: () => mcp.doctor(),
-          usage: () => readUsage(),
+          usage: readUsage,
           now: clockFunction(options.clock) ?? Date.now,
         }),
         ...(options.telegram?.api === undefined ? {} : { api: options.telegram.api }),

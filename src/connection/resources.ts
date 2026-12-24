@@ -175,6 +175,8 @@ export interface ResourcesOptions {
   readonly version?: string | undefined;
   /** Calls `listener` when a worker node connects, goes away or is seen, so the change stream tells a client to read again. */
   readonly watchQueues?: ((listener: () => void) => () => void) | undefined;
+  /** Calls `listener` when a reading of a plan ends, so the change stream tells a client to read the usage again. */
+  readonly watchUsage?: ((listener: () => void) => () => void) | undefined;
   /** The running tailnet node and its switch. */
   readonly tailnet?: TailnetControl | undefined;
   /** Telegram's side of a topic made or renamed in an app (`topics.ts`); without it a topic is the app's only. */

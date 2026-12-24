@@ -450,7 +450,8 @@ export function agentWatchStream(options: ResourcesOptions, input: ChangeStreamI
 /**
  * The stream of changes in what the lists show (`changeEvents`). An event names
  * what changed and carries no content: a task by its id and owner, a chat whose
- * question opened or ended, a bot, the tailnet login or the node's state, the list of served projects. Only a change a person
+ * question opened or ended, a bot, the tailnet login or the node's state, the list of served projects, a reading of a
+ * plan that ended. Only a change a person
  * sees is sent: a task is sent when its summary changed, not on every stored
  * change. Without `Last-Event-ID` it starts at the present.
  */
@@ -509,12 +510,14 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     };
     const stopChecksWatch = watchCheckQueue(sendQueuesIfChanged);
     const stopNodesWatch = options.watchQueues?.(sendQueuesIfChanged);
+    const stopUsage = options.watchUsage?.(() => stream.send({ type: "usage" }, options.store.lastSeq()));
     const stopAgentStatus = options.agentStatus?.watch(() => stream.send({ type: "agents" }, options.store.lastSeq()));
     // An agent's list of models arrived: a form or a menu that was made without it reads its choices again.
     const stopModels = options.models?.watch?.(() => stream.send({ type: "agents" }, options.store.lastSeq()));
     stream.own(() => {
       stopChecksWatch();
       stopNodesWatch?.();
+      stopUsage?.();
       stopAgentStatus?.();
       stopModels?.();
     });

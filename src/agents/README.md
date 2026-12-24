@@ -63,7 +63,12 @@ returns one row per provider in use, from each agent's
 configured model and the models project queues allow for the home's agents:
 each window as share left, its reset time, when it was last read, whether it is
 stale, and the tightest window. A source that cannot answer keeps its row with the last known
-numbers marked stale and one line saying why. Commands and HTTP fetch are
+numbers marked stale and one line saying why. It answers at once from the last
+readings, kept in memory only, and reads again behind the answer the providers
+whose reading is older than a minute, one reading for all who ask meanwhile;
+`watchAgentUsage` tells when one ends, and the change stream says `usage`. A
+caller that cannot update its answer later passes `wait`. No reading is started
+unless someone asks. Commands and HTTP fetch are
 injected in tests; no runtime dependency is added. The apps read the rows
 beside the agents' settings, at `GET /v1/settings/agents/usage`.
 

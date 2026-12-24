@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChangeEvent, OperadClient } from "../../src/api/operad-api";
-import { Answers, ChangeHub, CoalescedRead, keepSame, READ_GAP_MS, touchesInbox, touchesModels, touchesProjects, touchesTasks, type Change, type ReadClock } from "../../src/logic/changes";
+import { Answers, ChangeHub, CoalescedRead, keepSame, READ_GAP_MS, touchesInbox, touchesModels, touchesProjects, touchesTasks, touchesUsage, type Change, type ReadClock } from "../../src/logic/changes";
 import { INBOX_READ_MS, MenuBar, type MenuClock } from "../../src/logic/tray";
 import { fakeClient, fakeStream, task } from "../fake";
 
@@ -75,6 +75,13 @@ describe("what a change touches", () => {
     }
     expect(touchesInbox({ events: [], reconnected: true })).toBe(true);
     expect(touchesInbox(change())).toBe(false);
+  });
+
+  test("a reading of a plan that ended reads the plans again, and not the inbox; so does a reconnect", () => {
+    expect(touchesUsage(change({ type: "usage" }))).toBe(true);
+    expect(touchesUsage({ events: [], reconnected: true })).toBe(true);
+    expect(touchesUsage(change({ type: "queues" }))).toBe(false);
+    expect(touchesInbox(change({ type: "usage" }))).toBe(false);
   });
 
   test("what can be chosen of an agent is read again when the server says agents changed, and after a reconnect", () => {

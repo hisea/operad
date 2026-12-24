@@ -19,7 +19,7 @@ import {
   type DoctorAnswer,
   type WorkerNode,
 } from "../api/operad-api";
-import { Answers, CoalescedRead, touchesTasks, type Change, type ReadClock } from "./changes";
+import { Answers, CoalescedRead, touchesTasks, touchesUsage, type Change, type ReadClock } from "./changes";
 import type { Cell, Cells } from "./chatsession";
 import { messageOf } from "./host";
 import { computerZone, timeOfDay } from "./scheduled";
@@ -68,7 +68,7 @@ function lacks(error: unknown): boolean {
 /**
  * The commands whose reads the server has, asked once for a client. A read that failed for another reason (the server
  * is away) keeps its command, so that the card says the failure, and the next ask reads again. /usage is not asked
- * for: its read asks every provider, and the route is older than the others.
+ * for: the route is older than the others, and a read may start a reading of every provider.
  */
 export function cardsOf(client: OperadClient): Promise<readonly CardName[]> {
   const kept = found.get(client);
@@ -561,8 +561,7 @@ export function cardTouched(name: CardName, change: Change, scope: CardScope): b
     "/queues": ["queues", "agents", "projects"],
     "/today": ["question", "projects"],
     "/doctor": ["bot", "agents", "projects", "login"],
-    // No event says that a plan's numbers moved, and a read asks every provider.
-    "/usage": [],
+    "/usage": ["usage"],
   };
   if (change.events.some((event) => kinds[name].includes(event.type))) return true;
   return (name === "/queues" || name === "/today") && touchesTasks(change, scope);
@@ -599,6 +598,8 @@ export class CommandCards {
   /** A read of the plans for the open card runs, or ended less than `PLANS_RECENT_MS` ago. */
   private plansRecent = false;
   private plansTimer: unknown;
+  /** The reads of the plans for the card of /queues; no other card has them. */
+  private plans: CoalescedRead | undefined;
 
   constructor(
     cells: Cells,
@@ -621,12 +622,15 @@ export class CommandCards {
     const usage = name === "/usage" ? knownUsage(this.client) : undefined;
     this.state.set(usage === undefined ? { name } : { name: "/usage", data: { name: "/usage", usage } });
     this.reads = new CoalescedRead(() => this.read(name, stop.signal), this.clock);
+    if (name === "/queues") this.plans = new CoalescedRead(() => this.readPlans(stop.signal), this.clock);
     this.reads.request();
   }
 
   close(): void {
     this.stop?.abort();
     this.reads?.dispose();
+    this.plans?.dispose();
+    this.plans = undefined;
     this.stop = undefined;
     this.reads = undefined;
     if (this.plansTimer !== undefined) this.clock.clearTimeout(this.plansTimer);
@@ -639,7 +643,10 @@ export class CommandCards {
 
   changed(change: Change): void {
     const now = this.untracked(this.state);
-    if (now !== undefined && cardTouched(now.name, change, this.untracked(this.scope))) this.reads?.request();
+    if (now === undefined) return;
+    // A reading that ended is read however short a while ago the last one was; the queues did not change for it.
+    if (touchesUsage(change)) this.askPlans();
+    if (cardTouched(now.name, change, this.untracked(this.scope))) this.reads?.request();
   }
 
   /** "Try again". */
@@ -660,7 +667,7 @@ export class CommandCards {
       let data: CardData;
       if (name === "/queues") {
         // What is left of a plan is beside the queues and may take long to read: they are shown without waiting for it.
-        this.readPlans(signal);
+        if (!this.plansRecent) this.askPlans();
         const answer = await this.client.listQueues(query, signal);
         data = { name, answer, usage: knownUsage(this.client) ?? [] };
       } else if (name === "/today") {
@@ -668,7 +675,9 @@ export class CommandCards {
       } else if (name === "/doctor") {
         data = { name, answer: await this.client.readDoctor(signal) };
       } else {
-        data = { name, usage: (await readUsage(this.client, signal)).usage };
+        const said = (await readUsage(this.client, signal)).usage;
+        // What is known, not what this read said: a later read of the client, as the menu bar's, may have ended first.
+        data = { name, usage: knownUsage(this.client) ?? said };
       }
       next = { name, data };
     } catch (error) {
@@ -679,28 +688,31 @@ export class CommandCards {
     if (!signal.aborted && this.answers.accept(ticket)) this.state.set(next);
   }
 
-  /** Reads the plans for the card of /queues, unless a read runs or one ended a short while ago. */
-  private readPlans(signal: AbortSignal): void {
-    if (this.plansRecent) return;
+  /** A read of the plans for the card of /queues, now or after the one that runs. */
+  private askPlans(): void {
+    if (this.plans === undefined) return;
     this.plansRecent = true;
-    const ended = (): void => {
-      if (signal.aborted) return;
-      this.plansTimer = this.clock.setTimeout(() => {
-        this.plansTimer = undefined;
-        this.plansRecent = false;
-      }, PLANS_RECENT_MS);
-    };
-    void readUsage(this.client, signal).then(
-      () => {
-        const shown = this.untracked(this.state);
-        // What is known, not what this read said: a later read of the client, as the menu bar's, may have ended first.
-        const usage = knownUsage(this.client);
-        // Into the queues that are shown; before the first are there, their read takes what is known.
-        if (!signal.aborted && usage !== undefined && shown?.data?.name === "/queues") this.state.set({ ...shown, data: { ...shown.data, usage } });
-        ended();
-      },
+    this.plans.request();
+  }
+
+  private async readPlans(signal: AbortSignal): Promise<void> {
+    if (this.plansTimer !== undefined) this.clock.clearTimeout(this.plansTimer);
+    this.plansTimer = undefined;
+    this.plansRecent = true;
+    try {
+      await readUsage(this.client, signal);
+      const shown = this.untracked(this.state);
+      // What is known, not what this read said: a later read of the client, as the menu bar's, may have ended first.
+      const usage = knownUsage(this.client);
+      // Into the queues that are shown; before the first are there, their read takes what is known.
+      if (!signal.aborted && usage !== undefined && shown?.data?.name === "/queues") this.state.set({ ...shown, data: { ...shown.data, usage } });
+    } catch {
       // The queues stay as they are, with what was read before.
-      ended,
-    );
+    }
+    if (signal.aborted) return;
+    this.plansTimer = this.clock.setTimeout(() => {
+      this.plansTimer = undefined;
+      this.plansRecent = false;
+    }, PLANS_RECENT_MS);
   }
 }

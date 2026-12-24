@@ -232,14 +232,25 @@ interface CachedReading {
   readonly checkedAt: number;
 }
 
+/** What the last reading of a provider said, failed or not, and when it ended. */
+interface EndedReading {
+  readonly row: SubscriptionUsage;
+  readonly endedAt: number;
+}
+
 interface UsageCache {
   readonly lastKnown: Map<string, CachedReading>;
-  readonly inFlight: Map<string, Promise<Snapshot>>;
+  readonly latest: Map<string, EndedReading>;
+  readonly inFlight: Map<string, Promise<SubscriptionUsage>>;
+  readonly listeners: Set<() => void>;
 }
 
 function emptyCache(): UsageCache {
-  return { lastKnown: new Map(), inFlight: new Map() };
+  return { lastKnown: new Map(), latest: new Map(), inFlight: new Map(), listeners: new Set() };
 }
+
+/** For this long after a reading of a provider ends, no request starts another. */
+export const USAGE_FRESH_MS = 60_000;
 
 function windowsOf(snapshot: Snapshot): readonly SubscriptionUsageWindow[] {
   return snapshot.windows.map((window) => ({
@@ -292,6 +303,11 @@ export interface UsageReadRequest {
   readonly queues?: UsageQueues | undefined;
   /** The served projects whose queues add rows for the home's agents, read on each call. */
   readonly projects?: readonly UsageProject[] | undefined;
+  /**
+   * Wait for the readings this request finds due, for an answer that cannot be brought up to date later. Without it the
+   * answer is what the last readings said, at once.
+   */
+  readonly wait?: boolean | undefined;
 }
 
 async function readUsage(cache: UsageCache, request: UsageReadRequest): Promise<readonly SubscriptionUsage[]> {
@@ -322,6 +338,27 @@ async function readUsage(cache: UsageCache, request: UsageReadRequest): Promise<
     }
   }
 
+  /** Reads one provider, keeps what it said and tells the watchers; a reading that runs is joined, not started again. */
+  const refresh = (source: Source): Promise<SubscriptionUsage> => {
+    const running = cache.inFlight.get(source.id);
+    if (running !== undefined) return running;
+    const at = now();
+    const reading: Promise<SubscriptionUsage> = Promise.resolve()
+      .then(() => source.read(env))
+      .catch((error: unknown): Snapshot => ({ windows: [], error: messageOf(error) }))
+      .then((snapshot) => {
+        // A reading that was forgotten while it ran is kept by nobody.
+        if (cache.inFlight.get(source.id) !== reading) return rowFrom(emptyCache(), source, snapshot, at);
+        const row = rowFrom(cache, source, snapshot, at);
+        cache.inFlight.delete(source.id);
+        cache.latest.set(source.id, { row, endedAt: now() });
+        for (const listener of [...cache.listeners]) listener();
+        return row;
+      });
+    cache.inFlight.set(source.id, reading);
+    return reading;
+  };
+
   const readOne = async (provider: string): Promise<SubscriptionUsage> => {
     const source = sourceForProvider(provider, sources);
     if (source === undefined) {
@@ -333,60 +370,54 @@ async function readUsage(cache: UsageCache, request: UsageReadRequest): Promise<
         error: `no usage source for ${provider}`,
       };
     }
-    const at = now();
-    let snapshot: Snapshot;
-    try {
-      const running = cache.inFlight.get(provider);
-      if (running !== undefined) {
-        snapshot = await running;
-      } else {
-        const started = source.read(env);
-        cache.inFlight.set(provider, started);
-        try {
-          snapshot = await started;
-        } finally {
-          cache.inFlight.delete(provider);
-        }
-      }
-    } catch (error) {
-      snapshot = { windows: [], error: messageOf(error) };
-    }
-    const errorText = snapshot.error?.trim();
-    const error = errorText !== undefined && errorText.length > 0 ? errorText : undefined;
-    if (error !== undefined) {
-      const previous = cache.lastKnown.get(provider);
-      if (previous !== undefined) {
-        return rowOf(source, previous.snapshot, previous.checkedAt, true, error);
-      }
-      return {
-        id: source.id,
-        title: source.title,
-        windows: [],
-        stale: true,
-        error,
-      };
-    }
-    cache.lastKnown.set(provider, { snapshot, checkedAt: at });
-    return rowOf(source, snapshot, at, false, undefined);
+    const latest = cache.latest.get(provider);
+    if (latest !== undefined && now() - latest.endedAt < USAGE_FRESH_MS) return latest.row;
+    const reading = refresh(source);
+    if (request.wait === true) return await reading;
+    // Not read yet: no numbers and no time of a reading, and nothing failed.
+    return latest?.row ?? { id: source.id, title: source.title, windows: [], stale: false };
   };
 
   return await Promise.all(providers.map(readOne));
 }
 
+/** The row of a reading that ended; a failed one keeps the last known numbers, marked stale. */
+function rowFrom(cache: UsageCache, source: Source, snapshot: Snapshot, at: number): SubscriptionUsage {
+  const errorText = snapshot.error?.trim();
+  const error = errorText !== undefined && errorText.length > 0 ? errorText : undefined;
+  if (error === undefined) {
+    cache.lastKnown.set(source.id, { snapshot, checkedAt: at });
+    return rowOf(source, snapshot, at, false, undefined);
+  }
+  const previous = cache.lastKnown.get(source.id);
+  if (previous !== undefined) return rowOf(source, previous.snapshot, previous.checkedAt, true, error);
+  return { id: source.id, title: source.title, windows: [], stale: true, error };
+}
+
 const sharedCache = emptyCache();
 
 /**
- * Reads the usage of the agents' providers through the agents module. The
- * module keeps each provider's last known reading for the next call, so a
- * later failure keeps those numbers marked stale. A test starts from nothing
- * with `forgetUsageReadings`.
+ * Reads the usage of the agents' providers through the agents module. It
+ * answers from each provider's last reading and, for a provider with none
+ * younger than `USAGE_FRESH_MS`, starts one that runs on after the answer;
+ * `watchAgentUsage` tells when it ends. The readings are kept in memory only,
+ * and nothing reads a provider unless this is called. A test starts from
+ * nothing with `forgetUsageReadings`.
  */
 export function readAgentUsage(request: UsageReadRequest = {}): Promise<readonly SubscriptionUsage[]> {
   return readUsage(sharedCache, request);
 }
 
-/** Forgets the last known readings of `readAgentUsage`; a test starts from nothing. */
+/** Calls `listener` when a reading of a provider ends, until the returned function is called. */
+export function watchAgentUsage(listener: () => void): () => void {
+  sharedCache.listeners.add(listener);
+  return () => void sharedCache.listeners.delete(listener);
+}
+
+/** Forgets the last readings of `readAgentUsage` and who watches them; a test starts from nothing. */
 export function forgetUsageReadings(): void {
   sharedCache.lastKnown.clear();
+  sharedCache.latest.clear();
   sharedCache.inFlight.clear();
+  sharedCache.listeners.clear();
 }

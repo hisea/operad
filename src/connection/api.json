@@ -797,7 +797,7 @@
     "/v1/settings/agents/usage": {
       "get": {
         "operationId": "readAgentUsage",
-        "summary": "How much of each subscription the agents use is left, one row per subscription. A row whose numbers could not be read keeps the last known ones, marked stale, with the reason.",
+        "summary": "How much of each subscription the agents use is left, one row per subscription. The answer comes at once from the last readings; a row whose reading is older than a minute is read again after the answer, and the change stream says when that ended (a usage change). A row with no checkedAt, no error and stale false has not been read yet. A row whose numbers could not be read keeps the last known ones, marked stale, with the reason.",
         "responses": {
           "200": { "description": "The usage.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UsageList" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
@@ -2232,8 +2232,15 @@
         "required": ["type"],
         "additionalProperties": false
       },
+      "UsageChange": {
+        "type": "object",
+        "description": "A reading of a subscription ended: read the usage again. Older servers never send it.",
+        "properties": { "type": { "type": "string", "enum": ["usage"] } },
+        "required": ["type"],
+        "additionalProperties": false
+      },
       "ChangeEvent": {
-        "description": "One event of the change stream, by type: task, question, bot, login, projects, topics, queues and agents. It names what changed and carries no content.",
+        "description": "One event of the change stream, by type: task, question, bot, login, projects, topics, queues, agents and usage. It names what changed and carries no content.",
         "oneOf": [
           { "$ref": "#/components/schemas/TaskChange" },
           { "$ref": "#/components/schemas/QuestionChange" },
@@ -2242,7 +2249,8 @@
           { "$ref": "#/components/schemas/ProjectsChange" },
           { "$ref": "#/components/schemas/TopicsChange" },
           { "$ref": "#/components/schemas/QueuesChange" },
-          { "$ref": "#/components/schemas/AgentsChange" }
+          { "$ref": "#/components/schemas/AgentsChange" },
+          { "$ref": "#/components/schemas/UsageChange" }
         ],
         "discriminator": { "propertyName": "type" }
       },
