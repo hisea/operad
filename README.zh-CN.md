@@ -10,7 +10,7 @@
 
 <p align="center"><a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a></p>
 
-<p align="center"><img alt="operad 桌面应用：收件箱和一个等你处理的任务" src="docs/assets/desktop.png" width="820"></p>
+<p align="center"><img alt="operad 桌面应用：一个项目里有三个等你接受的任务，都已写好、检查并审查" src="docs/assets/desktop.png" width="820"></p>
 
 ---
 

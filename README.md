@@ -10,7 +10,7 @@ A server on your own computer keeps bots that remember, and gets tasks in your p
 
 <p align="center"><a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a></p>
 
-<p align="center"><img alt="The operad desktop app: the inbox and a task that waits for you" src="docs/assets/desktop.png" width="820"></p>
+<p align="center"><img alt="The operad desktop app: a project with three tasks that wait for you, each coded, checked and reviewed" src="docs/assets/desktop.png" width="820"></p>
 
 ---
 
