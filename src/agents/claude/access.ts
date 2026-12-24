@@ -62,6 +62,9 @@ export const INERT_TOOLS: readonly string[] = [
   "KillShell",
   "Task",
   "Agent",
+  // Loads the description of a deferred tool and nothing else. The tool it
+  // finds is judged here like any other when it is called.
+  "ToolSearch",
 ];
 
 /** Whether the profile has a rule that an unchecked call could break. */
