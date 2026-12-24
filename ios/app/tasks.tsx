@@ -16,6 +16,7 @@ import { belongsTo, withoutTemplates } from "../../desktop/src/logic/scheduled";
 import { chainFailed, chainLineChangeIn } from "../../desktop/src/logic/chain";
 import { touchesTasks } from "../../desktop/src/logic/changes";
 import { entryKey, headingIndices, nextShown, PART, rowLine, taskEntries, type TaskEntries, type TaskEntry } from "../../desktop/src/logic/phonetasks";
+import { tasksQuery } from "../../desktop/src/logic/projecttasks";
 import { checksFailed, TASKS_FILTERS, type TasksFilter } from "../../desktop/src/logic/steps";
 import { stateIcon } from "../../desktop/src/logic/stateicon";
 import { taskIsAsking } from "../../desktop/src/logic/tasks";
@@ -143,18 +144,13 @@ function TasksBody(props: {
       else if (untracked(have).updatedAt <= task.updatedAt && !sameJson(untracked(have), task)) have.set(task);
     }
   };
-  const query = (state: TasksFilter) => ({
-    ...(scope.project === undefined ? {} : { project: scope.project }),
-    ...(scope.bot === undefined ? {} : { bot: scope.bot }),
-    state: state === "active" ? (["pending", "working", "queued"] as const) : ([state] as const),
-  });
   const feeds = new Map(
     TASKS_FILTERS.map((state) => [
       state,
       new Feed<TaskList>(
         () => {
           if (!props.active() || filter() !== state) return undefined;
-          return read.listTasks(query(state)).then((list) => {
+          return read.listTasks(tasksQuery(scope, state)).then((list) => {
             holdRows(list.tasks);
             return list;
           });

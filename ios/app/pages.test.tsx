@@ -317,6 +317,13 @@ test("a project with no task, and a bot: No task yet, one line and one button, w
   expect(app.shows("text:Tasks are opened by your bots. Ask one to open the first task.")).toBe(true);
   expect(app.shows("id:tasks-filter")).toBe(false);
   expect(app.shows("id:ask-bot")).toBe(false);
+  const box = app.layout("id:no-task");
+  const title = app.layout("id:no-task >> text:No task yet");
+  const line = app.layout("id:no-task >> text:Tasks are opened by your bots. Ask one to open the first task.");
+  const button = app.layout("id:ask-first");
+  expect((title?.y ?? 0) - (box?.y ?? 0)).toBe(6);
+  expect((line?.y ?? 0) - ((title?.y ?? 0) + (title?.height ?? 0))).toBe(4);
+  expect((button?.y ?? 0) - ((line?.y ?? 0) + (line?.height ?? 0))).toBe(20);
   await app.press("id:ask-first >> text:Ask Telegram");
   await app.waitFor("id:draft");
   expect(app.value("id:draft")).toBe("About operad: ");
