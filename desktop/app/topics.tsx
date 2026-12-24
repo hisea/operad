@@ -9,6 +9,7 @@ import type { JSX } from "nsh/types";
 import type { OperadClient, Topic } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { iconSource } from "../src/logic/icons";
+import { MENU_BUTTON, MENU_ITEM } from "../src/logic/menurow";
 import { ago } from "../src/logic/steps";
 import { ICON_END_SHIFT, scaled } from "../src/logic/toolbaredge";
 import { titleToSave, topicGroups, topicTitle } from "../src/logic/topics";
@@ -37,6 +38,8 @@ export function TopicMenu(props: {
   readonly edge?: boolean;
   /** Smaller, in a sidebar row: 20, as the board's. */
   readonly row?: boolean;
+  /** The dots stand on a `menu` ground (the bot's popover). */
+  readonly onMenu?: boolean;
 }) {
   const size = props.row === true ? "size-[calc(var(--u)*20)] rounded-(--radius-6)" : props.sm === true ? "size-(--size-control-sm) rounded-full" : "size-(--size-control) rounded-full";
   return (
@@ -53,7 +56,7 @@ export function TopicMenu(props: {
           testID={props.testID}
           accessibilityLabel="…"
           style={edgeOn(props.edge) ? [FILL, { marginRight: scaled(ICON_END_SHIFT, interfaceScale()) }] : FILL}
-          class={`${size} shrink-0 items-center justify-center hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
+          class={`${size} shrink-0 items-center justify-center ${props.onMenu === true ? MENU_BUTTON : "hover:bg-fill"} focus-visible:ring-2 focus-visible:ring-now`}
         >
           <Icon name="more" color={token(props.row === true ? "mid" : "weak")} size={props.row === true ? 14 : 16} />
         </BaseButton>
@@ -64,7 +67,7 @@ export function TopicMenu(props: {
           testID={`${props.testID}:${item.id}`}
           onSelect={item.onSelect}
           style={FILL}
-          class="w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*8)] hover:bg-fill focus:bg-fill"
+          class={`w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*8)] ${MENU_ITEM}`}
         >
           <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{item.label}</Text>
         </MenuItem>

@@ -277,7 +277,7 @@ describe("the views write no number of their own", () => {
     }
   });
 
-  test("a menu's surface that is not an nsh popup (no popupClass) has the popup motion too, but the tray panel, a window the system's tray opens", () => {
+  test("a menu's surface that is not an nsh popup (no popupClass) has the popup motion too, but the tray panel, a window the system's tray opens, and the ground under a row's dots", () => {
     const found: string[] = [];
     for (const file of views()) {
       if (!file.endsWith(".tsx")) continue;
@@ -289,7 +289,9 @@ describe("the views write no number of their own", () => {
       }
     }
     // The tray panel is the content of a window the tray icon opens (nsh's popup window), not a menu or a popover of the board's table: the system shows it.
-    expect(found).toEqual(["app/panel.tsx"]);
+    // botlist.tsx has one tag on `menu` that is no menu: the small square under the button at the end of a row in the bot's
+    // popover. It covers the row's text in the row's colour and comes with the row's pointer, so it has no popup motion.
+    expect(found).toEqual(["app/panel.tsx", "app/botlist.tsx"]);
     expect(text("app/botmenu.tsx")).toContain("const presence = popupPresence(() => props.commands().length > 0);");
     expect(text("app/motion.ts")).toContain('...(going() ? { pointerEvents: "none" } : {})');
   });

@@ -6403,6 +6403,13 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-7q9w-M2 | src/connection/offered.ts | offered the settings tools to a bot's task session | test/connection/settings-tools.test.ts: a session that is not offered them cannot call them either |
 | 261223-7q9w-M3 | src/connection/settings-tools.ts | asked in the bot's own chat, not the chat that asked | test/connection/settings-tools.test.ts: asks in the chat beside its own where it was asked |
 | 261223-7q9w-M4 | src/connection/bot-session.ts | listed the settings tools for the session of a bot's task | test/connection/bot-tools.test.ts: lists the two settings tools for a session of the bot's chat and not for one of its tasks |
+| 261223-yuhz-M1 | desktop/src/logic/menurow.ts | the chosen row of a menu back on `fill` | desktop/test/logic/menu-contrast.test.ts: the chosen row shows against menu at 1.2:1 or more |
+| 261223-yuhz-M2 | desktop/app/commands.tsx | a command's row keeps `bg-fill` | desktop/app/commands.test.tsx: the chosen row has the shared highlight of a menu |
+| 261223-yuhz-M3 | desktop/src/logic/menurow.ts | the marked letters stay blue under the mouse | desktop/app/commands.test.tsx: the marked letters are blue, and ink on the chosen row |
+| 261223-yuhz-M4 | desktop/src/logic/menurow.ts | a focused menu item's grey text does not step up | desktop/app/botmenu.test.tsx: a menu item with the keyboard on it has the ink highlight at 10% |
+| 261223-yuhz-M5 | desktop/app/botshell.tsx | the popover's list drawn as the column on the sheet | desktop/app/App.test.tsx: in a narrow window there is no column |
+| 261223-yuhz-M6 | ios/app/botfield.tsx | the phone's first command back on `well` | ios/app/botmenu.test.tsx: "/" lists the commands above the field |
+| 261223-yuhz-M7 | ios/app/task.tsx | the phone's task menu back on `focus:bg-fill` | ios/app/task.test.tsx: Close is in More and asks before it closes the task |
 | 261223-bcbe-M17 | src/tasks/runner.ts | offered it in a stored task's chat | test/connection/allow-all.test.ts: the server's own runner offers it in the chats of a bot that exists, never in a task's or a review's, whatever the id |
 | 261223-bcbe-M18 | src/tasks/runner.ts | offered it in a bot- chat of no bot that exists | test/connection/allow-all.test.ts: the server's own runner offers it in the chats of a bot that exists, never in a task's or a review's, whatever the id |
 | 261223-bcbe-M19 | src/bots/chat.ts | offered it for an agent that cannot carry full access | test/connection/allow-all.test.ts: a chat of a bot, an agent that cannot carry full access |
@@ -6421,3 +6428,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-4gvx-M3 | src/connection/telegram/pending.ts | showed the label on a Telegram button | test/connection/telegram/pending.test.ts: the choice allow_once reads Allow once in Telegram and is sent back as its label |
 | 261223-4gvx-M4 | src/connection/telegram/pending.ts | showed a stored answered label as stored | test/connection/telegram/pending.test.ts: the choice allow_once reads Allow once in Telegram and is sent back as its label |
 | 261223-4gvx-M5 | src/connection/telegram/pending.ts | wrote the label in the answered line after a tap | test/connection/telegram/pending.test.ts: the choice allow_once reads Allow once in Telegram and is sent back as its label |
+| 261223-yuhz-M8 | desktop/app/botlist.tsx | the square under a row's dots on plain `menu` | desktop/app/App.test.tsx: the ground under a row's dots has the row's colour |
+| 261223-yuhz-M9 | desktop/app/botlist.tsx | the popover's row with a button keeps its own `hover:` and `focus-visible:` | desktop/app/App.test.tsx: the ground under a row's dots has the row's colour |
+| 261223-yuhz-M10 | desktop/app/wiki.tsx | a new `bg-menu` tag that is no popup | desktop/test/logic/motion.test.ts: a menu's surface that is not an nsh popup |

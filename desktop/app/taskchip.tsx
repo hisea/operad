@@ -4,6 +4,7 @@
 // (a secondary click or the menu key) has Copy. The pill outside chats (./taskid.tsx) is another thing.
 import { announce, cleanup, Clipboard, computed, Image, signal, Text, token, untracked, View } from "nsh";
 import { MENU_ITEM_CLASS } from "./choiceitem";
+import { MENU_ITEM } from "../src/logic/menurow";
 import { FILL, fadeWhen, popupMotion, rules } from "./motion";
 import { Button as BaseButton, ContextMenu, MenuItem, TextView } from "nsh/base";
 import type { TextViewDocument } from "nsh/base";
@@ -211,7 +212,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
         popupEndingStyle={popupMotion().popupEndingStyle}
         trigger={chip}
       >
-        <MenuItem testID={`chip-copy:${id}`} onSelect={copy} style={FILL} class={`w-full ${MENU_ITEM_CLASS} hover:bg-fill focus:bg-fill`}>
+        <MenuItem testID={`chip-copy:${id}`} onSelect={copy} style={FILL} class={`w-full ${MENU_ITEM_CLASS} ${MENU_ITEM}`}>
           <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{WORDS.copy}</Text>
         </MenuItem>
       </ContextMenu>

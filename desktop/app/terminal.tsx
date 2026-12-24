@@ -14,6 +14,7 @@ import { terminalSizer, type TerminalSizeInput } from "../src/logic/termcells";
 import { shownOf, terminalName, type Terminals } from "../src/logic/terminals";
 import { terminalPalette } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
+import { MENU_BUTTON, MENU_ON } from "../src/logic/menurow";
 import { shadow } from "./raised";
 import { currentTheme } from "./theme";
 import { interfaceScale } from "./fontchoice";
@@ -105,7 +106,7 @@ export function TerminalPage(props: {
   ];
   const popover = (): JSX.Element => (
     <View testID="new-terminal-popover" role="dialog" accessibilityLabel={WORDS.newTerminal} class="gap-[calc(var(--u)*10)]">
-      <View role="radiogroup" class="flex-row rounded-(--radius-8) bg-fill p-[calc(var(--u)*2)]">
+      <View role="radiogroup" class="flex-row rounded-(--radius-8) bg-well p-[calc(var(--u)*2)]">
         {(["shell", "command"] as const).map((kind) => (
           <BaseButton
             testID={`mode:${kind}`}
@@ -131,7 +132,7 @@ export function TerminalPage(props: {
             onChange={({ value }) => command.set(value)}
             onSubmit={() => void start()}
             style={codeStyle()}
-            class="h-(--size-control) rounded-(--radius-8) bg-fill px-[calc(var(--u)*12)] font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
+            class="h-(--size-control) rounded-(--radius-8) bg-well px-[calc(var(--u)*12)] font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
           />
         ) : null
       }
@@ -143,7 +144,7 @@ export function TerminalPage(props: {
               role="radio"
               accessibilityState={{ checked: where() === place.id }}
               onPress={() => where.set(place.id)}
-              class={`h-8 w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${where() === place.id ? "bg-tint" : ""}`}
+              class={`h-8 w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${where() === place.id ? MENU_ON : MENU_BUTTON}`}
             >
               <Icon name="stack" color={token("weak")} size={16} />
               <Text class="line-clamp-1 min-w-0 flex-1 text-(length:--fs-ui-13) text-ink">{place.name}</Text>

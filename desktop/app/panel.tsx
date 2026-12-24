@@ -23,6 +23,7 @@ import {
   type PanelPlace,
   type PanelWindow as WindowRow,
 } from "../src/logic/tray";
+import { BUTTON_WEAK, MENU_BUTTON } from "../src/logic/menurow";
 import { WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
 import { Steps } from "./ui";
@@ -36,7 +37,7 @@ import { Steps } from "./ui";
  */
 export const MARGIN = { side: 24, top: 6, bottom: 36 } as const;
 
-const ROW = "w-full rounded-lg focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3";
+const ROW = `group w-full rounded-lg focus-visible:ring-2 focus-visible:ring-now ${MENU_BUTTON}`;
 
 /**
  * The usage rows' columns, shared by the heading, the agent rows and the window
@@ -64,7 +65,7 @@ function WaitingRow(props: { readonly item: PanelItem; readonly choose: (action:
     >
       <View class="w-full flex-row items-baseline gap-2.5">
         <Text testID={`waiting-title:${item.key}`} class="min-w-0 flex-1 text-[13px] leading-[18px] font-semibold text-ink line-clamp-1">{item.title}</Text>
-        {item.age === undefined ? null : <Text testID={`waiting-age:${item.key}`} class="shrink-0 text-xs tabular-nums text-weak line-clamp-1">{item.age}</Text>}
+        {item.age === undefined ? null : <Text testID={`waiting-age:${item.key}`} class={`shrink-0 text-xs tabular-nums line-clamp-1 ${BUTTON_WEAK}`}>{item.age}</Text>}
       </View>
       {item.line === undefined && item.task === undefined ? null : (
         <View class="w-full flex-row items-center gap-3">
@@ -145,7 +146,7 @@ function AgentRow(props: {
         >
           {agent.shareText}
         </Text>
-        <Text testID={`reset:${agent.id}`} class="shrink-0 text-xs tabular-nums text-weak line-clamp-1" style={{ width: USAGE_COLUMNS.time }}>
+        <Text testID={`reset:${agent.id}`} class={`shrink-0 text-xs tabular-nums line-clamp-1 ${BUTTON_WEAK}`} style={{ width: USAGE_COLUMNS.time }}>
           {agent.reset ?? ""}
         </Text>
       </BaseButton>
@@ -180,7 +181,7 @@ function ActionRow(props: {
       style={FILL} class={`${ROW} h-7 flex-row items-center px-2.5`}
     >
       <Text testID={`action-label:${props.id}`} class="min-w-0 flex-1 text-[13px] text-ink line-clamp-1">{props.label}</Text>
-      <Text testID={`action-keys:${props.id}`} class="shrink-0 text-xs text-weak line-clamp-1">{keymap.label(props.keys)}</Text>
+      <Text testID={`action-keys:${props.id}`} class={`shrink-0 text-xs line-clamp-1 ${BUTTON_WEAK}`}>{keymap.label(props.keys)}</Text>
     </BaseButton>
   );
 }

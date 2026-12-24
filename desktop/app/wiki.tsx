@@ -15,6 +15,7 @@ import type { JSX } from "nsh/types";
 import type { OperadClient, WikiEntry, WikiFoundNote, WikiHit, WikiNote } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
 import { markedRuns } from "../src/logic/fuzzy";
+import { menuMark, menuRow, menuWeak } from "../src/logic/menurow";
 import { messageOf } from "../src/logic/host";
 import {
   backlinkName,
@@ -508,14 +509,14 @@ function FindNote(props: {
           selected={active() === index}
           onPress={() => props.onOpen(note.path)}
           style={FILL}
-          class={`h-9 flex-row items-center gap-3 rounded-(--radius-10) px-3 ${active() === index ? "bg-fill" : "hover:bg-fill"}`}
+          class={`group h-9 flex-row items-center gap-3 rounded-(--radius-10) px-3 ${menuRow(active() === index)}`}
         >
           <Text class="shrink-0 text-(length:--fs-ui-13) font-medium text-ink">
             {markedRuns(note.name, note.marks, "codeUnit").map((part) =>
-              part.marked ? <Text class="font-semibold text-now">{part.text}</Text> : part.text,
+              part.marked ? <Text class={`font-semibold ${menuMark(active() === index)}`}>{part.text}</Text> : part.text,
             )}
           </Text>
-          <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{folderLine(note.path)}</Text>
+          <Text class={`min-w-0 flex-1 text-(length:--fs-ui-13) line-clamp-1 ${menuWeak(active() === index)}`}>{folderLine(note.path)}</Text>
         </BaseButton>
       ))}
     </Finder>

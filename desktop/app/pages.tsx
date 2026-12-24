@@ -43,6 +43,7 @@ import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { withoutTemplates } from "../src/logic/scheduled";
 import { taskReasonText } from "../src/logic/serverlines";
 import { MENU_ITEM_CLASS } from "./choiceitem";
+import { MENU_ITEM } from "../src/logic/menurow";
 import { EditorButton, openInEditor } from "./editor";
 import { folderToOpen } from "../src/logic/editor";
 import { tasksQuery } from "../src/logic/projecttasks";
@@ -506,7 +507,7 @@ export function MoreMenu(props: {
         <MenuItem
           testID={`${item.action}:${props.taskId}`}
           onSelect={item.onSelect}
-          style={FILL} class={`w-full ${MENU_ITEM_CLASS} hover:bg-fill focus:bg-fill`}
+          style={FILL} class={`w-full ${MENU_ITEM_CLASS} ${MENU_ITEM}`}
         >
           <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{item.label}</Text>
         </MenuItem>

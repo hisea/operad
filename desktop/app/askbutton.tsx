@@ -3,6 +3,7 @@
 // none. In the title row it is a raised pill; in the empty page it is the page's one primary button.
 import { signal, Text, token, View } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
+import { MENU_ITEM } from "../src/logic/menurow";
 import { WORDS } from "../src/logic/words";
 import type { JSX } from "nsh/types";
 import { MENU_ITEM_CLASS } from "./choiceitem";
@@ -72,7 +73,7 @@ export function AskButton(props: {
       }
     >
       {props.bots.map((bot) => (
-        <MenuItem testID={`ask:${bot.id}`} onSelect={() => props.onAsk(bot)} style={FILL} class={`w-full ${MENU_ITEM_CLASS} hover:bg-fill focus:bg-fill`}>
+        <MenuItem testID={`ask:${bot.id}`} onSelect={() => props.onAsk(bot)} style={FILL} class={`w-full ${MENU_ITEM_CLASS} ${MENU_ITEM}`}>
           <View class="flex-row items-center gap-[calc(var(--u)*8)]">
             <Icon name="bot" color={token("mid")} size={15} />
             <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-ink line-clamp-1">{bot.name}</Text>

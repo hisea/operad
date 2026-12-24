@@ -102,6 +102,17 @@ test("the menu opens on three rows; Model is a row, not a list opening to its si
   expect(app.shows("id:model-search")).toBe(false);
 });
 
+test("a menu item with the keyboard on it has the ink highlight at 10%, and its grey label steps up", async () => {
+  const app = await openMenu();
+  const alpha = () => app.viewStyle("id:menu:model")?.backgroundColor?.slice(7);
+  const label = () => app.spanStyle("id:menu:model >> text:Model")?.color;
+  const grey = label();
+  expect(alpha()).toBeUndefined();
+  await app.keyboard.press("ArrowDown");
+  expect(alpha()).toBe("1a");
+  expect(label()).not.toBe(grey);
+});
+
 test("nothing opens on hover: the pointer on Model, and across to where a list would be, opens nothing", async () => {
   const app = await openMenu();
   await app.hover("id:menu:model");
