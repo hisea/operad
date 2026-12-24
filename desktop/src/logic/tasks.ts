@@ -209,7 +209,7 @@ export function answerFor(
   const withText = text === "" ? {} : { text };
   if (question.multiple === true) {
     const choices = given.choices ?? [];
-    return { body: { choices, ...withText }, shown: WORDS.joined([...choices, ...(text === "" ? [] : [text])]) };
+    return { body: { choices, ...withText }, shown: WORDS.joined([...choices.map(choiceWord), ...(text === "" ? [] : [text])]) };
   }
   if (given.choice !== undefined) return { body: { choice: given.choice, ...withText }, shown: choiceWord(given.choice) };
   return { body: withText, shown: text };

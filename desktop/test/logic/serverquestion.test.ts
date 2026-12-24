@@ -51,6 +51,23 @@ describe("a question of the server with rows", () => {
     expect(answerFor(question, given)).toEqual({ body: given, shown: "这个对话里都允许" });
   });
 
+  test.each([
+    ["allow_once", "Allow once", "只允许这一次"],
+    ["reject_once", "Don't allow", "不允许"],
+    ["send_once", "Send once", "只发这一次"],
+    ["allow_always", "allow_always", "allow_always"],
+    ["Allow_once", "Allow_once", "Allow_once"],
+    ["allow_once please", "allow_once please", "allow_once please"],
+  ])("the choice %s reads %s, or %s in Chinese, and is sent as its label", (label, english, chinese) => {
+    const one: Question = { id: "q4", text: "Run this command? pwd", askedAt: 1, choices: [{ label }] };
+    for (const [language, word] of [["en", english], ["zh-Hans", chinese]] as const) {
+      setWordsLanguage(language);
+      expect([choiceWord(label), serverWord(label)]).toEqual([word, word]);
+      expect(answerFor(one, { choice: label })).toEqual({ body: { choice: label }, shown: word });
+      expect(answerFor({ ...one, multiple: true }, { choices: [label] })).toEqual({ body: { choices: [label] }, shown: word });
+    }
+  });
+
   test("a question with no rows, and a word with no translation, are shown as they came", () => {
     setWordsLanguage("zh-Hans");
     const plain: Question = { id: "q2", text: "Change .operad/project.json of harbor?\n\n- a\n+ b", askedAt: 1 };

@@ -205,10 +205,10 @@ describe("an answered question of a chat that is read", () => {
     const answered = (id: string, choice: string, answeredAt: number) => ({ ...question({ id }), answer: { choices: [choice] }, answeredAt });
     const read = chat({ answered: [answered("q1", "Allow all in this chat", 1), answered("q2", "allow_once", 2)] });
     const lines = () => chatView(read).ended.map((one) => one.answer);
-    expect(lines()).toEqual(["Allow all in this chat", "allow_once"]);
+    expect(lines()).toEqual(["Allow all in this chat", "Allow once"]);
     setWordsLanguage("zh-Hans");
     try {
-      expect(lines()).toEqual(["这个对话里都允许", "allow_once"]);
+      expect(lines()).toEqual(["这个对话里都允许", "只允许这一次"]);
     } finally {
       setWordsLanguage("en");
     }

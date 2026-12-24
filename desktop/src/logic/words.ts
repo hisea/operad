@@ -369,6 +369,10 @@ const en = {
   removeProjectLine: "Remove this project? Its folder stays on this computer.",
   // ADR 0002 D2: the choice of a command question in a bot's chat (owner, 2026-12-23).
   allowAllInChat: "Allow all in this chat",
+  // ADR 0002 D2: the other choices of a command question and of a question about a send (owner, 2026-12-23).
+  allowOnce: "Allow once",
+  dontAllow: "Don't allow",
+  sendOnce: "Send once",
   // ADR 0002 D2: the waiting messages, the menu on the model's name and "/" in a bot's chat (owner, 2026-12-20, approved in advance). "Send", "Cancel", "Close", "Model", "Effort", "Access", "Default" and "Context used" are the words above.
   edit: "Edit",
   withdraw: "Withdraw",
@@ -794,6 +798,9 @@ const zhHans: Words = {
   dontAdd: "不添加",
   removeProjectLine: "移除这个项目？它的文件夹会留在这台电脑上。",
   allowAllInChat: "这个对话里都允许",
+  allowOnce: "只允许这一次",
+  dontAllow: "不允许",
+  sendOnce: "只发这一次",
   edit: "编辑",
   withdraw: "撤回",
   save: "保存",
