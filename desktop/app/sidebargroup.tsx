@@ -19,6 +19,8 @@ export interface GroupItem {
   readonly onPress: () => void;
   /** Something of it waits for the person: a dot after its name, said as "waiting for you". */
   readonly dot?: boolean;
+  /** A picture before its name; null while there is none to draw. */
+  readonly picture?: () => JSX.Element | null;
 }
 
 /** The piece of the branch line for one item, from the grid it is drawn on. */
@@ -49,6 +51,11 @@ function Item(props: { readonly item: GroupItem; readonly last: boolean }) {
           onPress={item.onPress}
           style={FILL} class={`h-[calc(var(--u)*30)] w-full flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${item.on ? "bg-hov" : "hover:bg-hov"}`}
         >
+          {() => {
+            const picture = item.picture?.() ?? null;
+            // 8 to the name (board PixelGameApp): the row's gap is 6.
+            return picture === null ? null : <View class="mr-[calc(var(--u)*2)] shrink-0">{picture}</View>;
+          }}
           <Text class={`line-clamp-1 flex-1 text-(length:--fs-ui-13) ${item.on ? "font-medium text-ink" : "text-weak"}`}>{item.label}</Text>
           {item.dot === true ? <View testID={`dot:${item.testID}`} class="size-1.5 shrink-0 rounded-full bg-now" /> : null}
         </BaseButton>

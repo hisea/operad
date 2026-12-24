@@ -3308,19 +3308,19 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 12 sidebar buttons, the six list items, the versions, the eight swatches and the Transparency slider to Import a theme…
-  for (let i = 0; i < 29; i += 1) await first.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the six list items, the versions, the eight swatches, the Transparency slider and the Bot Avatar switch to Import a theme…
+  for (let i = 0; i < 30; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
-  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches and the slider.
+  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches, the slider and the switch.
   const some = themed(undefined);
   some.files.set(themeFile("kb.tokens"), DAWN);
   const second = await openApp(some);
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 31; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 32; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -10316,7 +10316,7 @@ test("the settings column has 32 at its sides and 24 above it; a card's row 12, 
   const swatch = box(app, "id:swatch:light:light");
   expect(row.y + row.height - (swatch.y + swatch.height)).toBe(12);
   // The heading of Theme files is 24 under the card above it (the box of the words holds the 24).
-  const above = box(app, "id:transparency-row");
+  const above = box(app, "id:bot-avatar-row");
   expect(box(app, "id:section:theme-files >> text:Theme files >> nth=0").y - (above.y + above.height)).toBe(0);
   expect(box(app, "id:section:theme-files >> text:Theme files >> nth=0").height).toBe(24 + 18 + 8);
   // The hint beside the button takes two lines here, so it is the taller of the row and starts where the row does.
@@ -11487,4 +11487,102 @@ test("two long questions in one chat share the height of their texts", async () 
   expect(box(app, "id:question-text:q2").height).toBe(140);
   const low = box(app, "id:choice:q2:1");
   expect(low.y + low.height <= 800).toBe(true);
+});
+
+// The pixel pictures of bots (Settings > Theme > Bot Avatar, board PixelGameApp).
+const BOT_SWITCH = "id:bot-avatar-switch";
+
+/** Two bots and a project; `kept` is what desktop.json holds of the switch. */
+function pictured(kept?: unknown): World {
+  const w = running();
+  w.botsResponse = () => ({ body: { bots: [bot({ name: "Assistant" }), bot({ id: "b2", name: "Research", chat: "chat-b2" })] } });
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, ...(kept === undefined ? {} : { botAvatar: kept }) }));
+  return w;
+}
+
+const savedSwitch = (w: World): unknown => (JSON.parse(w.files.get(SETTINGS) ?? "{}") as { botAvatar?: unknown }).botAvatar;
+
+const anyPicture = (app: Opened): boolean => ["b1", "b2"].some((id) => app.shows(`id:avatar-head:${id}`) || app.shows(`id:avatar-bust:${id}`));
+
+async function openBot(app: Opened, id: string): Promise<void> {
+  await app.press(`id:nav:bot:${id}`);
+  await app.waitFor(`id:bot-chat:${id}`);
+}
+
+async function turnBotAvatar(app: Opened): Promise<void> {
+  await app.press("id:nav:settings");
+  await app.waitFor(BOT_SWITCH);
+  await app.press(BOT_SWITCH);
+}
+
+test("Bot Avatar is off until the person turns it on: no picture in the sidebar or in the title, and its switch is in the Theme card", async () => {
+  for (const kept of [undefined, "yes"]) {
+    const app = await openApp(pictured(kept));
+    await app.waitFor("id:nav:bot:b2");
+    await openBot(app, "b1");
+    expect(anyPicture(app)).toBe(false);
+    await app.press("id:nav:settings");
+    await app.waitFor(BOT_SWITCH);
+    expect(app.shows("id:bot-avatar-row >> text:Bot Avatar")).toBe(true);
+    expect(app.accessibility(BOT_SWITCH)?.label).toBe("Bot Avatar");
+    expect(app.accessibility(BOT_SWITCH)?.checked).toBe("false");
+    expect(anyPicture(app)).toBe(false);
+  }
+});
+
+test("turned on, each bot has its head in the sidebar and the chat's title its upper body, at once; turned off, both go", async () => {
+  const w = pictured();
+  const app = await openApp(w);
+  await app.waitFor("id:nav:bot:b2");
+  const project = app.layout("id:nav:project:operad >> text:operad");
+  const plain = app.layout("id:nav:bot:b1 >> text:Assistant");
+  await turnBotAvatar(app);
+  // At once, with no restart and no other page opened.
+  expect(app.accessibility(BOT_SWITCH)?.checked).toBe("true");
+  expect(app.shows("id:avatar-head:b1")).toBe(true);
+  expect(app.shows("id:avatar-head:b2")).toBe(true);
+  await app.waitUntil(() => savedSwitch(w) === true);
+  const head = frame(app, "id:avatar-head:b1");
+  expect([head.width, head.height]).toEqual([20, 18]);
+  // The name stands 8 after the head (the board); a project's row, with no picture, is where it was.
+  const named = frame(app, "id:nav:bot:b1 >> text:Assistant");
+  expect(named.x - (head.x + head.width)).toBe(8);
+  expect(named.x - (plain?.x ?? 0)).toBe(28);
+  expect(app.layout("id:nav:project:operad >> text:operad")).toEqual(project);
+  // Decoration: the screen reader hears the row's name alone.
+  expect(app.accessibility("id:avatar-head:b1")).toBeNull();
+  expect(app.accessibility("id:nav:bot:b1")?.label).toBe("Assistant");
+
+  await openBot(app, "b1");
+  const bust = frame(app, "id:avatar-bust:b1");
+  expect([bust.width, bust.height]).toEqual([24, 26]);
+  expect(frame(app, "id:toolbar >> id:crumb").x - (bust.x + bust.width)).toBe(12);
+  expect(app.accessibility("id:avatar-bust:b1")).toBeNull();
+
+  await turnBotAvatar(app);
+  expect(anyPicture(app)).toBe(false);
+  await app.waitUntil(() => savedSwitch(w) === false);
+  await openBot(app, "b1");
+  expect(anyPicture(app)).toBe(false);
+});
+
+test("a switch kept on shows the pictures at the start, at their own size at 110 % too, and in the 72px sidebar and a narrow window", async () => {
+  const w = pictured(true);
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, botAvatar: true, scale: 110 }));
+  const app = await openApp(w);
+  await app.waitFor("id:avatar-head:b2");
+  const head = frame(app, "id:avatar-head:b1");
+  expect([head.width, head.height]).toEqual([20, 18]);
+  await openBot(app, "b2");
+  const bust = frame(app, "id:avatar-bust:b2");
+  expect([bust.width, bust.height]).toEqual([24, 26]);
+
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.accessibility("id:sidebar-toggle")?.label === "Show sidebar");
+  expect(app.shows("id:nav:bot:b1 >> id:avatar-head:b1")).toBe(true);
+
+  const narrow = await openApp(pictured(true), { width: 760 });
+  await narrow.waitFor("id:nav:bot:b2");
+  await openBot(narrow, "b1");
+  expect(narrow.shows("id:bot-name >> id:avatar-bust:b1")).toBe(true);
 });

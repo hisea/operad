@@ -10,6 +10,7 @@ import { botList, cannotGiveBotPage, type BotList, type ChatRow } from "../src/l
 import { touchesTasks, type Change } from "../src/logic/changes";
 import type { FollowState } from "../src/logic/chatstate";
 import { WORDS } from "../src/logic/words";
+import { botPicture } from "./botavatar";
 import { BotListView } from "./botlist";
 import { ChatPage } from "./chat";
 import { FILL, popupMotion } from "./motion";
@@ -168,6 +169,13 @@ export function BotShell(props: BotShellProps) {
       if (after?.element !== undefined) return after.element();
       return title();
     };
+    /** The bot's picture, before its name where that name is the title: the bot's own chat (board PixelGameApp). */
+    const picture = (): JSX.Element | null => {
+      if (after !== undefined) return null;
+      const drawn = botPicture(props.bot, "bust");
+      // 12 to the name, as on the board: 8 here and the row's gap.
+      return drawn === null ? null : <View class="mr-[calc(var(--u)*8)] shrink-0">{drawn}</View>;
+    };
     return (
       <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">
         {() => {
@@ -194,6 +202,7 @@ export function BotShell(props: BotShellProps) {
                       style={FILL}
                       class={`h-[calc(var(--u)*30)] min-w-0 shrink flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-8) pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${open() ? "bg-fill" : "hover:bg-fill"}`}
                     >
+                      {picture}
                       <Text testID="crumb" class={`shrink-0 text-(length:--fs-ui-13) ${after === undefined ? "font-semibold text-ink" : "text-weak"}`}>{props.name()}</Text>
                       {inside && after !== undefined ? slash : null}
                       {inside ? title() : null}
@@ -213,7 +222,12 @@ export function BotShell(props: BotShellProps) {
             );
           }
           if (after === undefined) {
-            return <Text testID="crumb" class="text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink">{props.name()}</Text>;
+            return (
+              <>
+                {picture}
+                <Text testID="crumb" class="text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink">{props.name()}</Text>
+              </>
+            );
           }
           return (
             <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">

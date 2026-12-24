@@ -58,6 +58,8 @@ import { keepRunning, KeepRunningQuestion, keepRunningState } from "./keeprunnin
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { appIconListed, loadAppIcon } from "./appicon";
+import { botPicture } from "./botavatar";
+import { loadBotAvatar } from "./botavatarchoice";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
@@ -725,6 +727,7 @@ function Sidebar() {
                       label: one.name,
                       on: at("bot", one.id),
                       dot: waits().has(one.id),
+                      picture: () => botPicture(one.id, "head"),
                       onPress: () => openPage({ page: "bot", bot: one.id, name: one.name, chat: one.chat }),
                     }))
                   : projects().map((project) => {
@@ -745,6 +748,7 @@ function Sidebar() {
                     icon={bot ? "bot" : "stack"}
                     rail
                     {...(bot ? {} : { initial: projectInitial(item.label) })}
+                    {...(item.picture === undefined ? {} : { picture: item.picture })}
                     on={item.on}
                     dot={item.dot === true}
                     onPress={item.onPress}
@@ -1054,6 +1058,7 @@ function Main() {
   void loadLanguage();
   void loadFonts();
   void loadAppIcon();
+  void loadBotAvatar();
   applyTheme();
   void loadSidebar();
   void loadGroups();

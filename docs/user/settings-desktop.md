@@ -14,6 +14,7 @@ What changes each setting:
 
 - **Language**: `language`
 - **Theme**: `theme` and `transparency`. **Import a theme…** adds a [theme file](settings-theme.md).
+- **Bot Avatar**, on the Theme page: `botAvatar`. Off unless you turn it on. On, each bot has a small pixel picture: its head beside its name in the sidebar and its upper body beside the title of its chat. A bot keeps the same picture; there are three, so bots share them. A change shows at once.
 - **App icon**, only on a Mac: `appIcon`. Light, Dark, Paper or Paper dark; Dark unless another is chosen. The icon in the Dock changes at once. While the app is closed, the Dock shows the dark one it was packaged with. The iPhone app has [its own choice](iphone.md).
 - **Fonts**: `fonts` and, under **Interface scale**, `scale`
 - **Notifications**: `notifications`. See [Notifications](notifications.md).
@@ -56,6 +57,7 @@ The token is not in this file. It is in the system's keychain.
 - `editor.id` (text; required; letters, digits, `.`, `_` and `-`, not starting with `-`): The app's bundle identifier.
 - `editor.name` (text; no default): The app's name, as it is shown.
 - `notifications` (true or false; default `false`): Whether the app shows a macOS notification when something waits in the inbox, and the count on its Dock icon. A missing or unknown value is false.
+- `botAvatar` (true or false; default `false`): Whether a bot has a pixel picture: its head in the sidebar, its upper body in the title of its chat. A missing or unknown value is false.
 - `transparency` (whole number; default `50`; 0 to 100): How much of what is behind the window shows through the sidebar, from 0 (the ground opaque) to 100 (glass). 50 is the look before the setting. A missing or unknown value is 50.
 - `appIcon` (text; default `dark`; `light`, `dark`, `paper`, `paper-dark`): The look of the app's icon in the Dock and the app switcher while the app runs, on macOS. The app's own icon, shown while it does not run, is dark. A missing or unknown value is dark.
 - `scale` (number; default `100`; `90`, `100`, `110`, `125`): The interface scale in percent: text, and the sizes of controls, steps, rows, radii and spaces. The title bar, the sidebar, the toolbar and the columns keep their size. A missing or unknown value is 100.
