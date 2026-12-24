@@ -117,6 +117,7 @@ function today(project: string | undefined): TodayAnswer {
 let holding = false;
 let release = (): void => undefined;
 let claudeLeft = 62;
+let piPlan = false;
 
 /** What is left of each plan: by the example, the states of the board CommandUsage. */
 function plans(): readonly Usage[] {
@@ -140,6 +141,7 @@ function plans(): readonly Usage[] {
   return [
     claude([window("5h", claudeLeft, 2 * hour + 5 * MINUTE), window("7d", 74, 76 * hour), window("7d", 71, 76 * hour, "Opus")]),
     { id: "codex", title: "Codex", plan: "Pro", windows: [window("5h", 41, 250 * MINUTE)], stale: false },
+    ...(piPlan ? [{ id: "pi", title: "pi", windows: [window("5h", 9, hour)], stale: false }] : []),
   ];
 }
 
@@ -240,6 +242,8 @@ mount(() => (
             {control("ctl:hold", () => void (holding = true))}
             {control("ctl:release", () => release())}
             {control("ctl:used", () => void (claudeLeft = 33))}
+            {control("ctl:full", () => void (claudeLeft = 100))}
+            {control("ctl:pi-plan", () => void (piPlan = true))}
             {control("ctl:older", () => older())}
             {control("ctl:mend", () => void (failing = false))}
             {control("ctl:places", () => void (places = 4))}

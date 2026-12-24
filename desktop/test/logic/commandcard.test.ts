@@ -13,6 +13,7 @@ import {
   CommandCards,
   doctorView,
   elapsedText,
+  heldAfter,
   PLANS_RECENT_MS,
   queuesView,
   todayView,
@@ -208,7 +209,7 @@ describe("/queues", () => {
     const usage: readonly Usage[] = [{ id: "claude", title: "Claude", windows: [{ label: "7d", leftPercent: 80 }, { label: "5h", leftPercent: 62 }], stale: false }];
     const view = queuesView(queues([], { agents: [{ name: "claude", used: 3 }, { name: "pi", used: 0 }] }), usage, {}, new Set(), NOW);
     expect(view.agents).toEqual([
-      { agent: "claude", name: "Claude", used: 3, left: "62% left" },
+      { agent: "claude", name: "Claude", used: 3, left: "62% left", room: "100% left" },
       { agent: "pi", name: "pi", used: 0 },
     ]);
   });
@@ -371,7 +372,7 @@ describe("when the open card reads again", () => {
   }
 
   test("a time that runs changes at the next minute; a card with none, never", () => {
-    expect(cardChangeIn({ name: "/queues", data: { name: "/queues", answer: queues([queued("t", true)]), usage: [] } }, NOW)).toBeGreaterThan(0);
+    expect(cardChangeIn({ name: "/queues", data: { name: "/queues", answer: queues([queued("t", true)]), usage: [], plansRead: true, opening: 1 } }, NOW)).toBeGreaterThan(0);
     expect(cardChangeIn({ name: "/today", data: { name: "/today", answer: { projects: [] } } }, NOW)).toBeUndefined();
     expect(cardChangeIn({ name: "/queues" }, NOW)).toBeUndefined();
   });
@@ -568,7 +569,7 @@ describe("/queues and the plans, which take long to read", () => {
       const state = cards.state();
       const data = state?.data;
       if (data?.name !== "/queues") return undefined;
-      const view = queuesView(data.answer, data.usage, {}, new Set(), NOW, data.holdsRoom);
+      const view = queuesView(data.answer, data.usage, {}, new Set(), NOW, data.plansRead);
       return { tasks: view.groups[0]?.queues[0]?.rows.map((row) => row.task), agents: view.agents.map((agent) => [agent.left, agent.room]), failure: state?.failure };
     };
     const changed = async (): Promise<void> => {
@@ -576,7 +577,7 @@ describe("/queues and the plans, which take long to read", () => {
       clock.advance(1000);
       await settle();
     };
-    return { cards, clock, shown, changed, planReads, queue: (at: number) => nth(queueReads, at), plan: (at: number) => nth(planReads, at) };
+    return { cards, clock, shown, changed, queueReads, planReads, queue: (at: number) => nth(queueReads, at), plan: (at: number) => nth(planReads, at) };
   };
   const answerOf = (...ids: readonly string[]) =>
     queues(
@@ -595,17 +596,17 @@ describe("/queues and the plans, which take long to read", () => {
   ];
   const read = [
     ["62% left", "100% left"],
-    [undefined, "100% left"],
+    [undefined, undefined],
   ];
 
-  test("the queues are shown while the plans are still being read, with a place kept for each number", async () => {
+  test("the queues are shown while the plans are still being read, with a place kept for each agent", async () => {
     const w = world();
     w.cards.open("/queues");
     await w.queue(0).answer(answerOf("a"));
     expect(w.shown()).toEqual({ tasks: ["a"], agents: unread, failure: undefined });
   });
 
-  test("the plans are put in when their read ends, and the places stay as they were", async () => {
+  test("the plans are put in when their read ends; an agent with no plan gives its place back", async () => {
     const w = world();
     w.cards.open("/queues");
     await w.queue(0).answer(answerOf("a"));
@@ -613,19 +614,44 @@ describe("/queues and the plans, which take long to read", () => {
     expect(w.shown()).toEqual({ tasks: ["a"], agents: read, failure: undefined });
   });
 
-  test("plans that come first wait for the queues; a card opened when they are known keeps no place", async () => {
+  test("plans that come first wait for the queues", async () => {
     const w = world();
     w.cards.open("/queues");
     await w.plan(0).answer(plans(62));
     expect(w.cards.state()).toEqual({ name: "/queues" });
     await w.queue(0).answer(answerOf("a"));
     expect(w.shown()?.agents).toEqual(read);
+  });
+
+  const reopened: readonly { readonly name: string; readonly end: (asked: Asked<Plans>) => Promise<void>; readonly left: string }[] = [
+    { name: "answers", end: (asked) => asked.answer(plans(100)), left: "100% left" },
+    { name: "fails", end: (asked) => asked.fail("no provider"), left: "62% left" },
+  ];
+  for (const row of reopened) {
+    test(`a card opened with known plans keeps a place for each agent until its own read ${row.name}`, async () => {
+      const w = world();
+      w.cards.open("/queues");
+      await w.plan(0).answer(plans(62));
+      w.cards.open("/queues");
+      await w.queue(1).answer(answerOf("a"));
+      expect(w.shown()?.agents).toEqual([
+        ["62% left", "100% left"],
+        [undefined, "100% left"],
+      ]);
+      await row.end(w.plan(1));
+      expect(w.shown()?.agents).toEqual([
+        [row.left, "100% left"],
+        [undefined, undefined],
+      ]);
+    });
+  }
+
+  test("a read of the queues that runs is the only one: what asks meanwhile waits for it to end", async () => {
+    const w = world();
     w.cards.open("/queues");
-    await w.queue(1).answer(answerOf("a"));
-    expect(w.shown()?.agents).toEqual([
-      ["62% left", undefined],
-      [undefined, undefined],
-    ]);
+    await w.changed();
+    w.cards.retry();
+    expect(w.queueReads).toHaveLength(1);
   });
 
   test("a read of the plans that fails leaves the queues as they are", async () => {
@@ -673,7 +699,40 @@ describe("/queues and the plans, which take long to read", () => {
     expect(w.shown()).toEqual({ tasks: ["a", "b"], agents: read, failure: undefined });
   });
 
-  const ends: readonly { readonly name: string; readonly end: (asked: Asked<Plans>) => Promise<void> }[] = [
+  test("a read of a closed card that ends after the card was opened again changes nothing", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    w.cards.open("/queues");
+    await w.queue(1).answer(answerOf("new"));
+    await w.plan(1).answer(plans(41));
+    await w.queue(0).answer(answerOf("old"));
+    await w.plan(0).answer(plans(62));
+    const newest = {
+      tasks: ["new"],
+      agents: [
+        ["41% left", "100% left"],
+        [undefined, undefined],
+      ],
+      failure: undefined,
+    };
+    expect(w.shown()).toEqual(newest);
+    // The next read of the queues takes what is known of the plans: still the later read's.
+    await w.changed();
+    await w.queue(2).answer(answerOf("new"));
+    expect(w.shown()).toEqual(newest);
+  });
+
+  test("plans that answer after newer queues are put into those, not into the ones shown when the read began", async () => {
+    const w = world();
+    w.cards.open("/queues");
+    await w.queue(0).answer(answerOf("old"));
+    await w.changed();
+    await w.queue(1).answer(answerOf("new"));
+    await w.plan(0).answer(plans(62));
+    expect(w.shown()).toEqual({ tasks: ["new"], agents: read, failure: undefined });
+  });
+
+  const ends: readonly { readonly name: string; readonly end:(asked: Asked<Plans>) => Promise<void> }[] = [
     { name: "worked", end: (asked) => asked.answer(plans(62)) },
     { name: "failed", end: (asked) => asked.fail("no provider") },
   ];
@@ -718,4 +777,17 @@ describe("/queues and the plans, which take long to read", () => {
     // The new card's own read still runs.
     expect(w.planReads).toHaveLength(2);
   });
+});
+
+describe("the height held for the agents' line of /queues", () => {
+  const held = { opening: 1, width: 300, height: 56 };
+  const rows: readonly { readonly name: string; readonly laid: readonly [number, number, number]; readonly after: typeof held }[] = [
+    { name: "a lower line holds the greater height", laid: [1, 300, 34], after: held },
+    { name: "a taller one is held", laid: [1, 300, 78], after: { opening: 1, width: 300, height: 78 } },
+    { name: "another width holds nothing until it is laid out again", laid: [1, 600, 56], after: { opening: 1, width: 600, height: 0 } },
+    { name: "another opening starts from its own", laid: [2, 300, 34], after: { opening: 2, width: 300, height: 34 } },
+  ];
+  for (const row of rows) {
+    test(row.name, () => expect(heldAfter(held, ...row.laid)).toEqual(row.after));
+  }
 });

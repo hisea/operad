@@ -216,12 +216,19 @@ function nodeLine(name: string, nodes: readonly WorkerNode[], now: number): Node
   return { name, online: node?.online === true, line };
 }
 
-function agentLines(answer: QueuesAnswer, usage: readonly Usage[], holdsRoom: boolean): readonly AgentLine[] {
-  const room = holdsRoom ? { room: shareLeft({ label: "", leftPercent: 100 }) } : {};
+function agentLines(answer: QueuesAnswer, usage: readonly Usage[], plansRead: boolean): readonly AgentLine[] {
+  const widest = shareLeft({ label: "", leftPercent: 100 });
   return answer.agents.map((agent) => {
     const row = usage.find((one) => one.id === agent.name);
     const window = row === undefined ? undefined : tightestOf(row);
-    return { agent: agent.name, name: AGENT_NAMES[agent.name] ?? agent.name, used: agent.used, ...room, ...(window === undefined ? {} : { left: shareLeft(window) }) };
+    return {
+      agent: agent.name,
+      name: AGENT_NAMES[agent.name] ?? agent.name,
+      used: agent.used,
+      // A number may be replaced by a later read's, of another width. An agent with no plan has no place once that is known.
+      ...(window === undefined && plansRead ? {} : { room: widest }),
+      ...(window === undefined ? {} : { left: shareLeft(window) }),
+    };
   });
 }
 
@@ -229,7 +236,7 @@ function agentLines(answer: QueuesAnswer, usage: readonly Usage[], holdsRoom: bo
  * The card of /queues. What holds a place is shown; of what waits, the first three, and the rest behind "N more" until
  * the queue's key is in `opened`.
  */
-export function queuesView(answer: QueuesAnswer, usage: readonly Usage[], scope: CardScope, opened: ReadonlySet<string>, now: number, holdsRoom = false): QueuesView {
+export function queuesView(answer: QueuesAnswer, usage: readonly Usage[], scope: CardScope, opened: ReadonlySet<string>, now: number, plansRead = true): QueuesView {
   const groups = answer.projects.map((project): QueuesGroup => {
     const shared = sharedTasks(project.queues);
     return {
@@ -253,7 +260,7 @@ export function queuesView(answer: QueuesAnswer, usage: readonly Usage[], scope:
       }),
     };
   });
-  return { agents: agentLines(answer, usage, holdsRoom), groups };
+  return { agents: agentLines(answer, usage, plansRead), groups };
 }
 
 // ---------------------------------------------------------------- /today
@@ -534,7 +541,7 @@ export function doctorView(answer: DoctorAnswer, now: number): DoctorView {
 // ---------------------------------------------------------------- the open card
 
 export type CardData =
-  | { readonly name: "/queues"; readonly answer: QueuesAnswer; readonly usage: readonly Usage[]; readonly holdsRoom?: boolean }
+  | { readonly name: "/queues"; readonly answer: QueuesAnswer; readonly usage: readonly Usage[]; readonly plansRead: boolean; readonly opening: number }
   | { readonly name: "/today"; readonly answer: TodayAnswer }
   | { readonly name: "/doctor"; readonly answer: DoctorAnswer }
   | { readonly name: "/usage"; readonly usage: readonly Usage[] };
@@ -578,10 +585,27 @@ export function cardChangeIn(state: CardState | undefined, at: number): number |
   return times.length === 0 ? undefined : Math.min(...times.map((time) => agoChangeDelay(at - time)));
 }
 
-/** The one card of an open chat: another command takes its place, and it is read again as the change stream says. */
 /** For this long after a read of the plans ends, a change of the queues reads no plan again. */
 export const PLANS_RECENT_MS = 60_000;
 
+/** The height the agents' line of /queues is never drawn under, for one opening of the card at one width. */
+export interface HeldHeight {
+  readonly opening: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * What is held after the line was laid out: the greatest height it had, so that a place given back does not draw the
+ * rows up. Another width wraps the line anew, and nothing is held until it has been laid out again.
+ */
+export function heldAfter(held: HeldHeight, opening: number, width: number, height: number): HeldHeight {
+  if (held.opening !== opening) return { opening, width, height };
+  if (held.width !== width) return { opening, width, height: 0 };
+  return height > held.height ? { opening, width, height } : held;
+}
+
+/** The one card of an open chat: another command takes its place, and it is read again as the change stream says. */
 export class CommandCards {
   readonly state: Cell<CardState | undefined>;
   /** The queues whose "N more" was pressed. */
@@ -592,8 +616,10 @@ export class CommandCards {
   /** A read of the plans for the open card runs, or ended less than `PLANS_RECENT_MS` ago. */
   private plansRecent = false;
   private plansTimer: unknown;
-  /** The card of /queues was opened with nothing known of the plans: it keeps a place for each number. */
-  private holdsRoom = false;
+  /** A read of the plans for the open card has ended and something is known: who has no plan is known. */
+  private plansRead = false;
+  /** Counts the openings. */
+  private opening = 0;
 
   constructor(
     cells: Cells,
@@ -614,7 +640,7 @@ export class CommandCards {
     this.stop = stop;
     // What was read before of the plans is shown at once, and read afresh.
     const usage = name === "/usage" ? knownUsage(this.client) : undefined;
-    this.holdsRoom = name === "/queues" && knownUsage(this.client) === undefined;
+    this.opening += 1;
     this.state.set(usage === undefined ? { name } : { name: "/usage", data: { name: "/usage", usage } });
     this.reads = new CoalescedRead(() => this.read(name, stop.signal), this.clock);
     this.reads.request();
@@ -628,6 +654,7 @@ export class CommandCards {
     if (this.plansTimer !== undefined) this.clock.clearTimeout(this.plansTimer);
     this.plansTimer = undefined;
     this.plansRecent = false;
+    this.plansRead = false;
     this.answers.clear();
     this.opened.set(new Set());
     this.state.set(undefined);
@@ -658,7 +685,7 @@ export class CommandCards {
         // What is left of a plan is beside the queues and may take long to read: they are shown without waiting for it.
         this.readPlans(signal);
         const answer = await this.client.listQueues(query, signal);
-        data = { name, answer, usage: knownUsage(this.client) ?? [], ...(this.holdsRoom ? { holdsRoom: true } : {}) };
+        data = { name, answer, usage: knownUsage(this.client) ?? [], plansRead: this.plansRead, opening: this.opening };
       } else if (name === "/today") {
         data = { name, answer: await this.client.listToday({ ...query, zone: computerZone() }, signal) };
       } else if (name === "/doctor") {
@@ -679,22 +706,19 @@ export class CommandCards {
   private readPlans(signal: AbortSignal): void {
     if (this.plansRecent) return;
     this.plansRecent = true;
+    // After a read that failed, the queues take what was read before, if anything was.
     const ended = (): void => {
       if (signal.aborted) return;
+      const usage = knownUsage(this.client);
+      this.plansRead = usage !== undefined;
+      const shown = this.untracked(this.state);
+      // Into the queues that are shown; before the first are there, their read takes what is known.
+      if (usage !== undefined && shown?.data?.name === "/queues") this.state.set({ ...shown, data: { ...shown.data, usage, plansRead: true } });
       this.plansTimer = this.clock.setTimeout(() => {
         this.plansTimer = undefined;
         this.plansRecent = false;
       }, PLANS_RECENT_MS);
     };
-    void readUsage(this.client, signal).then(
-      ({ usage }) => {
-        const shown = this.untracked(this.state);
-        // Into the queues that are shown; before the first are there, their read takes what is known.
-        if (!signal.aborted && shown?.data?.name === "/queues") this.state.set({ ...shown, data: { ...shown.data, usage } });
-        ended();
-      },
-      // The queues stay as they are, with what was read before.
-      ended,
-    );
+    void readUsage(this.client, signal).then(ended, ended);
   }
 }

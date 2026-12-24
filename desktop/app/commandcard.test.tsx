@@ -437,18 +437,54 @@ test("/usage in Chinese", async () => {
   for (const text of ["已到上限", "Codex 7d 已到上限", "剩余 12%", "45 分钟后重置"]) expect(app.texts()).toContain(text);
 });
 
-for (const width of [360, 440, 520, 900]) {
+// What must not move when the plans come in: the agents' line keeps its height, and so everything under it its place.
+const still = (app: App) => ["id:command-card", "id:card-agents", "id:queue:operad/claude", "id:card-row:operad/claude:261222-k4tn"].map((id) => app.layout(id));
+const WIDTHS = [360, 380, 400, 420, 440, 460, 480, 500, 520, 540, 560, 900];
+
+for (const width of WIDTHS) {
   test(`/queues at width ${width}: the queues show while the plans are read, and the numbers come in without moving a line`, async () => {
     const app = await page({ width });
     await app.press("id:ctl:hold");
     await command(app, "/queues");
     await app.waitFor("id:queue:operad/claude");
     expect(app.texts()).not.toContain("62% left");
-    const places = () =>
-      ["id:command-card", "id:card-agents", "id:card-agent:claude", "id:card-agent:codex", "id:card-agent:pi", "id:queue:operad/claude", "id:card-row:operad/claude:261222-k4tn"].map((id) => app.layout(id));
-    const before = places();
+    const before = still(app);
+    const pi = app.layout("id:card-agent:pi")?.width ?? 0;
     await app.press("id:ctl:release");
     await app.waitFor("text:62% left");
-    expect(places()).toEqual(before);
+    expect(still(app)).toEqual(before);
+    // pi has no plan: its place is given back.
+    expect(app.layout("id:card-agent:pi")?.width ?? 0).toBeLessThan(pi);
+  });
+
+  test(`/queues at width ${width}: opened with known plans, a number of another width and a new plan move no line`, async () => {
+    const app = await page({ width });
+    await command(app, "/queues");
+    await app.waitFor("text:62% left");
+    await app.press("id:card-close");
+    await app.waitFor("id:command-card", { state: "gone" });
+    await app.press("id:ctl:full");
+    await app.press("id:ctl:pi-plan");
+    await app.press("id:ctl:hold");
+    await command(app, "/queues");
+    await app.waitFor("id:queue:operad/claude");
+    expect(app.texts()).toContain("62% left");
+    const before = still(app);
+    await app.press("id:ctl:release");
+    await app.waitFor("text:9% left");
+    expect(app.texts()).not.toContain("62% left");
+    expect(still(app)).toEqual(before);
   });
 }
+
+test("/queues: the height held for the agents' line is dropped when the chat gets another width", async () => {
+  const app = await page({ width: 360 });
+  await command(app, "/queues");
+  await app.waitFor("text:62% left");
+  const narrow = app.layout("id:card-agents")?.height ?? 0;
+  await app.setViewport(900, 1100);
+  await app.waitFor("id:queue:operad/claude");
+  // One line of 18 and 8 above and below.
+  expect(app.layout("id:card-agents")?.height).toBe(34);
+  expect(narrow).toBeGreaterThan(34);
+});

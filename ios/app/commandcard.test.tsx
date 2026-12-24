@@ -608,7 +608,7 @@ test("/usage in Chinese, with eight windows", async () => {
   expect(app.texts()).toContain("剩余 50%");
 });
 
-for (const width of [320, 390, 430]) {
+for (const width of [320, 340, 360, 390, 430]) {
   test(`/queues at width ${width}: shown while the plans are read, which then come in without moving a line`, async () => {
     const w = queuesWorld([{ project: "operad", queues: [queue("claude", 3, [held("261222-k4tn", "Pair again", 12)])] }]);
     const plans = w.card["/v1/settings/agents/usage"];
@@ -617,9 +617,22 @@ for (const width of [320, 390, 430]) {
     await command(app, "/queues");
     await app.waitFor("id:card-row:operad/claude:261222-k4tn");
     expect(app.texts()).not.toContain("62% left");
-    const places = () => ["id:command-card", "id:card-agents", "id:card-agent:claude", "id:card-agent:codex", "id:card-agent:pi", "id:queue:operad/claude", "id:card-row:operad/claude:261222-k4tn"].map((id) => app.layout(id));
-    const before = places();
+    const still = () => ["id:command-card", "id:card-agents", "id:queue:operad/claude", "id:card-row:operad/claude:261222-k4tn"].map((id) => app.layout(id));
+    const before = still();
     await app.waitFor("text:62% left", { timeout: 25_000 });
-    expect(places()).toEqual(before);
+    expect(still()).toEqual(before);
+
+    // Opened again with the plans known: the fresh read's number is wider, and codex has a plan now.
+    await app.press("id:card-close");
+    await app.waitFor("id:command-card", { state: "gone" });
+    const row = (id: string, leftPercent: number) => ({ id, title: id, windows: [{ label: "5h", leftPercent }], stale: false });
+    w.card["/v1/settings/agents/usage"] = () => ({ body: { usage: [row("claude", 100), row("codex", 9)] }, delay: 20_000 });
+    await command(app, "/queues");
+    await app.waitFor("id:card-row:operad/claude:261222-k4tn");
+    expect(app.texts()).toContain("62% left");
+    const known = still();
+    await app.waitFor("text:9% left", { timeout: 25_000 });
+    expect(app.texts()).not.toContain("62% left");
+    expect(still()).toEqual(known);
   });
 }
