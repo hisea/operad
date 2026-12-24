@@ -214,7 +214,7 @@ export function arrowTarget(order: readonly string[], from: string | undefined, 
 }
 
 /**
- * The panel: a `sheet` card of radius 16 and the `pop` shadow, 392px wide, in a
+ * The panel: a `sheet` card of radius 16 and the `pop` shadow, 408px wide, in a
  * transparent margin. A choice calls `choose`, then `close`. It reports its
  * height (the margin included) when it changes.
  */

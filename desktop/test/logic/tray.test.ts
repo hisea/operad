@@ -586,6 +586,8 @@ describe("where the panel goes", () => {
   test("at the right edge it stays on the screen, a gap from the edge", () => {
     const place = placePanel(icon(1400), size, [PRIMARY]);
     expect(place.x).toBe(1440 - 8 - PANEL_WIDTH);
+    // Wide enough for the usage rows with a bar of 72: the app's own tests draw it at this width.
+    expect(PANEL_WIDTH).toBe(408);
     expect(place.y).toBe(30);
   });
 

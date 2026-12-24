@@ -6504,3 +6504,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-qg5x-M4 | src/agents/usage/sources/claude-sdk.ts | a name that is not a string is taken as the plan | test/agents/usage/claude.test.ts: a name that is not a string is none |
 | 261224-qg5x-M5 | src/agents/usage/sources/claude-sdk.ts | an answer without the account names a plan of its own | test/agents/usage/claude.test.ts: a first answer without the account keeps the kind |
 | 261224-qg5x-M6 | src/agents/usage/sources/claude-sdk.ts | a name is changed, not shown as it comes | test/agents/usage/claude.test.ts: a name without Claude comes as it is |
+| 261224-qg5x-M7 | desktop/src/logic/tray.ts | the panel back to 392 wide | desktop/test/logic/tray.test.ts: at the right edge it stays on the screen, a gap from the edge |
+| 261224-qg5x-M8 | desktop/app/panel.tsx | the name column back to 88 | desktop/app/panel.test.tsx: the usage rows use the panel's columns: 104px name (not run: no nsh on the task's machine; named from its assertions) |
+| 261224-qg5x-M9 | src/agents/usage/sources/claude-sdk.ts | the account's email goes into the snapshot with the plan's name | test/agents/usage/claude.test.ts: the plan is named as the first-connect answer names it, without Claude |

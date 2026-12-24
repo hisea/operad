@@ -157,7 +157,7 @@ The owner's decisions after the raised look, each on the boards named.
   起), Name (名称), Address (地址), and Tailnet 节点 for the switch. The
   caption names the paired computer; "This computer" stands for it.
 
-The menu bar panel's usage rows use 88px for the name, 88px for the share, 88px for the reset time and 8px gaps (the `MenuBar` board has 52 / 60 / 92 and 12px gaps), and the share is 12px, because the real agent names, the Chinese share and reset time and "no numbers yet" do not fit in the board's columns beside a bar of at least 72px.
+The menu bar panel is 408px wide, and its usage rows use 104px for the name, 88px for the share, 88px for the reset time and 8px gaps (the `MenuBar` board has 52 / 60 / 92 and 12px gaps), and the share is 12px, because the real agent names (the longest, "Claude Max 20x", needs about 101px), the Chinese share and reset time and "no numbers yet" do not fit in the board's columns beside a bar of at least 72px.
 
 Copied from design system version 1797665664-8583 on 2026-12-19, with
 the column width at 760px as in version 1797699191-5f1b. On 2026-12-19
