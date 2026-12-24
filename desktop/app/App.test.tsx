@@ -2317,19 +2317,33 @@ test("a question with rows is in Chinese where the words are approved, and the a
   expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "Don't add" });
 });
 
-test("a command question of a bot's chat offers to allow all in the chat, in the language in use, and sends the server's label", async () => {
+test("an agent's own choices named as the server's are shown as they came, in Chinese too", async () => {
   const w = speaking("zh-Hans");
-  const choices = [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }];
-  w.inbox = [{ kind: "question", chat: "bot-ada", question: { id: "q1", text: "Run this command? pwd", askedAt: 1, freeText: true, choices } }];
+  w.inbox = [{ kind: "question", chat: "bot-ada", question: { id: "q1", text: "Which?", askedAt: 1, choices: [{ label: "Add" }, { label: "Cancel" }] } }];
   const app = await openApp(w, { languages: ["en-US"] });
   await app.waitFor("id:question-card:q1");
-  expect(app.shows("id:choice:q1:0 >> text:只允许这一次")).toBe(true);
-  expect(app.shows("id:choice:q1:1 >> text:这个对话里都允许")).toBe(true);
-  expect(app.shows("id:choice:q1:2 >> text:不允许")).toBe(true);
-  await app.press("id:choice:q1:2");
-  await app.waitUntil(() => w.answers.length === 1);
-  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "reject_once" });
+  expect(app.shows("id:choice:q1:0 >> text:Add")).toBe(true);
+  expect(app.shows("id:choice:q1:1 >> text:Cancel")).toBe(true);
 });
+
+for (const [at, label] of [
+  [1, "Allow all in this chat"],
+  [2, "reject_once"],
+] as const) {
+  test(`a command question of a bot's chat is in the language in use, and a press sends the server's label: ${label}`, async () => {
+    const w = speaking("zh-Hans");
+    const choices = [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }];
+    w.inbox = [{ kind: "question", chat: "bot-ada", question: { id: "q1", text: "Run this command? pwd", askedAt: 1, freeText: true, choices } }];
+    const app = await openApp(w, { languages: ["en-US"] });
+    await app.waitFor("id:question-card:q1");
+    expect(app.shows("id:choice:q1:0 >> text:只允许这一次")).toBe(true);
+    expect(app.shows("id:choice:q1:1 >> text:这个对话里都允许")).toBe(true);
+    expect(app.shows("id:choice:q1:2 >> text:不允许")).toBe(true);
+    await app.press(`id:choice:q1:${at}`);
+    await app.waitUntil(() => w.answers.length === 1);
+    expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: label });
+  });
+}
 
 test("opening a task from the menu bar marks Inbox in the sidebar and shows Back to Inbox", async () => {
   const w = running();

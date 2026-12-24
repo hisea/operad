@@ -15,14 +15,21 @@ function known(): ReadonlyMap<string, string> {
   return new Map([
     ["Add this project?", WORDS.addProjectQuestion],
     ["Test command", WORDS.testCommand],
-    ["Add", WORDS.add],
-    ["Don't add", WORDS.dontAdd],
     ["Folder", WORDS.folder],
     ["Agent", WORDS.agent],
     ["Remove this project? Its folder stays on this computer.", WORDS.removeProjectLine],
+    ...projectChoiceWords(),
+    ...choiceWords(),
+  ]);
+}
+
+/** The server's choices of a question to add or remove a project. An agent may offer the same words as its own. */
+function projectChoiceWords(): ReadonlyMap<string, string> {
+  return new Map([
+    ["Add", WORDS.add],
+    ["Don't add", WORDS.dontAdd],
     ["Remove", WORDS.remove],
     ["Cancel", WORDS.cancel],
-    ...choiceWords(),
   ]);
 }
 
@@ -36,9 +43,14 @@ function choiceWords(): ReadonlyMap<string, string> {
   ]);
 }
 
-/** A choice as the person reads it: one of those above in the language in use, any other as it came. The label is what is sent. */
-export function choiceWord(label: string): string {
-  return choiceWords().get(label) ?? label;
+/**
+ * A choice as the person reads it, in the language in use: the server's labels of a command
+ * question and of a send on any question, those of a project only on the server's own
+ * question, which is the one with rows. Any other label as it came. The label is what is sent.
+ */
+export function choiceWord(question: Pick<Question, "details">, label: string): string {
+  const own = (question.details?.length ?? 0) > 0 ? projectChoiceWords().get(label) : undefined;
+  return own ?? choiceWords().get(label) ?? label;
 }
 
 /** A word of the server's question in the language in use; any other text as it is. */

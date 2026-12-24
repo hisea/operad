@@ -98,7 +98,7 @@ export function messageJson(message: Omit<ChatMessage, "seq">, zone?: string): J
     from: message.role,
     text: message.text,
     ...(message.role === "note" || message.sender?.type === "server" ? { line: noteLine(message.text, zone) } : {}),
-    ...optional("added", message.appended),
+    ...optional("added", message.appendedForAgent === true ? undefined : message.appended),
     ...(sender === undefined
       ? {}
       : { sender: sender.type === "session" ? { type: "session", id: sender.id } : { type: sender.type } }),

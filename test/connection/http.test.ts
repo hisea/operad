@@ -322,6 +322,23 @@ describe("chats", () => {
     await f.stop();
   });
 
+  test("an answered question of the server still has its rows, and an agent's has none", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "bot-helper", agent: "fake", folder: f.alpha.projectPath });
+    f.chats.addServerQuestions({ owns: () => true, answer: () => false, settle: () => undefined });
+    const details = [{ label: "Folder", value: "/work/harbor" }];
+    const choices = [{ label: "Add" }, { label: "Don't add" }];
+    await f.chats.ask("bot-helper", { id: "s1", prompt: "Add this project?", details, choices, multiple: false, freeText: false });
+    await f.chats.ask("bot-helper", { id: "s2", prompt: "Which?", choices, multiple: false, freeText: false });
+    await f.api.answerQuestion("bot-helper", "s1", { choice: "Add" });
+    await f.api.answerQuestion("bot-helper", "s2", { choice: "Add" });
+    expect((await f.api.readChat("bot-helper")).answered.map((one) => [one.id, one.details])).toEqual([
+      ["s1", details],
+      ["s2", undefined],
+    ]);
+    await f.stop();
+  });
+
   test("an agent's reply carries how long it took and its tokens, to the chat and to read_task", async () => {
     const f = await httpFixture();
     const task = await openOne(f);

@@ -577,6 +577,7 @@ class ChatService implements Chats {
       attachments,
       sender,
       ...(appended === undefined ? {} : { appended }),
+      ...(options.appendedForAgent === true ? { appendedForAgent: true as const } : {}),
       ...(fresh ? { newSession: true } : {}),
       ...(input.saveMemory === true ? { saveMemory: true } : {}),
     };

@@ -5,7 +5,7 @@
  * same in every session, so a task it opened in an earlier one still tells.
  */
 
-import type { Chats } from "../chats/index.ts";
+import type { Chats, PostOptions } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { NewFact, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
@@ -41,7 +41,7 @@ export async function tellBot(
   log: (message: string) => void,
   about: string,
   chat: string = `bot-${bot}`,
-  also: { readonly appended?: string | undefined; readonly alongside?: readonly NewFact[] | undefined } = {},
+  also: Pick<PostOptions, "appended" | "appendedForAgent" | "alongside"> = {},
 ): Promise<void> {
   if ((await chats.get(chat)) === undefined) {
     log(`bot ${bot}: its chat is gone, so it is not told of ${about}`);

@@ -1055,6 +1055,8 @@ export interface GivenAnswer {
 export interface AnsweredQuestion {
   readonly id: string;
   readonly text: string;
+  /** The rows of the question, when it was one of the server's own. Absent from older servers. */
+  readonly details?: readonly QuestionDetail[];
   readonly answer: GivenAnswer;
   /**
    * The id of the message before the question in the chat, empty when it was asked before any

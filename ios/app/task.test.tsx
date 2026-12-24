@@ -272,6 +272,32 @@ for (const [language, word, answered] of [
   });
 }
 
+for (const [labels, words] of [
+  [["Add", "Don't add"], ["添加", "不添加"]],
+  [["Remove", "Cancel"], ["移除", "取消"]],
+] as const) {
+  test(`a question of the server with rows offers ${words.join(" and ")} in Chinese, sends the server's label and says the answer in Chinese`, async () => {
+    const w = makeStandIn();
+    asking(w, { details: [{ label: "Folder", value: "/work/harbor" }], choices: labels.map((label) => ({ label })) });
+    const app = await openAsking(w, { languages: ["zh-Hans-CN"] });
+    expect(app.shows(`id:choice:q1:0 >> text:${words[0]}`)).toBe(true);
+    expect(app.shows(`id:choice:q1:1 >> text:${words[1]}`)).toBe(true);
+    await app.press("id:choice:q1:0");
+    await app.waitUntil(() => w.posts.length === 1);
+    expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: labels[0] });
+    await app.waitFor("id:ended:q1");
+    expect(app.texts()).toContain(`已回答：${words[0]}`);
+  });
+}
+
+test("an agent's own choices named as the server's are shown as they came, in Chinese too", async () => {
+  const w = makeStandIn();
+  asking(w, { choices: [{ label: "Add" }, { label: "Cancel" }] });
+  const app = await openAsking(w, { languages: ["zh-Hans-CN"] });
+  expect(app.shows("id:choice:q1:0 >> text:Add")).toBe(true);
+  expect(app.shows("id:choice:q1:1 >> text:Cancel")).toBe(true);
+});
+
 test("a command question's choices are words, and the server's label is sent", async () => {
   const w = makeStandIn();
   asking(w, { text: "Run this command? pwd", choices: [{ label: "allow_once" }, { label: "reject_once" }] });

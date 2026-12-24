@@ -1821,6 +1821,7 @@
         "properties": {
           "id": { "type": "string" },
           "text": { "type": "string" },
+          "details": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionDetail" }, "description": "The rows of the question, when it was one of the server's own. Absent from older servers." },
           "answer": { "$ref": "#/components/schemas/GivenAnswer" },
           "after": { "type": "string", "description": "The id of the message before the question in the chat, empty when it was asked before any message; the question sits there in the transcript. Absent from older servers." },
           "relayedBy": { "type": "string", "description": "The session that passed the person's answer on, when one did." },
