@@ -1,7 +1,7 @@
 // The card of /queues, /today, /doctor and /usage (boards CommandCard, CommandQueues, CommandToday, CommandDoctor,
 // CommandUsage and their dark ones): the last thing in the chat, above the message field. It scrolls with the chat and has no scroll of its
 // own. What it says is worked out by ../src/logic/commandcard.ts; this draws it.
-import { computed, signal, token, Text, View, type Signal } from "nsh";
+import { computed, token, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { AgentIcon } from "./agentmark";
@@ -9,14 +9,12 @@ import {
   cardChangeIn,
   doctorView,
   elapsedText,
-  heldAfter,
   queuesView,
   todayView,
   type CardScope,
   type CardState,
   type CommandCards,
   type DoctorView,
-  type HeldHeight,
   type QueueBlock,
   type QueueRow,
   type QueuesView,
@@ -36,7 +34,7 @@ import { Icon, IconButton, LoadFailed, StateMark, Weak } from "./ui";
 import { UsageCard } from "./usagecard";
 
 type Body =
-  | { readonly name: "/queues"; readonly view: QueuesView; readonly opening: number }
+  | { readonly name: "/queues"; readonly view: QueuesView }
   | { readonly name: "/today"; readonly view: readonly TodayGroup[] }
   | { readonly name: "/doctor"; readonly view: DoctorView }
   | { readonly name: "/usage"; readonly view: UsageView };
@@ -44,7 +42,7 @@ type Body =
 function bodyOf(state: CardState, scope: CardScope, opened: ReadonlySet<string>, now: number): Body | undefined {
   const data = state.data;
   if (data === undefined) return undefined;
-  if (data.name === "/queues") return { name: data.name, view: queuesView(data.answer, data.usage, scope, opened, now, data.plansRead), opening: data.opening };
+  if (data.name === "/queues") return { name: data.name, view: queuesView(data.answer, data.usage, scope, opened, now) };
   if (data.name === "/today") return { name: data.name, view: todayView(data.answer, scope) };
   if (data.name === "/usage") return { name: data.name, view: usageView(data.usage, now) };
   return { name: data.name, view: doctorView(data.answer, now) };
@@ -168,33 +166,22 @@ function Queue(props: { readonly queue: QueueBlock; readonly rule: boolean; read
   );
 }
 
-function Queues(props: { readonly view: QueuesView; readonly now: () => number; readonly onOpen: (chat: string) => void; readonly onMore: (queue: string) => void ; readonly opening: number; readonly held: Signal<HeldHeight>}) {
-  // The agents' line is never lower than it was: a place given back must not draw the rows up.
-  const least = (): number => (props.held().opening === props.opening ? props.held().height : 0);
+function Queues(props: { readonly view: QueuesView; readonly now: () => number; readonly onOpen: (chat: string) => void; readonly onMore: (queue: string) => void }) {
   return (
     <View>
       {props.view.agents.length === 0 ? null : (
-        <View
-          testID="card-agents"
-          style={{ minHeight: least() }}
-          onLayout={({ bounds }) => props.held.set(heldAfter(props.held(), props.opening, bounds.size.width, bounds.size.height))}
-          class="flex-row flex-wrap gap-x-[calc(var(--u)*24)] gap-y-[calc(var(--u)*4)] rounded-(--radius-10) bg-well px-[calc(var(--u)*12)] py-[calc(var(--u)*8)]">
+        <View testID="card-agents" class="flex-row flex-wrap gap-x-[calc(var(--u)*24)] gap-y-[calc(var(--u)*4)] rounded-(--radius-10) bg-well px-[calc(var(--u)*12)] py-[calc(var(--u)*8)]">
           {props.view.agents.map((agent) => (
             <View testID={`card-agent:${agent.agent}`} class="flex-row items-center gap-[calc(var(--u)*6)]">
               <AgentIcon agent={agent.agent} color={token("ink")} />
               <Text class="text-(length:--fs-ui-13) leading-[18px] font-medium text-ink">{agent.name}</Text>
               <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-mid">{String(agent.used)}</Text>
-              {agent.room === undefined ? (
-                agent.left === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{agent.left}</Text>
-              ) : (
-                // The number's place is kept before it is read, so that the line does not wrap anew and push the rows down.
-                <View>
-                  <Text accessibilityElementsHidden class="text-(length:--fs-ui-13) leading-[18px] text-weak opacity-0">
-                    {agent.room}
-                  </Text>
-                  {agent.left === undefined ? null : <Text class="absolute top-0 left-0 text-(length:--fs-ui-13) leading-[18px] text-weak">{agent.left}</Text>}
-                </View>
-              )}
+              <View>
+                <Text accessibilityElementsHidden class="text-(length:--fs-ui-13) leading-[18px] text-weak opacity-0">
+                  {agent.room}
+                </Text>
+                {agent.left === undefined ? null : <Text class="absolute top-0 left-0 text-(length:--fs-ui-13) leading-[18px] text-weak">{agent.left}</Text>}
+              </View>
             </View>
           ))}
         </View>
@@ -307,7 +294,6 @@ export function CommandCard(props: {
   readonly onOpen: (chat: string) => void;
 }) {
   let last: CardState | undefined;
-  const held = signal<HeldHeight>({ opening: 0, width: 0, height: 0 });
   const state = computed((): CardState | undefined => {
     const now = props.cards.state();
     if (now !== undefined) last = now;
@@ -369,7 +355,7 @@ export function CommandCard(props: {
         {() => {
           const shown = body();
           if (shown === undefined) return failure() === undefined ? <Weak text="…" /> : null;
-          if (shown.name === "/queues") return <Queues view={shown.view} opening={shown.opening} held={held} now={now} onOpen={props.onOpen} onMore={(queue) => props.cards.more(queue)} />;
+          if (shown.name === "/queues") return <Queues view={shown.view} now={now} onOpen={props.onOpen} onMore={(queue) => props.cards.more(queue)} />;
           if (shown.name === "/today") return <Today groups={shown.view} onOpen={props.onOpen} />;
           if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} />;
           return <Doctor view={shown.view} />;

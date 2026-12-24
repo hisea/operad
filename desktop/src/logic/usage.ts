@@ -48,8 +48,8 @@ export async function readUsage(client: OperadClient, signal?: AbortSignal): Pro
   order.set(client, answers);
   const ticket = answers.ticket();
   const list = await client.readAgentUsage(signal);
-  // A read that ends after a later one did says what is older: it is not kept.
-  if (answers.accept(ticket)) known.set(client, list.usage);
+  // Nothing is kept of a read whose card was closed, nor of one that ends after a later one did: both may be older.
+  if (signal?.aborted !== true && answers.accept(ticket)) known.set(client, list.usage);
   return list;
 }
 
