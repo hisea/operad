@@ -2,7 +2,7 @@
 // first run's page shows (the Setup boards). No view here: which state gives
 // which row, and the reading and watching of what the server says of the
 // agents (`/v1/settings/agents`).
-import type { AgentSetting, AgentSettingsList, AgentState, OperadClient } from "../api/operad-api";
+import { OperadApiError, type AgentSetting, type AgentSettingsList, type AgentState, type OperadClient } from "../api/operad-api";
 import { followStream } from "./chatstate";
 import { Answers } from "./changes";
 
@@ -149,6 +149,8 @@ export class AgentList {
   private following: AbortController | undefined;
   private shown: string | undefined;
   private dropped = false;
+  /** Told when the server does not know the route. */
+  missing: () => void = () => undefined;
 
   constructor(
     private readonly client: Pick<OperadClient, "readAgentSettings" | "watchAgentStatus">,
@@ -168,8 +170,9 @@ export class AgentList {
       if (shown === this.shown) return;
       this.shown = shown;
       this.changed(list);
-    } catch {
+    } catch (error) {
       // Nothing to show of it: the page never stands in the way.
+      if (!this.dropped && error instanceof OperadApiError && error.status === 404 && this.answers.accept(ticket)) this.missing();
     }
   }
 

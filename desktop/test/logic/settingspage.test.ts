@@ -3,7 +3,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { builtInThemes } from "../../src/logic/builtin-themes";
 import { withThemeChoice } from "../../src/logic/settings";
-import { listedSections, notUsedLine, swatchesOf } from "../../src/logic/settingspage";
+import { listedSections, notUsedLine, sectionPresence, swatchesOf, type Section, type SectionPresence, type ServerSections } from "../../src/logic/settingspage";
 import { loadThemes, themeChoiceOf } from "../../src/logic/theme";
 
 describe("withThemeChoice", () => {
@@ -67,4 +67,32 @@ describe("the swatches against the boards", () => {
 test("Editor is listed last, and only where a folder can be opened (a Mac)", () => {
   expect(listedSections(true, true, true, true, true, true).at(-1)).toBe("editor");
   expect(listedSections(true, true, true, true, true)).not.toContain("editor");
+});
+
+test("whether a section is there, for a link and for the page: there, absent, or not known until the server answers", () => {
+  const mac = { notifications: true, appIcon: true, editor: true };
+  const other = { notifications: false, appIcon: false, editor: false };
+  const untold: ServerSections = { tailnet: undefined, agents: undefined, nodes: undefined };
+  const has: ServerSections = { tailnet: true, agents: true, nodes: true };
+  const not: ServerSections = { tailnet: false, agents: false, nodes: false };
+  const rows: readonly (readonly [Section, ServerSections, typeof mac, SectionPresence])[] = [
+    ["agents", untold, mac, "unknown"],
+    ["agents", has, mac, "there"],
+    ["agents", not, mac, "absent"],
+    ["tailnet", untold, mac, "unknown"],
+    ["tailnet", has, mac, "there"],
+    ["tailnet", not, mac, "absent"],
+    ["nodes", untold, mac, "unknown"],
+    ["nodes", has, mac, "there"],
+    ["nodes", not, mac, "absent"],
+    // One section's answer says nothing of another's.
+    ["agents", { ...untold, tailnet: false }, mac, "unknown"],
+    // What the app knows itself is never unknown.
+    ["theme", untold, other, "there"],
+    ["editor", untold, mac, "there"],
+    ["editor", has, other, "absent"],
+    ["appIcon", untold, other, "absent"],
+    ["notifications", untold, other, "absent"],
+  ];
+  for (const [section, server, app, presence] of rows) expect([section, server, sectionPresence(section, server, app)]).toEqual([section, server, presence]);
 });

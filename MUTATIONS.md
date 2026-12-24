@@ -6346,6 +6346,33 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-nuqs-M4 | src/bots/manage.ts | listed the shipped skill without the mark for new bots | test/connection/bot-admin.test.ts: GET /v1/bots/options answers the agents, the default folder and the skills |
 | 261223-nuqs-M5 | desktop/src/logic/botform.ts | started the New bot form with no skill ticked | desktop/test/logic/botform.test.ts: the skills the server marks for a new bot are ticked, go with Create |
 | 261223-nuqs-M6 | skills/start-project/SKILL.md | gave the skill a name that is not a skill name | test/bots/manage.test.ts: it reads as a skill whose description a list shows whole |
+| 261223-zyde-M1 | desktop/src/logic/applinks.ts | read an address with a query or more path after its id | desktop/test/logic/applinks.test.ts: anything that is not exactly an address names no page |
+| 261223-zyde-M2 | desktop/src/logic/applinks.ts | left a link that opens nothing as a link | desktop/test/logic/applinks.test.ts: stays when its page opens here, and is its words when it does not |
+| 261223-zyde-M3 | desktop/app/taskchip.tsx | did not read a text for links of its own | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M4 | desktop/app/chat.tsx | did nothing on a press of a link | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M5 | desktop/app/App.tsx | gave a page that a link opened no way back | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M6 | desktop/app/App.tsx | did not take a linked page back with Escape | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M7 | desktop/app/App.tsx | kept the way back when the sidebar chose the same page | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M8 | desktop/app/pages.tsx | lost the way back after a task opened from a linked project | desktop/app/App.test.tsx: a press on a link in a message opens the page with the way back |
+| 261223-zyde-M9 | ios/app/pagelinks.ts | gave the phone every section of Settings | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |
+| 261223-zyde-M10 | ios/app/transcript.tsx | did nothing on a press of a link | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |
+| 261223-zyde-M11 | src/connection/telegram/format.ts | showed the address of a link with no words | test/connection/telegram/format.test.ts: a link to a page of the apps is its words alone |
+| 261223-zyde-M12 | src/connection/telegram/format.ts | kept the address in the plain send | test/connection/telegram/format.test.ts: a link to a page of the apps is its words alone |
+| 261223-zyde-M13 | desktop/src/logic/applinks.ts | left Fonts out of the phone's sections | ios/app/taskchip.test.tsx: a press on a link in a message opens the page above the chat with the way back |
+| 261223-zyde-M14 | desktop/src/logic/settingspage.ts | called a section the server has not told of absent | desktop/test/logic/settingspage.test.ts: whether a section is there |
+| 261223-zyde-M15 | desktop/app/settings.tsx | showed Theme while a linked section was not known yet | desktop/app/App.test.tsx: a link to a section the app has not asked the server about is a link |
+| 261223-zyde-M16 | desktop/app/App.tsx | left a link to an absent section a link | desktop/app/App.test.tsx: a section that turns out to be absent |
+| 261223-zyde-M17 | desktop/app/settings.tsx | did not learn that the server has no Agents section | desktop/app/App.test.tsx: a section that turns out to be absent |
+| 261223-zyde-M18 | desktop/app/settings.tsx | kept an absent section open in a narrow window | desktop/app/App.test.tsx: a section that turns out to be absent |
+| 261223-zyde-M19 | desktop/app/settings.tsx | led Back from a linked section to the list, not the chat | desktop/app/App.test.tsx: in a narrow window one press on Back |
+| 261223-zyde-M20 | desktop/app/settings.tsx | put the list of sections out of reach of a linked section | desktop/app/App.test.tsx: in a narrow window one press on Back |
+| 261223-zyde-M21 | ios/app/pagelinks.ts | dropped the section a link named on the phone | ios/app/taskchip.test.tsx: a link to a section of Settings opens the page scrolled to that section |
+| 261223-zyde-M22 | desktop/src/logic/sectionfacts.ts | took an answer of the server before | desktop/test/logic/sectionfacts.test.ts: is told section by section, and forgotten with the server |
+| 261223-zyde-M23 | desktop/src/logic/workernodes.ts | did not say that a server has no worker nodes route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it |
+| 261223-zyde-M24 | desktop/src/logic/setup.ts | did not say that a server has no agents route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it |
+| 261223-zyde-M25 | desktop/src/logic/editor.ts | showed the editors again after a read that changed nothing, so their rows were made anew under a press | desktop/test/logic/editor.test.ts: a read that finds what is shown already shows nothing again: the rows under a press stay |
 | 261223-7kjg-M15 | desktop/app/firstbot.ts | named the first bot in English whatever the app's language | desktop/app/setup.test.tsx: in Chinese the first bot's card holds 助手, and Create sends that name |
 | 261223-7kjg-M16 | desktop/app/App.tsx | left the first bot's form on its agent when the logins changed | desktop/app/setup.test.tsx: an agent that logs in above the first while the card shows becomes the card's agent, and the typed name stays |
 | 261223-abgp-M1 | desktop/src/logic/botform.ts | kept the access the earlier agent forced instead of the new agent's default | desktop/test/logic/botform.test.ts: another agent takes its own access unless the person chose one, which stays where the agent offers it |
+| 261223-zyde-M26 | desktop/src/logic/tailnetpage.ts | did not say that a server has no tailnet route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it; another failure says nothing |
+| 261223-zyde-M27 | desktop/src/logic/setup.ts | took an old 404 of the agents after a newer good read | desktop/test/logic/sectionfacts.test.ts: a 404 that comes after a newer good read says nothing of the agents |

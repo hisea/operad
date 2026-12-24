@@ -143,3 +143,67 @@ test("a change the server names reads the task of a chip again, and the chip sho
   await clockOf(app).runFor(61_000);
   await app.waitUntil(() => app.accessibility(`id:chip:${ID}`)?.label === `${ID}, Done`);
 });
+
+// A link in a message to a page of the app (261223-zyde).
+test("a press on a link in a message opens the page above the chat with the way back; a page the phone has not is words", async () => {
+  const w = world();
+  const text = [
+    "[the theme](operad://open/settings/theme)",
+    "[the text size](operad://open/settings/fonts)",
+    "[that project](operad://open/projects/p1)",
+    "[what waits](operad://open/inbox)",
+    "[your agents](operad://open/settings/agents) and [a gone one](operad://open/projects/none)",
+    `[the site](https://example.com) and ${ID}`,
+  ].join("\n\n");
+  w.chats["chat-b1"] = chatOf("chat-b1", "bot", "b1", [agent("m2", text)]);
+  const app = await openBot(w);
+  await app.waitFor("text:your agents and a gone one");
+  // Those the phone opens nothing by are words, drawn as the words beside them; a link is drawn as one.
+  const drawn = (words: string): string => JSON.stringify(app.spanStyle(`text:${words}`));
+  expect(drawn("your agents")).toBe(drawn("and a"));
+  expect(drawn("a gone one")).toBe(drawn("and a"));
+  expect(drawn("the theme")).not.toBe(drawn("and a"));
+
+  // The phone's Fonts section is its text size.
+  await app.press("text:the text size");
+  await app.waitFor("id:section:fonts");
+  expect(app.accessibility("id:back")?.label).toContain("Main");
+  await app.press("id:back");
+  await app.waitFor("id:draft");
+
+  await app.press("text:the theme");
+  await app.waitFor("id:settings");
+  expect(app.accessibility("id:back")?.label).toContain("Main");
+  await app.press("id:back");
+  await app.waitFor("id:draft");
+
+  await app.press("text:that project");
+  await app.waitFor("id:page:project");
+  expect(app.accessibility("id:back")?.label).toContain("Main");
+  await app.press("id:back");
+  await app.waitFor("id:draft");
+
+  await app.press("text:what waits");
+  await app.waitFor("id:back");
+  expect(app.shows("id:inbox")).toBe(true);
+  await app.press("id:back");
+  await app.waitFor("id:draft");
+});
+
+// The section a link names goes with it into the Settings page (261223-zyde).
+test("a link to a section of Settings opens the page scrolled to that section", async () => {
+  const w = world();
+  w.chats["chat-b1"] = chatOf("chat-b1", "bot", "b1", [agent("m2", `[the text size](operad://open/settings/fonts)\n\n${ID}`)]);
+  const app = await openPhone("./tab-check.tsx", w, { clock: { time: NOW }, height: 500 });
+  await app.waitFor("id:inbox");
+  await app.press("id:go:bots");
+  await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
+  await app.waitFor("text:the text size");
+  await app.press("text:the text size");
+  await app.waitFor("id:section:fonts");
+  const top = (): number => app.layout("id:settings-scroll")?.y ?? Number.NaN;
+  await app.waitUntil(() => app.layout("id:section:fonts")?.y === top());
+  // The sections above are out of sight over it.
+  expect(app.layout("id:section:language")?.y ?? 0).toBeLessThan(top());
+});

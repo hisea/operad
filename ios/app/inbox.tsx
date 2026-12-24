@@ -22,8 +22,9 @@ import { clock, type Connection } from "./connection";
 import { isHeld } from "../../desktop/app/taskbook";
 import { Feed } from "./feed";
 import type { WikiPlace } from "../../desktop/src/logic/phonewiki";
+import type { Section } from "../../desktop/src/logic/settingspage";
 import { Checks } from "./checks";
-import { GroupHeading, IdPill, PageHeader, ReconnectingLine, rowName } from "./ui";
+import { GroupHeading, IdPill, PageHeader, ReconnectingLine, rowName, type PageBack } from "./ui";
 
 /** What a row opens: the page of a task, or of the chat of a question. */
 export interface Opened {
@@ -51,6 +52,10 @@ export interface Opened {
   readonly botSettings?: boolean;
   /** The New bot page (./botnew.tsx), which is no chat. */
   readonly botNew?: boolean;
+  /** Settings or the Inbox above a chat, from a link in a message; neither is a chat. */
+  readonly appPage?: "settings" | "inbox";
+  /** The section of Settings the link named: the page opens scrolled to it. */
+  readonly section?: Section;
   /** A page of the wiki (./wiki.tsx), which is no chat. */
   readonly wiki?: WikiPlace;
 }
@@ -158,7 +163,7 @@ function WorkingRow(props: { readonly task: TaskSummary; readonly last: boolean;
   );
 }
 
-export function InboxPage(props: { readonly connection: Connection; readonly onOpen: (opened: Opened) => void }) {
+export function InboxPage(props: { readonly connection: Connection; readonly onOpen: (opened: Opened) => void; readonly back?: PageBack }) {
   const connection = props.connection;
   const items = (): readonly InboxItem[] => inboxItems(connection.inbox());
   const empty = computed(() => connection.loaded() && items().length === 0);
@@ -247,7 +252,7 @@ export function InboxPage(props: { readonly connection: Connection; readonly onO
 
   return (
     <View testID="inbox" class="flex-1 bg-sheet">
-      <PageHeader title={WORDS.inbox} />
+      <PageHeader title={WORDS.inbox} back={props.back} />
       {() => (away() ? <ReconnectingLine text={WORDS.reconnecting} /> : null)}
       <Scroll testID="inbox-list" class="flex-1" contentClass="gap-[22px] px-3 pb-6" keyboardShouldPersistTaps="handled">
         {() =>

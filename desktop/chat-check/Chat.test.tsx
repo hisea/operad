@@ -2529,10 +2529,15 @@ test("while a reply runs and the field is empty the button is Stop; two presses 
   const { app, named } = await openChat(w);
   // A second press while the stop is asked for: from inside the answer.
   const seen = { stops: -1, stillStop: false };
+  // The press that asks can be done before the answer's own press is: the test goes on only when the answer is made,
+  // or its wait for Send runs beside that press.
+  let answered = (): void => undefined;
+  const answer = new Promise<void>((done) => (answered = done));
   w.answers["stopChat"] = async () => {
     await app.press("id:stop");
     seen.stops = named("stopChat").length;
     seen.stillStop = app.shows("id:stop");
+    answered();
     return { value: { chat: "chat-task-aaaa", stopped: true } };
   };
   await app.waitFor("id:stop");
@@ -2545,6 +2550,7 @@ test("while a reply runs and the field is empty the button is Stop; two presses 
   await app.clear("id:draft");
   await app.waitFor("id:stop");
   await app.press("id:stop");
+  await answer;
   await app.waitFor("id:send");
   expect(seen).toEqual({ stops: 1, stillStop: true });
   expect(app.shows("id:stop")).toBe(false);

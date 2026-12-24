@@ -50,23 +50,31 @@ import { AskButton, type AskedBot } from "./askbutton";
 import { putAbout } from "./askbot";
 import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge, closeOnReset } from "./ui";
 import { itemTime } from "../src/logic/phoneinbox";
+import type { Section } from "../src/logic/settingspage";
 
+/** `from` on a page that a link in a message opened: the way back to where it was pressed. */
 export type ChatOrigin =
-  | { readonly page: "inbox" }
+  | { readonly page: "inbox"; readonly from?: ChatOrigin }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
-  | { readonly page: "project"; readonly project: string; readonly name: string }
-  | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
+  | { readonly page: "project"; readonly project: string; readonly name: string; readonly from?: ChatOrigin }
+  | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string; readonly from?: ChatOrigin }
   | { readonly page: "topic"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly page: "task"; readonly chat: string; readonly title: string; readonly from?: ChatOrigin };
 
 export type RiskKind = "close" | "failedChecks";
 
+/** The way back a page shows when a link in a message opened it. */
+export interface Back {
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
 export type Route =
-  | { readonly page: "inbox" }
+  | { readonly page: "inbox"; readonly from?: ChatOrigin }
   | { readonly page: "projects" }
   | { readonly page: "bots" }
-  | { readonly page: "project"; readonly project: string; readonly name: string }
-  | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
+  | { readonly page: "project"; readonly project: string; readonly name: string; readonly from?: ChatOrigin }
+  | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string; readonly from?: ChatOrigin }
   /** The New bot page on the sheet; `back` is where the person was, which Cancel goes back to. */
   | { readonly page: "botnew"; readonly back: Route }
   /** A bot's settings, from the bar of its chat or the skills menu of its message field; `section` is where the page opens. */
@@ -81,9 +89,9 @@ export type Route =
   | { readonly page: "scheduled"; readonly task: string; readonly project?: string; readonly bot?: string }
   | { readonly page: "terminal" }
   /** The wiki, the knowledge base the bots write: read here, never changed. */
-  | { readonly page: "wiki" }
-  /** `section`: the page opens at Editor, from a press of the task's button with no editor chosen. */
-  | { readonly page: "settings"; readonly section?: "editor" }
+  | { readonly page: "wiki"; readonly from?: ChatOrigin }
+  /** `section`: the page opens there, from a link in a message or a press of the task's button with no editor chosen. */
+  | { readonly page: "settings"; readonly section?: Section; readonly from?: ChatOrigin }
   | { readonly page: "server" };
 
 export interface PageProps {
@@ -99,6 +107,8 @@ export interface PageProps {
   readonly onConnectionChange?: (state: FollowState) => void;
   /** A question of an opened chat was answered or ended: the inbox the app holds loses it at once. */
   readonly onQuestionClosed?: (chat: string, question: string) => void;
+  /** Set when a link in a message opened the page. */
+  readonly back?: Back;
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
@@ -280,6 +290,12 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
   );
 }
 
+/** The way back of a page a link opened, as a task's chat shows it; nothing on a page reached otherwise. */
+export function LinkBack(props: { readonly back: Back | undefined; readonly edge?: ToolbarEdge }) {
+  const back = untracked(() => props.back);
+  return back === undefined ? null : <BackButton label={back.label} onPress={back.onPress} {...(props.edge === undefined ? {} : { edge: props.edge })} />;
+}
+
 /** Breadcrumb in a task toolbar: `project / id`, the id a pill that copies it and a Tab stop. */
 export function TaskBreadcrumb(props: { readonly owner: string; readonly id: string }) {
   return (
@@ -364,6 +380,8 @@ export function ListColumn(props: {
   readonly heading: string;
   readonly count?: number | (() => number);
   readonly action?: JSX.Element;
+  /** The way back, before the heading. */
+  readonly back?: Back | undefined;
   readonly children?: JSX.Element;
   /** The children are a list that scrolls itself. */
   readonly bare?: boolean;
@@ -380,6 +398,7 @@ export function ListColumn(props: {
       style={isNarrow() ? undefined : { width: width() }}
     >
       <View testID="list-head" class="h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*8)] px-[calc(var(--u)*20)]">
+        <LinkBack back={props.back} />
         <Text role="header" class="text-(length:--fs-ui-15) leading-5 font-semibold text-ink">
           {props.heading}
         </Text>
@@ -1569,7 +1588,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     { equals: (before, next) => JSON.stringify(before) === JSON.stringify(next) },
   );
   const list = (): JSX.Element => (
-    <ListColumn heading={WORDS.inbox} count={items().length} bare sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
+    <ListColumn heading={WORDS.inbox} back={props.back} count={items().length} bare sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
       <RowList
         loaded={layout}
         onRetry={() => {
@@ -1712,7 +1731,10 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
             <Sheet>
               <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*32)] pt-[calc(var(--u)*24)] pb-[calc(var(--u)*32)]">
                 <View testID="inbox-empty" class="w-full max-w-[1120px] self-center">
-                  <Title text={WORDS.inbox} />
+                  <View class="flex-row items-center gap-[calc(var(--u)*10)]">
+                    <LinkBack back={props.back} />
+                    <Title text={WORDS.inbox} />
+                  </View>
                   <Text class="mt-[calc(var(--u)*8)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-15) leading-6 text-mid">{WORDS.inboxEmpty}</Text>
                   {() => {
                     const current = statusBanner();
@@ -1764,6 +1786,8 @@ export function TasksPage(
   props: PageProps & {
     readonly project?: string;
     readonly bot?: string;
+    /** Where `back` leads, so that the way there is kept when a task opened from this page comes back to it. */
+    readonly backTo?: ChatOrigin;
     /** The bots a project's page can ask; undefined until the list is read. */
     readonly bots?: () => readonly AskedBot[] | undefined;
     readonly onNewBot?: () => void;
@@ -1945,7 +1969,7 @@ export function TasksPage(
   // The page of a task opened here goes back to this one, by its name.
   const from = (): ChatOrigin =>
     project !== undefined
-      ? { page: "project", project, name: projectName() }
+      ? { page: "project", project, name: projectName(), ...(props.backTo === undefined ? {} : { from: props.backTo }) }
       : { page: "tasks", ...(props.bot === undefined ? {} : { bot: props.bot }) };
 
   // Whether a project has no task in any state (a scheduled one is a task), which no one filter's list can say.
@@ -1982,6 +2006,7 @@ export function TasksPage(
       >
         <View class="w-full max-w-[1120px] self-center">
           <View class="flex-row flex-wrap items-center gap-[calc(var(--u)*20)]">
+            <LinkBack back={props.back} />
             <Title text={project !== undefined ? projectName() : ownerName === undefined ? WORDS.tasks : `${WORDS.tasks} · ${ownerName}`} />
             <View class="flex-1" />
             {/* The button stands nearer the pills than the title does (board ProjectTasks). */}

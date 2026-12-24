@@ -19,6 +19,36 @@ function escapeAttribute(text: string): string {
   return escapeHtml(text).replace(/"/g, "&quot;");
 }
 
+/**
+ * A link to a page of the apps (`operad://open/…`, and any other address of operad's own but the pairing link's):
+ * Telegram opens nothing by it, so it is its words alone.
+ */
+const APP_LINK = /!?\[([^\]\n]*)\]\(operad:(?!\/\/pair[?)])[^)\s]*\)/gi;
+
+/** The Markdown of a piece without those addresses, outside code, for the send as plain text. */
+function withoutAppAddresses(markdown: string): string {
+  let marker: string | undefined;
+  return markdown
+    .split("\n")
+    .map((line) => {
+      const match = FENCE.exec(line);
+      if (marker !== undefined) {
+        if (match !== null && closesFence(match, marker)) marker = undefined;
+        return line;
+      }
+      if (match !== null) {
+        marker = match[1];
+        return line;
+      }
+      // Every other part is a code span, which stays as written.
+      return line
+        .split(/(`[^`\n]+`)/)
+        .map((part, at) => (at % 2 === 1 ? part : part.replace(APP_LINK, "$1")))
+        .join("");
+    })
+    .join("\n");
+}
+
 /** Inline Markdown of one line as Telegram HTML. */
 function inline(text: string): string {
   const parts: string[] = [];
@@ -27,6 +57,7 @@ function inline(text: string): string {
     return `\u0000${parts.length - 1}\u0000`;
   };
   let work = text.replace(/`([^`\n]+)`/g, (_m, code: string) => hold(`<code>${escapeHtml(code)}</code>`));
+  work = work.replace(APP_LINK, (_m, label: string) => hold(escapeHtml(label)));
   work = work.replace(/!?\[([^\]\n]*)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) =>
     /^(https?:|tg:|mailto:)/i.test(url)
       ? hold(`<a href="${escapeAttribute(url)}">${escapeHtml(label.length === 0 ? url : label)}</a>`)
@@ -162,7 +193,7 @@ export function telegramChunks(markdown: string, limit = CHUNK_TARGET): readonly
     if (html.length > TELEGRAM_MAX_CHARS && limit > 64) {
       out.push(...telegramChunks(piece, Math.floor(limit / 2)));
     } else if (html.length > 0) {
-      out.push({ html, plain: piece.slice(0, TELEGRAM_MAX_CHARS) });
+      out.push({ html, plain: withoutAppAddresses(piece).slice(0, TELEGRAM_MAX_CHARS) });
     }
   }
   return out;

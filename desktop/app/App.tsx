@@ -29,16 +29,20 @@ import { Answers, CoalescedRead, touchesInbox, touchesProjects } from "../src/lo
 import { changes, readClock } from "./changes";
 import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "./taskbook";
 import { closeWindow, showWindow, startMenuBar } from "./menubar";
-import { startNotifications } from "./notifications";
+import { notificationsListed, startNotifications } from "./notifications";
 import { startUpdates } from "./updates";
 import { BotSettingsPage, NewBotPage } from "./botform";
 import { ChatPage } from "./chat";
-import { InboxPage, isNarrow, TasksPage, type ChatOrigin, type Route } from "./pages";
+import { InboxPage, isNarrow, TasksPage, type Back, type ChatOrigin, type Route } from "./pages";
+import type { AppPage } from "../src/logic/applinks";
+import { knowPages, type PageTarget } from "./pagebook";
+import { forgetSections, sectionLearner, serverSections } from "./sectionfacts";
+import { sectionPresence } from "../src/logic/settingspage";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
 import { editorCalls, mayAsk, prepareBundledServer, readGroupsOpen, readListWidth, readSetupDone, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSetupDone, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
-import { editorCallsWith } from "./editor";
+import { editorCallsWith, editorListed } from "./editor";
 import { dropFirstBot, firstBot, followFirstBot } from "./firstbot";
 import { SetupPage } from "./setup";
 import { SidebarGroup, type GroupItem } from "./sidebargroup";
@@ -53,7 +57,7 @@ import { loadFonts } from "./fontchoice";
 import { keepRunning, KeepRunningQuestion, keepRunningState } from "./keeprunning";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
-import { loadAppIcon } from "./appicon";
+import { appIconListed, loadAppIcon } from "./appicon";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
@@ -379,6 +383,29 @@ changes.subscribe((change) => {
 });
 changes.onLive = (live) => menuBar.setLive(live);
 
+/** Where a link in a message leads: a project or a bot that is there, and a page this computer's app has. */
+function targetOfPage(page: AppPage): PageTarget | undefined {
+  if (page.page === "project") {
+    const found = projects().find((item) => item.id === page.project);
+    return found === undefined ? undefined : { page: "project", project: found.id, name: found.name ?? found.id, chat: found.chat };
+  }
+  if (page.page === "bot") {
+    const found = bots().find((item) => item.id === page.bot);
+    return found === undefined ? undefined : { page: "bot", bot: found.id, name: found.name, chat: found.chat };
+  }
+  if (page.page === "settings" && page.section !== undefined && sectionPresence(page.section, serverSections(), { notifications: notificationsListed, appIcon: appIconListed, editor: editorListed }) === "absent") return undefined;
+  return page;
+}
+
+knowPages(targetOfPage);
+
+/** The way back of a page that a link in a message opened; a chat has its own, from its `from`. */
+function backOf(now: Route, go: (route: Route) => void): Back | undefined {
+  if (now.page !== "inbox" && now.page !== "project" && now.page !== "bot" && now.page !== "wiki" && now.page !== "settings") return undefined;
+  const from = now.from;
+  return from === undefined ? undefined : { label: originLabel(from), onPress: () => go(originRoute(from)) };
+}
+
 function ownerName(owner: Owner): string {
   if (owner.type === "project") {
     const found = projects().find((item) => item.id === owner.id);
@@ -469,14 +496,22 @@ async function connect(start: () => Promise<ServerState | undefined>): Promise<v
     setupFor = undefined;
     dropFirstBot();
     agents.set(undefined);
+    forgetSections();
     loginTerminal.set(undefined);
     forgetTasks();
   }
   untracked(agentList)?.drop();
-  agentList.set(now === undefined ? undefined : new AgentList(now, (list) => {
-    agents.set(list);
-    followFirstBot(untracked(setupAgentRows) ?? []);
-  }));
+  if (now === undefined) agentList.set(undefined);
+  else {
+    const learn = sectionLearner();
+    const list = new AgentList(now, (read) => {
+      agents.set(read);
+      followFirstBot(untracked(setupAgentRows) ?? []);
+      learn("agents", read.agents.some((agent) => agent.state !== undefined));
+    });
+    list.missing = () => learn("agents", false);
+    agentList.set(list);
+  }
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);
   const key = setupServer(state);
@@ -586,7 +621,9 @@ function sameRoute(a: Route, b: Route): boolean {
 function openPage(target: Route): void {
   streamReconnecting.set(false);
   // Rename from a menu opens the title's field also on the topic that is already open.
-  if (sameRoute(route(), target) && !(target.page === "topic" && target.rename === true)) {
+  // A page a link opened, chosen in the sidebar, is that page without the way back.
+  const linked = backOf(route(), openPage) !== undefined;
+  if (!linked && sameRoute(route(), target) && !(target.page === "topic" && target.rename === true)) {
     pageReset.update((count) => count + 1);
     return;
   }
@@ -838,6 +875,7 @@ function Page(props: { readonly client: OperadClient }) {
         botChat={() => botChatOf(bot)}
         route={route}
         ofThisBot={(next) => botOfRoute(next) === bot}
+        backOf={(now) => backOf(now, go)}
         topics={() => topicsOf(bot)}
         reloadTopics={() => topicsReader.request()}
         reset={pageReset}
@@ -866,6 +904,8 @@ function Page(props: { readonly client: OperadClient }) {
   function other(): JSX.Element {
         const now = route();
         if (botOfRoute(now) !== undefined) return <View />;
+        const back = backOf(now, go);
+        const linkBack = back === undefined ? {} : { back };
         if (now.page === "inbox" && setupShown()) {
           return (
             <SetupPage
@@ -885,13 +925,14 @@ function Page(props: { readonly client: OperadClient }) {
           return (
             <InboxPage
               {...common}
+              {...linkBack}
               onRead={(inbox) => held.give(inbox)}
               tickets={held}
               openLogin={openLogin}
             />
           );
         }
-        if (now.page === "project") return <TasksPage {...common} project={now.project} bots={askedBots} onNewBot={openNewBot} />;
+        if (now.page === "project") return <TasksPage {...common} {...linkBack} {...(now.from === undefined ? {} : { backTo: now.from })} project={now.project} bots={askedBots} onNewBot={openNewBot} />;
         if (now.page === "tasks" || now.page === "projects" || now.page === "bots") {
           const scope: { readonly project?: string; readonly bot?: string } = now.page === "tasks" ? now : {};
           return (
@@ -968,6 +1009,7 @@ function Page(props: { readonly client: OperadClient }) {
         if (now.page === "wiki") {
           return (
             <WikiPage
+              {...linkBack}
               client={props.client}
               reset={pageReset}
               sidebarClosed={isSidebarClosed}
@@ -980,6 +1022,7 @@ function Page(props: { readonly client: OperadClient }) {
         }
         if (now.page === "settings") return (
           <SettingsPage
+            {...linkBack}
             client={props.client}
             computer={() => computerOf(server())}
             connected={isConnected}
@@ -1016,6 +1059,17 @@ function Main() {
   void loadListWidth();
   void prepareBundledServer();
   void connect(async () => session.start(await mayAsk()));
+  // The keys that take a chat back take back a page a link opened too.
+  effect(() => {
+    const back = backOf(route(), (next) => route.set(next));
+    if (back === undefined) return undefined;
+    const unbindEsc = keymap.bind("escape", back.onPress);
+    const unbindCmdBracket = keymap.bind("mod+[", back.onPress);
+    return () => {
+      unbindEsc();
+      unbindCmdBracket();
+    };
+  });
   // Before the page's own keys and the terminal's: a shell does not get this combination.
   keymap.bind({ "cmd+shift+p": toggleCommands, "ctrl+shift+p": toggleCommands }, { when: "always" });
   const commands = popupPresence(commandsOpen);

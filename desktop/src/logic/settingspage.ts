@@ -17,6 +17,33 @@ export function listedSections(tailnet: boolean, nodes = false, notifications = 
   return SECTIONS.filter((section) => (section !== "tailnet" || tailnet) && (section !== "nodes" || nodes) && (section !== "notifications" || notifications) && (section !== "appIcon" || appIcon) && (section !== "agents" || agents) && (section !== "editor" || editor));
 }
 
+/** The sections that depend on the server: whether it has each, and undefined while it has not been asked or has not answered. */
+export interface ServerSections {
+  readonly tailnet: boolean | undefined;
+  readonly agents: boolean | undefined;
+  readonly nodes: boolean | undefined;
+}
+
+/** The sections that depend on the app itself, which it knows at once. */
+export interface AppSections {
+  readonly notifications: boolean;
+  readonly appIcon: boolean;
+  readonly editor: boolean;
+}
+
+export type SectionPresence = "there" | "absent" | "unknown";
+
+/**
+ * Whether a section is in the list: what a link to it in a message and the settings page itself both go by. It is
+ * unknown when the list depends on what the server has not told yet.
+ */
+export function sectionPresence(section: Section, server: ServerSections, app: AppSections): SectionPresence {
+  const listed = (untold: boolean): boolean =>
+    listedSections(server.tailnet ?? untold, server.nodes ?? untold, app.notifications, app.appIcon, server.agents ?? untold, app.editor).includes(section);
+  if (listed(false)) return "there";
+  return listed(true) ? "unknown" : "absent";
+}
+
 export const SECTION_WORDS: Readonly<Record<Section, string>> = {
   get language() {
     return WORDS.language;

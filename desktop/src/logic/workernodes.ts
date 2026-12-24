@@ -3,7 +3,7 @@
 // which deletes the node's key on the server and drops its connection at once.
 // The list is read when the page opens, when the stream reconnects, and after
 // a removal; a server that does not know the route leaves the section out.
-import type { OperadClient, WorkerNode } from "../api/operad-api";
+import { OperadApiError, type OperadClient, type WorkerNode } from "../api/operad-api";
 import { Answers } from "./changes";
 import { messageOf } from "./host";
 import { ago } from "./steps";
@@ -48,6 +48,8 @@ export class WorkerNodes {
   private view: NodesView = { rows: undefined, removing: undefined, refusal: undefined };
   private nodes: readonly WorkerNode[] = [];
   private readonly answers = new Answers();
+  /** Told when the server does not know the route. */
+  missing: () => void = () => undefined;
 
   constructor(
     private readonly client: NodesClient,
@@ -80,8 +82,10 @@ export class WorkerNodes {
       if (!this.answers.accept(ticket)) return;
       this.nodes = listed.nodes;
       this.show();
-    } catch {
-      // The list stays as it was; the next open or reconnection reads it again.
+    } catch (error) {
+      // A server that does not know the route has no node. After any other failure the list stays as it was, and the
+      // next open or reconnection reads it again.
+      if (error instanceof OperadApiError && error.status === 404 && this.answers.accept(ticket)) this.missing();
     }
   }
 

@@ -9,10 +9,12 @@ import { Button as BaseButton, ContextMenu, MenuItem, TextView } from "nsh/base"
 import type { TextViewDocument } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { TaskSummary } from "../src/api/operad-api";
+import { readAddress, withPageLinks } from "../src/logic/applinks";
 import { visibleCheck } from "../src/logic/steps";
 import { checkMarkSource, copyId, copyMark } from "../src/logic/taskid";
 import { candidateIds, CHIP_NODE, chipFace, chipLabel, copyMarkSource, withChips } from "../src/logic/taskchip";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
+import { pageTarget, type PageTarget } from "./pagebook";
 import { shadow } from "./raised";
 import { endedAgainOf, heldTask, isHeld } from "./taskbook";
 import { TIMERS } from "./taskid";
@@ -29,30 +31,53 @@ export interface ChipEnv {
   readonly unknown?: () => void;
   /** A finger and no pointer (the phone): a tap anywhere on the chip opens the task, a long press copies the id. */
   readonly touch?: boolean;
+  /** Opens the page a link names (./pagebook.ts), with the way back to this page. With none, such a link is its words. */
+  readonly openPage?: (target: PageTarget) => void;
 }
 
 /** How often chips were made, their steps drawn and a text read for chips, for a check of the page to count: an event of a reply makes no earlier chip again, and an event of a task draws the steps of its chips only. */
 export const chipBuilds = { chips: 0, steps: 0, read: 0 };
 
+/** The documents that have a chip in them: the phone's text with one is not selectable. */
+const chippedOnes = new WeakSet<TextViewDocument>();
+
+export function holdsChips(document: TextViewDocument): boolean {
+  return chippedOnes.has(document);
+}
+
 /**
- * A message's text as a read document with a chip in place of each id the app holds; undefined when it has none, and
- * the text is shown as it is. Whether an id is held is a signal of its own that changes once: a change of a task makes
- * no reading of any text. Both apps read their chats' text with it.
+ * A message's text as a read document, when it is not to be shown as it is: with a chip in place of each id the app
+ * holds, and a link of operad's own that opens no page here as its words (../src/logic/applinks.ts). Whether an id is
+ * held is a signal of its own that changes once: a change of a task makes no reading of any text. Both apps read their
+ * chats' text with it.
  */
 export function chippedDocument(text: () => string, streaming: boolean, env: ChipEnv | undefined): () => TextViewDocument | undefined {
   return computed((): TextViewDocument | undefined => {
-    if (env === undefined) return undefined;
     const now = text();
+    const linked = /operad:/i.test(now);
+    if (env === undefined && !linked) return undefined;
     // A reconnection makes every open text ask once more for the ids it still does not know.
-    endedAgainOf();
-    const document = TextView.parse(now, { streaming }, []);
+    if (env !== undefined) endedAgainOf();
+    const parsed = TextView.parse(now, { streaming }, []);
+    const document = linked ? withPageLinks(parsed, (page) => env?.openPage !== undefined && pageTarget(page) !== undefined) : parsed;
+    const changed = document === parsed ? undefined : document;
+    if (env === undefined) return changed;
     const ids = candidateIds(document);
     const held = new Set(ids.filter((id) => isHeld(id)));
     if (held.size < ids.length) untracked(() => env.unknown?.());
-    if (held.size === 0) return undefined;
+    if (held.size === 0) return changed;
     chipBuilds.read += 1;
-    return withChips(document, (id) => held.has(id));
+    const chipped = withChips(document, (id) => held.has(id));
+    chippedOnes.add(chipped);
+    return chipped;
   });
+}
+
+/** A press on a link: opens the page it names, when it is an address of the table and the app has that page now. */
+export function pressPageLink(url: string, env: ChipEnv | undefined): void {
+  const page = readAddress(url);
+  const target = page === undefined ? undefined : untracked(() => pageTarget(page));
+  if (target !== undefined) env?.openPage?.(target);
 }
 
 /** What draws the chips of such a document. */
