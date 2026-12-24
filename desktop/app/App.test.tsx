@@ -481,6 +481,7 @@ async function openApp(
   w: World,
   options: {
     readonly width?: number;
+    readonly height?: number;
     readonly colorScheme?: "light" | "dark";
     readonly time?: number;
     readonly platform?: "macos" | "linux" | "windows";
@@ -497,7 +498,7 @@ async function openApp(
     platform: options.platform ?? "macos",
     // The window as the design draws it (1280 × 800); narrower than 900 is the narrow window.
     width: options.width ?? 1280,
-    height: 800,
+    height: options.height ?? 800,
     colorScheme: options.colorScheme ?? "light",
     ...(options.reducedMotion === undefined ? {} : { reducedMotion: options.reducedMotion }),
     clock: options.time === undefined ? {} : { time: options.time },
@@ -2314,6 +2315,20 @@ test("a question with rows is in Chinese where the words are approved, and the a
   await app.press("id:choice:q1:1");
   await app.waitUntil(() => w.answers.length === 1);
   expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "Don't add" });
+});
+
+test("a command question of a bot's chat offers to allow all in the chat, in the language in use, and sends the server's label", async () => {
+  const w = speaking("zh-Hans");
+  const choices = [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }];
+  w.inbox = [{ kind: "question", chat: "bot-ada", question: { id: "q1", text: "Run this command? pwd", askedAt: 1, freeText: true, choices } }];
+  const app = await openApp(w, { languages: ["en-US"] });
+  await app.waitFor("id:question-card:q1");
+  expect(app.shows("id:choice:q1:0 >> text:allow_once")).toBe(true);
+  expect(app.shows("id:choice:q1:1 >> text:这个对话里都允许")).toBe(true);
+  expect(app.shows("id:choice:q1:2 >> text:reject_once")).toBe(true);
+  await app.press("id:choice:q1:1");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "Allow all in this chat" });
 });
 
 test("opening a task from the menu bar marks Inbox in the sidebar and shows Back to Inbox", async () => {
@@ -11289,4 +11304,119 @@ test("an empty Main chat says the bot is ready with three rows; a press starts a
   expect(w.sent.get("chat-b1")).toBeUndefined();
   await app.press("id:send");
   await app.waitFor("id:first-chat", { state: "gone" });
+});
+
+const SMALL = { width: 900, height: 500 };
+
+const changed = (sign: string): string => Array.from({ length: 40 }, (_, at) => `${sign}   "line-${at}": true,`).join("\n");
+
+/** The longest questions the server asks, each with the ids of what answers it. */
+const LONG_QUESTIONS = [
+  {
+    name: "a settings change with 40 lines of each side",
+    question: {
+      id: "q1",
+      text: `Change .operad/project.json of alpha?\n\n${changed("-")}\n${changed("+")}`,
+      askedAt: 1,
+      choices: [{ label: "Apply" }, { label: "Do not apply" }],
+    },
+    answers: ["id:choice:q1:0", "id:choice:q1:1"],
+  },
+  {
+    name: "an add_project question with a long settings file",
+    question: {
+      ...ADD_QUESTION,
+      details: [...ADD_QUESTION.details.slice(0, 3), { label: ".operad/project.json", value: changed(" ") }],
+    },
+    answers: ["id:choice:q1:0", "id:choice:q1:1", "id:answer:q1", "id:submit-answer:q1"],
+  },
+  {
+    name: "a command question with its three choices",
+    question: {
+      id: "q1",
+      text: `Run this command?\n\n${changed("")}`,
+      askedAt: 1,
+      freeText: true,
+      choices: [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }],
+    },
+    answers: ["id:choice:q1:0", "id:choice:q1:1", "id:choice:q1:2", "id:answer:q1", "id:submit-answer:q1"],
+  },
+];
+
+/** The Inbox of `askedWorld` asks `question` instead. */
+function askInstead(w: World, question: unknown): void {
+  w.inbox = [{ kind: "question", chat: "chat-t2", question, task: task("t2", "working", { title: "Keep going", step: "work" }) }];
+}
+
+/** The two places a question stands at the foot: under an Inbox item, and in the opened chat. */
+const FEET = ["the Inbox", "a chat"] as const;
+
+for (const foot of FEET) {
+  for (const long of LONG_QUESTIONS) {
+    test(`${long.name} leaves every answer inside a small window, at the foot of ${foot}`, async () => {
+      const w = askedWorld();
+      askInstead(w, long.question);
+      w.chats.set("chat-t2", { ...chatIn(w, "chat-t2"), questions: [long.question] });
+      const app = await openApp(w, SMALL);
+      if (foot === "a chat") {
+        await app.press("id:nav:tasks");
+        await app.press("id:open:t2");
+      }
+      await app.waitFor("id:question-card:q1");
+      for (const answer of long.answers) {
+        const place = box(app, answer);
+        expect(place.y >= 0 && place.y + place.height <= SMALL.height).toBe(true);
+      }
+      // Tab comes to the last choice, and Return answers with it.
+      const last = long.question.choices.length - 1;
+      const onIt = (): boolean => (app.viewStyle(`id:choice:q1:${last}`)?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
+      for (let tabs = 0; tabs < 60 && !onIt(); tabs += 1) await app.keyboard.press("Tab");
+      expect(onIt()).toBe(true);
+      await app.keyboard.press("Enter");
+      await app.waitUntil(() => w.answers.length === 1);
+      expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: long.question.choices[last]?.label });
+    });
+  }
+}
+
+test("a long question's text scrolls inside its own height, to its last row", async () => {
+  const w = askedWorld();
+  const question = LONG_QUESTIONS[1]?.question;
+  askInstead(w, question);
+  const app = await openApp(w, SMALL);
+  await app.waitFor("id:question-card:q1");
+  const room = box(app, "id:question-text:q1");
+  expect(room.height).toBe(175);
+  await app.scroll("id:question-text:q1", 10_000);
+  const rows = box(app, "id:question-rows:q1");
+  expect(rows.height).toBeGreaterThan(room.height);
+  expect(rows.y + rows.height <= room.y + room.height).toBe(true);
+});
+
+test("a short question's text is as tall as what it says, with nothing to scroll", async () => {
+  const w = askedWorld();
+  askInstead(w, ADD_QUESTION);
+  const app = await openApp(w);
+  await app.waitFor("id:question-card:q1");
+  const text = box(app, "id:question-text:q1");
+  const rows = box(app, "id:question-rows:q1");
+  // The rows keep their 4 points below, and the choices follow 8 points after that.
+  expect(text.y + text.height).toBe(rows.y + rows.height + 4);
+  expect(box(app, "id:choice:q1:0").y).toBe(text.y + text.height + 8);
+});
+
+test("two long questions in one chat share the height of their texts", async () => {
+  const w = askedWorld();
+  const long = LONG_QUESTIONS[0]?.question;
+  if (long === undefined) throw new Error("no question");
+  w.chats.set("chat-t2", { ...chatIn(w, "chat-t2"), questions: [long, { ...long, id: "q2" }] });
+  w.inbox = [];
+  const app = await openApp(w);
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t2");
+  await app.waitFor("id:question-card:q2");
+  expect(box(app, "id:question-text:q1").height).toBe(140);
+  expect(box(app, "id:question-text:q2").height).toBe(140);
+  const low = box(app, "id:choice:q2:1");
+  expect(low.y + low.height <= 800).toBe(true);
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { applyEvent, chatView, followChat, type ChatView } from "../../src/logic/chatstate";
 import { livePieces } from "../../src/logic/transcript";
+import { setWordsLanguage } from "../../src/logic/words";
 import { chat, fakeClient, fakeStream, message, question } from "../fake";
 
 describe("the chat's events", () => {
@@ -196,5 +197,20 @@ describe("a message told again as the start of a new session", () => {
   test("without the mark changes nothing", () => {
     const held = chatView(chat({ messages: [first, reply, second] }));
     expect(told(held, false).begins).toEqual([]);
+  });
+});
+
+describe("an answered question of a chat that is read", () => {
+  test("shows the choice that allows all commands in the language in use, and any other choice as it was given", () => {
+    const answered = (id: string, choice: string, answeredAt: number) => ({ ...question({ id }), answer: { choices: [choice] }, answeredAt });
+    const read = chat({ answered: [answered("q1", "Allow all in this chat", 1), answered("q2", "allow_once", 2)] });
+    const lines = () => chatView(read).ended.map((one) => one.answer);
+    expect(lines()).toEqual(["Allow all in this chat", "allow_once"]);
+    setWordsLanguage("zh-Hans");
+    try {
+      expect(lines()).toEqual(["这个对话里都允许", "allow_once"]);
+    } finally {
+      setWordsLanguage("en");
+    }
   });
 });

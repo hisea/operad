@@ -8,11 +8,14 @@ import {
   createSessionToken,
   DECLINE_CHOICE,
   getSettingsChange,
+  issueBotTools,
   openSettingsQuestions,
+  saveBot,
   type Chats,
 } from "../../src/index.ts";
+import { BotSessions } from "../../src/tasks/bot-sessions.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { call, fixture, ok, post, refused, type Fixture } from "./support.ts";
+import { call, chatTexts, fixture, ok, post, refused, type Fixture } from "./support.ts";
 
 const ALPHA = {
   defaultQueue: "pi",
@@ -33,8 +36,11 @@ afterEach(async () => {
   open = undefined;
 });
 
-async function world(): Promise<Fixture & { file: string; text: () => string; chat: string; token: string }> {
+async function world(
+  clock?: () => number,
+): Promise<Fixture & { file: string; text: () => string; chat: string; token: string }> {
   const f = await fixture({
+    ...(clock === undefined ? {} : { clock }),
     alpha: ALPHA,
     prepareFolder: (folder) => {
       mkdirSync(join(folder, ".operad", "brief"), { recursive: true });
@@ -57,13 +63,48 @@ async function toolNames(f: Fixture, token: string): Promise<string[]> {
   return body.result.tools.map((tool) => tool.name);
 }
 
+/**
+ * What the server gives a scheduled run of the bot "helper": the run is opened by its schedule, and its session asks
+ * `BotSessions.toolsFor` with the run's task id. Undefined when it gets no tools; else the token it got.
+ */
+async function scheduledRun(f: Fixture, now: { value: number }): Promise<() => string | undefined> {
+  const home = join(f.root, "home");
+  saveBot({ store: f.store, home }, { name: "helper", agent: "fake" });
+  const own = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
+  const daily = { days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], time: "09:00", zone: "UTC" };
+  await ok(f, "open_task", { title: "Morning", text: "look", start: daily }, own);
+  f.home.setProjectSettings("bot:helper", { defaultQueue: "default", queues: { default: { agents: ["fake"], places: 1 } } } as never);
+  now.value += 2 * 86_400_000;
+  const run = f.home.tick().opened[0];
+  if (run === undefined) throw new Error("no run");
+  const botTools = (bot: string, chat?: string) =>
+    issueBotTools({ store: f.store, url: () => f.server.url, directory: join(f.root, "credentials") }, bot, chat);
+  const sessions = new BotSessions(
+    { store: f.store, home, adapters: [], projects: [], botTools },
+    f.store,
+    f.home,
+    undefined,
+    (line) => f.logged.push(line),
+  );
+  // The same source does give the bot's own chat the tools.
+  const chat = sessions.toolsFor("bot-helper", "claude");
+  expect(chat?.operad.tools).toContain("propose_settings_change");
+  chat?.end();
+  return () => {
+    const args = sessions.toolsFor(run.id, "claude")?.operad.args;
+    return args === undefined ? undefined : readFileSync(args[args.indexOf("--token-file") + 1] ?? "", "utf8");
+  };
+}
+
 async function pendingIn(chats: Chats, chat: string) {
   return (await chats.get(chat))?.pending ?? [];
 }
 
 describe("who is offered the tools", () => {
-  test("a session named after a bot's chat and a bot's own session are; a lead outside, one named after a project, a task's work agent, a bot's task session, its review and its Dreaming are not", async () => {
-    const f = await world();
+  test("a session named after a bot's chat and a bot's own session are; a lead outside, one named after a project, a task's work agent, a bot's task session, its scheduled run, its review and its Dreaming are not", async () => {
+    const now = { value: Date.parse("2026-03-02T12:00:00Z") };
+    const f = await world(() => now.value);
+    const run = await scheduledRun(f, now);
     const lead = (session: string) => () => createSessionToken(f.store, { session, projects: ["alpha"] }).token;
     const bot = (session: string, task = false) => () =>
       createSessionToken(f.store, { session, projects: [], bot: "helper", task }).token;
@@ -78,11 +119,15 @@ describe("who is offered the tools", () => {
       { token: lead("project-alpha"), offered: [] },
       { token: lead("lead"), offered: [] },
       { token: bot("bot:helper", true), offered: [] },
+      // No tools at all, so no token to list any with.
+      { token: run, offered: undefined },
       { token: bot("review:helper"), offered: [] },
       { token: bot("dreaming:helper"), offered: [] },
     ];
     for (const { token, offered } of table) {
-      expect((await toolNames(f, token())).filter((name) => both.includes(name))).toEqual(offered);
+      const given = token();
+      const listed = given === undefined ? undefined : (await toolNames(f, given)).filter((name) => both.includes(name));
+      expect(listed).toEqual(offered);
     }
   });
 
@@ -233,13 +278,46 @@ describe("a bot's own session", () => {
     );
   });
 
+  test.each([
+    { name: "applied", choice: APPLY_CHOICE, edited: false, told: "Changed .operad/project.json.", added: undefined },
+    { name: "not applied by the person", choice: DECLINE_CHOICE, edited: false, told: "Did not change .operad/project.json.", added: undefined },
+    {
+      name: "not written because the file changed",
+      choice: APPLY_CHOICE,
+      edited: true,
+      told: "Did not change .operad/project.json: the file changed after the proposal.",
+      added: "Ask again if the person still wants it.",
+    },
+  ])("the bot is told and goes on when the change is $name", async ({ choice, edited, told, added }) => {
+    const f = await world();
+    const { question } = await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, own(f));
+    if (edited) writeFileSync(f.file, f.text().replace('"remote":null', '"remote":null,"name":"edited"'));
+    const woken = Promise.withResolvers<string>();
+    const start = f.adapter.start.bind(f.adapter);
+    f.adapter.start = (request) => {
+      woken.resolve(request.prompt);
+      return start(request);
+    };
+    expect(await f.chats.answerQuestion(f.chat, question as string, { choices: [choice] })).toBe(true);
+    const prompt = await woken.promise;
+    expect(prompt).toContain(told);
+    if (added !== undefined) expect(prompt).toContain(added);
+    const messages = (await f.chats.get(f.chat))?.messages ?? [];
+    expect(messages.map((message) => [message.sender?.type, message.role === "note", message.text, message.appended])).toEqual([
+      ["server", false, told, added],
+    ]);
+  });
+
   test("asks in the chat beside its own where it was asked", async () => {
     const f = await world();
     f.chats.open({ id: "bot-helper.side", agent: "fake", folder: f.alpha.projectPath });
     const token = own(f, "bot:helper.side");
-    await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, token);
+    const { question } = await ok(f, "propose_settings_change", { project: "alpha", changes: ["/queues/pi/places = 2"] }, token);
     expect((await pendingIn(f.chats, "bot-helper.side")).length).toBe(1);
     expect(await pendingIn(f.chats, f.chat)).toEqual([]);
+    await f.chats.answerQuestion("bot-helper.side", question as string, { choices: [APPLY_CHOICE] });
+    expect((await chatTexts(f, "bot-helper.side", 1))[0]).toBe("Changed .operad/project.json.");
+    expect((await f.chats.get(f.chat))?.messages).toEqual([]);
   });
 
   test("sees every project, so it must name one, and one that is not there is said", async () => {
@@ -284,7 +362,8 @@ describe("the person's answer", () => {
     const chat = await f.chats.get(f.chat);
     expect(chat?.pending).toEqual([]);
     expect(chat?.answered.find((item) => item.id === question)?.answer.choices).toEqual([APPLY_CHOICE]);
-    expect(chat?.messages.some((message) => message.text === "Changed .operad/project.json.")).toBe(true);
+    // An operator's session named after the chat: a note, and no message that would start a reply.
+    expect(chat?.messages.map((message) => [message.role, message.text])).toEqual([["note", "Changed .operad/project.json."]]);
     expect(f.alpha.settings().queues["pi"]?.places).toBe(1);
   });
 

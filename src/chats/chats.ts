@@ -14,6 +14,8 @@ import {
   AgentSessions,
   sessionClaimTaken,
   defaultAccess,
+  match,
+  type AccessProfile,
   type AgentAdapter,
   type AgentAnswer,
   type AgentEndReason,
@@ -70,6 +72,7 @@ import {
 } from "./persistence.ts";
 import { recoverOpenQuestions } from "./recovery.ts";
 import {
+  ALLOW_ALL_CHOICE,
   CHAT_OBJECT_TYPE,
   MESSAGE_FACT,
   QUESTION_END_FACT,
@@ -106,6 +109,12 @@ import {
   type WaitingOutcome,
 } from "./types.ts";
 
+/** What a command of a running round is judged under. */
+interface RoundAccess {
+  readonly profile: AccessProfile;
+  readonly cwd: string;
+}
+
 interface ActiveRun {
   /** The text of a message as this round's agent is given it. */
   textFor: (message: TypedMessage) => string;
@@ -117,6 +126,12 @@ interface ActiveRun {
   readonly delivering: Set<Promise<void>>;
   readonly questions: Map<string, PendingQuestion>;
   readonly agentClosed: Set<string>;
+  /** The open questions that offer `ALLOW_ALL_CHOICE`, each with its command. */
+  readonly commands: Map<string, NonNullable<AgentQuestion["command"]>>;
+  /** Set when the session is prepared, when its command questions offer `ALLOW_ALL_CHOICE`: the chat's own profile and folder. */
+  offersAll: RoundAccess | undefined;
+  /** Set once the person allowed all in this chat during the round: the profile at full access. */
+  allowed: RoundAccess | undefined;
   readonly abort: AbortController;
   /** What its session has said, once there is one to listen to. */
   heard: Heard | undefined;
@@ -220,6 +235,15 @@ const LATEST_PAGE = 8;
 /** How many message facts one step reads while looking for where a stretch of a chat starts. */
 const STRETCH_PAGE = 50;
 
+/** The choice of a command question that lets this one command run. */
+const ALLOW_ONCE_CHOICE = "allow_once";
+
+/** The question with `ALLOW_ALL_CHOICE` after allowing once, which stays first. */
+function withAllowAll(question: AgentQuestion): AgentQuestion {
+  const [once, ...rest] = question.choices ?? [];
+  return once === undefined ? question : { ...question, choices: [once, { label: ALLOW_ALL_CHOICE }, ...rest] };
+}
+
 class ChatService implements Chats {
   private readonly store: Store;
   private adapters: ReadonlyMap<string, AgentAdapter>;
@@ -246,6 +270,7 @@ class ChatService implements Chats {
   private readonly sending = new Set<string>();
   private readonly claimFor: ((chatId: string) => SessionClaim | undefined) | undefined;
   private readonly nodeFor: ((chatId: string) => AgentNode | undefined) | undefined;
+  private readonly offersFullAccess: ((chatId: string, agent: string) => boolean) | undefined;
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   private readonly memoryKeepingFor: ((chatId: string) => ChatMemoryKeeping | undefined) | undefined;
   private readonly settingsFor: ChatsOptions["settingsFor"];
@@ -281,6 +306,7 @@ class ChatService implements Chats {
     this.installed = options.installed;
     this.claimFor = options.claimFor;
     this.nodeFor = options.nodeFor;
+    this.offersFullAccess = options.offersFullAccess;
     this.memoryFor = options.memoryFor;
     this.memoryKeepingFor = options.memoryKeepingFor;
     this.settingsFor = options.settingsFor;
@@ -558,6 +584,7 @@ class ChatService implements Chats {
     const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
     const result = this.appendFacts([
       ...released,
+      ...(options.alongside ?? []),
       {
         kind: MESSAGE_FACT,
         payload: messageFactPayload(written),
@@ -1062,6 +1089,9 @@ class ChatService implements Chats {
       updatedAt: this.clock(),
     };
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(next), "chats:choose");
+    // Access put back while a reply runs counts at once: its later commands are asked about again.
+    const running = this.active.get(id);
+    if (running !== undefined && chosen.access !== "full") running.allowed = undefined;
     return chosen;
   }
 
@@ -1178,10 +1208,14 @@ class ChatService implements Chats {
     const active = this.active.get(chatId);
     if (active === undefined || active.ended || active.session === undefined) return false;
     if (!active.questions.has(questionId)) return false;
+    const allowsAll = active.commands.has(questionId) && answer.choices?.includes(ALLOW_ALL_CHOICE) === true;
+    // As with the chat's settings: no session raises access.
+    if (allowsAll && relayedBy !== undefined) throw new ChatInputError(`only a person can choose "${ALLOW_ALL_CHOICE}"`);
     const claim = this.claimQuestion(chatId, questionId, answer);
     if (claim === undefined) return false;
     try {
-      const accepted = await active.session.answerQuestion(questionId, answer);
+      // The agent is only ever told of this one call: it knows nothing of the chat's access.
+      const accepted = await active.session.answerQuestion(questionId, allowsAll ? { choices: [ALLOW_ONCE_CHOICE] } : answer);
       if (!accepted) {
         this.releaseQuestionClaim(chatId, questionId, claim);
         if (
@@ -1193,7 +1227,10 @@ class ChatService implements Chats {
         }
         return false;
       }
+      // Before the question's end is stored, so who reads the chat at that end sees the new access.
+      if (allowsAll) this.allowAll(chatId, active);
       this.endQuestion(chatId, active, questionId, "answered", answer, relayedBy);
+      if (allowsAll) await this.answerAllowed(chatId, active);
       return true;
     } catch (error) {
       this.releaseQuestionClaim(chatId, questionId, claim);
@@ -1578,6 +1615,9 @@ class ChatService implements Chats {
       textFor: (message) => message.text,
       questions: new Map(),
       agentClosed: new Set(),
+      commands: new Map(),
+      offersAll: undefined,
+      allowed: undefined,
       abort: new AbortController(),
       heard: undefined,
       tools: undefined,
@@ -1611,6 +1651,7 @@ class ChatService implements Chats {
     const adapter = this.adapters.get(agent);
     if (adapter === undefined) throw new UnknownAgentError(agent);
     const access = accessChosen(meta.access, meta.chosen?.access);
+    active.offersAll = this.offersFullAccess?.(chatId, adapter.name) === true ? { profile: meta.access, cwd: meta.folder } : undefined;
     const mcp = await this.takeMcp(chatId, adapter.name);
     const heard = new Heard({
       clock: this.clock,
@@ -1832,6 +1873,40 @@ class ChatService implements Chats {
     this.store.put(CHAT_OBJECT_TYPE, chatId, encodeChatMeta(next), "chats:session");
   }
 
+  /** The person's choice: this chat's own access is full, for the reply that runs and after. */
+  private allowAll(chatId: string, active: ActiveRun): void {
+    const offered = active.offersAll;
+    if (offered === undefined) return;
+    this.choose(chatId, { access: "full" });
+    active.allowed = { profile: accessChosen(offered.profile, "full"), cwd: offered.cwd };
+  }
+
+  /**
+   * The running session keeps the access it started with, so the server allows its later command questions for the
+   * person: only those full access would not ask.
+   */
+  private fullAccessAllows(active: ActiveRun, command: NonNullable<AgentQuestion["command"]>): boolean {
+    const allowed = active.allowed;
+    if (allowed === undefined) return false;
+    return match(allowed.profile, { tool: command.tool, input: { command: command.value }, cwd: allowed.cwd }).allow;
+  }
+
+  /** Allows the command questions of the reply that were open beside the one the person answered. */
+  private async answerAllowed(chatId: string, active: ActiveRun): Promise<void> {
+    for (const [questionId, command] of [...active.commands]) {
+      if (!this.fullAccessAllows(active, command)) continue;
+      const answer = { choices: [ALLOW_ONCE_CHOICE] };
+      const claim = this.claimQuestion(chatId, questionId, answer);
+      if (claim === undefined) continue;
+      try {
+        if (await active.session?.answerQuestion(questionId, answer)) this.endQuestion(chatId, active, questionId, "answered", answer);
+      } finally {
+        this.releaseQuestionClaim(chatId, questionId, claim);
+        active.agentClosed.delete(questionId);
+      }
+    }
+  }
+
   private async answerServerQuestion(
     handler: ServerQuestions,
     chatId: string,
@@ -1862,8 +1937,16 @@ class ChatService implements Chats {
     active: ActiveRun,
     question: AgentQuestion,
   ): Promise<void> {
-    const pending = await this.appendQuestion(chatId, question);
+    const { command } = question;
+    // Nobody is asked, so nothing is stored; a session that took no answer is asked about as before.
+    if (command !== undefined && this.fullAccessAllows(active, command)) {
+      if (await active.session?.answerQuestion(question.id, { choices: [ALLOW_ONCE_CHOICE] })) return;
+    }
+    const offers = command !== undefined && active.offersAll !== undefined;
+    const pending = await this.appendQuestion(chatId, offers ? withAllowAll(question) : question);
     if (pending === undefined) return;
+    if (offers) active.commands.set(pending.id, command);
+    else active.commands.delete(pending.id);
     active.questions.delete(pending.id);
     active.questions.set(pending.id, pending);
   }
@@ -1921,6 +2004,7 @@ class ChatService implements Chats {
   ): boolean {
     if (!active.questions.has(questionId)) return false;
     active.questions.delete(questionId);
+    active.commands.delete(questionId);
     this.appendFacts([
       {
         kind: QUESTION_END_FACT,

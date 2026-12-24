@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Question } from "../../src/api/operad-api";
-import { questionHeading, questionRows, serverWord } from "../../src/logic/serverquestion";
+import { choiceWord, questionHeading, questionRows, serverWord } from "../../src/logic/serverquestion";
+import { answerFor } from "../../src/logic/tasks";
 import { setWordsLanguage } from "../../src/logic/words";
 
 afterEach(() => setWordsLanguage("en"));
@@ -35,6 +36,19 @@ describe("a question of the server with rows", () => {
     expect(serverWord("Don't add")).toBe("不添加");
     expect(serverWord("Remove this project? Its folder stays on this computer.")).toBe("移除这个项目？它的文件夹会留在这台电脑上。");
     expect(serverWord("Cancel")).toBe("取消");
+  });
+
+  test("the choice that allows all commands of a chat is the approved word, shown and sent as the server's", () => {
+    const question: Question = { id: "q3", text: "Run this command? pwd", askedAt: 1, choices: [{ label: "allow_once" }, { label: "Allow all in this chat" }, { label: "reject_once" }] };
+    const given = { choice: "Allow all in this chat" };
+    expect(serverWord("Allow all in this chat")).toBe("Allow all in this chat");
+    expect(answerFor(question, given)).toEqual({ body: given, shown: "Allow all in this chat" });
+    setWordsLanguage("zh-Hans");
+    expect(serverWord("Allow all in this chat")).toBe("这个对话里都允许");
+    expect(choiceWord("Allow all in this chat")).toBe("这个对话里都允许");
+    expect(choiceWord("Add")).toBe("Add");
+    // What is sent stays the server's label; only the line that shows it is translated.
+    expect(answerFor(question, given)).toEqual({ body: given, shown: "这个对话里都允许" });
   });
 
   test("a question with no rows, and a word with no translation, are shown as they came", () => {

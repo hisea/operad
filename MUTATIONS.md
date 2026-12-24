@@ -6376,6 +6376,21 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-abgp-M1 | desktop/src/logic/botform.ts | kept the access the earlier agent forced instead of the new agent's default | desktop/test/logic/botform.test.ts: another agent takes its own access unless the person chose one, which stays where the agent offers it |
 | 261223-zyde-M26 | desktop/src/logic/tailnetpage.ts | did not say that a server has no tailnet route | desktop/test/logic/sectionfacts.test.ts: a server without a route is said to be missing it; another failure says nothing |
 | 261223-zyde-M27 | desktop/src/logic/setup.ts | took an old 404 of the agents after a newer good read | desktop/test/logic/sectionfacts.test.ts: a 404 that comes after a newer good read says nothing of the agents |
+| 261223-bcbe-M1 | src/agents/runtime/session.ts | marked a send outward as an ordinary command | test/connection/allow-all.test.ts: in a bot's chat, a send outward |
+| 261223-bcbe-M2 | src/bots/chat.ts | offered it in a chat that is no bot's | test/connection/allow-all.test.ts: a bot's chats only, and only for an agent that can carry full access |
+| 261223-bcbe-M3 | src/tasks/runner.ts | the runner never offered it | test/connection/allow-all.test.ts: the server's own runner offers it in a bot's chat and not in a task's |
+| 261223-bcbe-M4 | src/chats/chats.ts | did not set the chat's access | test/connection/allow-all.test.ts: lets the command run and sets the chat's access |
+| 261223-bcbe-M5 | src/chats/chats.ts | asked a later command question of the reply | test/connection/allow-all.test.ts: covers the reply that runs |
+| 261223-bcbe-M6 | src/chats/chats.ts | left a command question open beside the answered one | test/connection/allow-all.test.ts: covers the reply that runs |
+| 261223-bcbe-M7 | src/chats/chats.ts | allowed a later command that full access would not let run | test/connection/allow-all.test.ts: covers the reply that runs |
+| 261223-bcbe-M8 | src/chats/chats.ts | took the choice from a session | test/connection/allow-all.test.ts: no session can choose it |
+| 261223-bcbe-M9 | src/chats/chats.ts | told the agent the new choice instead of allowing once | test/connection/allow-all.test.ts: lets the command run and sets the chat's access |
+| 261223-bcbe-M10 | src/chats/chats.ts | put the new choice after refusing | test/connection/allow-all.test.ts: in a bot's chat, a command |
+| 261223-bcbe-M11 | src/connection/telegram/pending.ts | offered it in Telegram | test/connection/telegram/pending.test.ts: allowing all in a chat is not offered in Telegram |
+| 261223-bcbe-M12 | desktop/src/logic/chatsession.ts | did not read the chat's access again when a question ended | desktop/test/logic/chatsession.test.ts: a question that ended reads the chat's choices again |
+| 261223-bcbe-M13 | desktop/src/logic/serverquestion.ts | left the choice English on the desktop | desktop/test/logic/serverquestion.test.ts: the choice that allows all commands of a chat |
+| 261223-bcbe-M14 | desktop/src/logic/tasks.ts | showed the given answer in English | desktop/test/logic/serverquestion.test.ts: the choice that allows all commands of a chat |
+| 261223-bcbe-M15 | ios/app/foot.tsx | left the choice English on the phone | ios/app/task.test.tsx: a command question offers to allow all in the chat (zh-Hans-CN) |
 | 261223-a3x7-M1 | src/tasks/findings.ts | stopped reading fenced json blocks | test/tasks/review-findings.test.ts: the findings of a review's result > a fenced json block of findings |
 | 261223-a3x7-M2 | src/tasks/findings.ts | accepted an empty json array as findings | test/tasks/review-findings.test.ts: the findings of a review's result > a fenced json block with an empty array |
 | 261223-a3x7-M3 | src/tasks/findings.ts | made every json block a candidate | test/tasks/review-findings.test.ts: the findings of a review's result > an invalid json block after a valid one does not hide it |
@@ -6383,6 +6398,7 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-a3x7-M5 | ios/app/project.tsx | removed the 6px top padding of NoTask | ios/app/pages.test.tsx: a project with no task, and a bot: No task yet, one line and one button, with no filters |
 | 261223-a3x7-M6 | scripts/desktop-release.ts | stopped requiring skills/start-project/SKILL.md | test/scripts/desktop-release.test.ts: the check of a release app > reports each needed file the server lacks, start-project's skill included |
 | 261223-a3x7-M7 | src/connection/api.json | changed the bot options summary without generating the client types | test/connection/api.test.ts: the generated files > are up to date with the description |
+| 261223-bcbe-M16 | desktop/src/logic/chatstate.ts | showed a stored answered choice in English when the chat is read | desktop/test/logic/chatstate.test.ts: shows the choice that allows all commands in the language in use |
 | 261223-7q9w-M1 | src/connection/tool-names.ts | left the two settings tools off a bot's list | test/connection/settings-tools.test.ts: a bot's own session proposes a change, the person answers in the bot's chat and the file is written |
 | 261223-7q9w-M2 | src/connection/offered.ts | offered the settings tools to a bot's task session | test/connection/settings-tools.test.ts: a session that is not offered them cannot call them either |
 | 261223-7q9w-M3 | src/connection/settings-tools.ts | asked in the bot's own chat, not the chat that asked | test/connection/settings-tools.test.ts: asks in the chat beside its own where it was asked |
@@ -6394,3 +6410,16 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-yuhz-M5 | desktop/app/botshell.tsx | the popover's list drawn as the column on the sheet | desktop/app/App.test.tsx: in a narrow window there is no column |
 | 261223-yuhz-M6 | ios/app/botfield.tsx | the phone's first command back on `well` | ios/app/botmenu.test.tsx: "/" lists the commands above the field |
 | 261223-yuhz-M7 | ios/app/task.tsx | the phone's task menu back on `focus:bg-fill` | ios/app/task.test.tsx: Close is in More and asks before it closes the task |
+| 261223-bcbe-M17 | src/tasks/runner.ts | offered it in a stored task's chat | test/connection/allow-all.test.ts: the server's own runner offers it in the chats of a bot that exists, never in a task's or a review's, whatever the id |
+| 261223-bcbe-M18 | src/tasks/runner.ts | offered it in a bot- chat of no bot that exists | test/connection/allow-all.test.ts: the server's own runner offers it in the chats of a bot that exists, never in a task's or a review's, whatever the id |
+| 261223-bcbe-M19 | src/bots/chat.ts | offered it for an agent that cannot carry full access | test/connection/allow-all.test.ts: a chat of a bot, an agent that cannot carry full access |
+| 261223-bcbe-M20 | src/chats/chats.ts | went on allowing commands after the access was put back | test/connection/allow-all.test.ts: access put back while the reply runs counts for that reply; a change of the model alone does not |
+| 261223-bcbe-M21 | src/chats/chats.ts | a change of the model alone took the allowance back | test/connection/allow-all.test.ts: access put back while the reply runs counts for that reply; a change of the model alone does not |
+| 261223-c94m-M1 | src/connection/settings-tools.ts | did not record the bot on its change | test/connection/settings-tools.test.ts: the bot is told and goes on when the change is applied |
+| 261223-c94m-M2 | src/connection/settings-tools.ts | sent the message without storing in the same write that the bot was told | test/heavy/settings-change.test.ts: a bot's own change is told once, with the server killed as the message to the bot was stored |
+| 261223-c94m-M3 | src/connection/settings-tools.ts | told nothing at a restart of a change that had ended | test/heavy/settings-change.test.ts: a bot's own change is told once, with the server killed after the change was marked written |
+| 261223-c94m-M4 | src/connection/settings-tools.ts | left the ask to propose again off a change whose file had changed | test/connection/settings-tools.test.ts: the bot is told and goes on when the change is not written because the file changed |
+| 261223-c94m-M5 | src/connection/settings-tools.ts | told the bot's own chat, not the chat that asked | test/connection/settings-tools.test.ts: asks in the chat beside its own where it was asked |
+| 261223-c94m-M6 | src/tasks/bot-sessions.ts | gave the tools to any chat a bot owns, a scheduled run too | test/connection/settings-tools.test.ts: a session named after a bot's chat and a bot's own session are; ... its scheduled run ... are not |
+| 261223-c94m-M7 | desktop/app/pages.tsx | gave a question's text no largest height | desktop/app/App.test.tsx: a settings change with 40 lines of each side leaves every answer inside a small window, at the foot of the Inbox |
+| 261223-c94m-M8 | desktop/app/chat.tsx | gave each of two stacked questions the whole height | desktop/app/App.test.tsx: two long questions in one chat share the height of their texts |

@@ -254,7 +254,7 @@ one line and the three rows of the desktop's `FirstBotChat`; a press puts the st
 phone has no step that makes the first bot: that is on the computer's first run.
 
 As built (`ios/app/project.tsx`): the pill Scheduled stands beside the three where the server lists scheduled tasks, as
-on Tasks. With no bot the empty page's button is "New bot"; it opens `ios/app/botnew.tsx`, built from the board `BotNew`
+on Tasks. The board draws no such pill there; the owner keeps it (2026-12-23). With no bot the empty page's button is "New bot"; it opens `ios/app/botnew.tsx`, built from the board `BotNew`
 (light only; dark is the theme's tokens). No board draws the sheets its rows open: they are the radio rows of the chat
 controls' sheet, a field for the folder and for a typed model, and the desktop's skill list. The way in that `BotsNew`
 draws on the Bots list is not built.

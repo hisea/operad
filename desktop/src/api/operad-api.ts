@@ -1972,7 +1972,12 @@ export async function* readEvents<T>(response: Response): AsyncGenerator<StreamE
 }
 
 export interface OperadClient {
-  /** Answer a question the chat's agent asks, as the person. */
+  /**
+   * Answer a question the chat's agent asks, as the person. A command question of a bot's chat
+   * offers, after `allow_once`, the choice `Allow all in this chat`: the command runs, the
+   * chat's own access becomes full, as a change of its settings would make it, and the rest of
+   * the reply is not asked about commands. No session can choose it.
+   */
   answerQuestion(chat: string, question: string, body: Answer, signal?: AbortSignal): Promise<AnswerReceipt>;
   /**
    * Change a bot's settings. A null model or effort clears it. Renaming changes neither the id

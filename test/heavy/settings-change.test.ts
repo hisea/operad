@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
+  DECLINE_CHOICE,
   answerSettingsChangeWith,
   FakeAdapter,
   getSettingsChange,
@@ -182,7 +183,7 @@ describe("a server killed between the answer and the write", () => {
       expect(asked?.answered.map((item) => [item.id, item.answer.choices])).toEqual([["change-1", [APPLY_CHOICE]]]);
       const lines: string[] = [];
       const projects = openProjects({ store, projectPath: folder, projectId: "p", home: join(root, "home") });
-      openSettingsQuestions({
+      await openSettingsQuestions({
         store,
         chats,
         served: () => [{ id: "p", projects }],
@@ -199,6 +200,56 @@ describe("a server killed between the answer and the write", () => {
       expect(lines).toEqual([]);
     } finally {
       store.close();
+    }
+  });
+
+  const CHANGED = "Changed .operad/project.json.";
+  const DECLINED = "Did not change .operad/project.json.";
+  const OUT_OF_DATE = "Did not change .operad/project.json: the file changed after the proposal.";
+  const RESTARTED = " The server had started again.";
+
+  test.each([
+    { name: "before the write", killAt: "before-write", choice: APPLY_CHOICE, edited: false, told: `${CHANGED}${RESTARTED}` },
+    { name: "before the write, the file edited since", killAt: "before-write", choice: APPLY_CHOICE, edited: true, told: `${OUT_OF_DATE}${RESTARTED}` },
+    { name: "after the change was marked written", killAt: "ended", choice: APPLY_CHOICE, edited: false, told: `${CHANGED}${RESTARTED}` },
+    { name: "as a refusal was stored", killAt: "answer-end", choice: DECLINE_CHOICE, edited: false, told: `${DECLINED}${RESTARTED}` },
+    { name: "as the message to the bot was stored", killAt: "told", choice: APPLY_CHOICE, edited: false, told: CHANGED },
+  ])("a bot's own change is told once, with the server killed $name", async ({ killAt, choice, edited, told }) => {
+    const root = await tempRoot();
+    const folder = projectWithBriefs(root);
+    const file = projectSettingsPath(folder);
+    const storePath = join(root, "store.sqlite");
+    const before = readFileSync(file, "utf8");
+    const after = before.replace('"places":1}', '"places":2}');
+    const first = openStore({ path: storePath });
+    openChats({ store: first, adapters: [new FakeAdapter("fake")] }).open({ id: "bot-ada", agent: "fake", folder });
+    first.close();
+    const afterFile = join(root, "after.json");
+    writeFileSync(afterFile, after);
+    const child = Bun.spawn({
+      cmd: ["bun", CHILD, storePath, folder, "bot-ada", "change-1", join(root, "home"), afterFile, killAt, "ada", choice],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    await child.exited;
+    expect(child.signalCode, await new Response(child.stderr).text()).toBe("SIGKILL");
+    if (edited) writeFileSync(file, before.replace('"remote":null', '"remote":null,"name":"edited"'));
+
+    // Two starts: what the first told is not told again by the second.
+    for (const start of [1, 2]) {
+      const store = openStore({ path: storePath });
+      try {
+        const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
+        const projects = openProjects({ store, projectPath: folder, projectId: "p", home: join(root, "home") });
+        await openSettingsQuestions({ store, chats, served: () => [{ id: "p", projects }], log: () => {} }).recover();
+        const messages = (await chats.get("bot-ada"))?.messages ?? [];
+        const said = messages.filter((message) => message.sender?.type === "server");
+        expect(said.map((message) => message.text), `start ${start}`).toEqual([told]);
+        expect(messages.filter((message) => message.role === "note")).toEqual([]);
+        await chats.stop("bot-ada");
+      } finally {
+        store.close();
+      }
     }
   });
 

@@ -7,7 +7,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { agentCapabilities } from "../agents/capabilities.ts";
 import { listedSkills } from "../agents/worker/skills.ts";
-import { withAccessLevel, defaultAccess, match, type AccessProfile } from "../agents/index.ts";
+import { withAccessLevel, defaultAccess, match, type AccessLevel, type AccessProfile } from "../agents/index.ts";
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
 import { botAccess, type Bot } from "./bots.ts";
 import { protectedHomeFiles } from "./home-files.ts";
@@ -135,6 +135,14 @@ export function botAccessProfile(
     ? { defaultAsks: false, background: true, denyPaths: denied, readPaths: readable, ...writes, ...servers }
     : { ...defaultAccess(), denyPaths: [...(defaultAccess().denyPaths ?? []), ...denied], readPaths: readable, ...writes, ...servers };
   return withAccessLevel(base, botAccess(bot));
+}
+
+/**
+ * Whether a command question offers "Allow all in this chat": in the chats of a bot that exists, never the chat of a
+ * stored task or review whatever its id looks like, and only for an agent that carries full access.
+ */
+export function offersAllowAll(chat: { readonly bot: Bot | undefined; readonly task: boolean }, carried: readonly AccessLevel[]): boolean {
+  return chat.bot !== undefined && !chat.task && carried.includes("full");
 }
 
 /** What a bot's chat is opened with, and kept in line with while the settings change; `bots` is the list of bots whose memory it may read and not write. */

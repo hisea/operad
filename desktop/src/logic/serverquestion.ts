@@ -22,7 +22,16 @@ function known(): ReadonlyMap<string, string> {
     ["Remove this project? Its folder stays on this computer.", WORDS.removeProjectLine],
     ["Remove", WORDS.remove],
     ["Cancel", WORDS.cancel],
+    [ALLOW_ALL_CHOICE, WORDS.allowAllInChat],
   ]);
+}
+
+/** The server's label of the choice that allows all commands of a chat. */
+const ALLOW_ALL_CHOICE = "Allow all in this chat";
+
+/** An answer's choice as the person reads it: the one above in the language in use, any other as it came. */
+export function choiceWord(label: string): string {
+  return label === ALLOW_ALL_CHOICE ? WORDS.allowAllInChat : label;
 }
 
 /** A word of the server's question in the language in use; any other text as it is. */

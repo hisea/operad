@@ -7,7 +7,7 @@
 
 import type { Chats } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
-import type { Store } from "../store/index.ts";
+import type { NewFact, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Tasks } from "../tasks/types.ts";
 import { botOfSession, botSessionId, chatOfOpener, sessionOfOpener } from "./bot-session.ts";
@@ -41,6 +41,7 @@ export async function tellBot(
   log: (message: string) => void,
   about: string,
   chat: string = `bot-${bot}`,
+  also: { readonly appended?: string | undefined; readonly alongside?: readonly NewFact[] | undefined } = {},
 ): Promise<void> {
   if ((await chats.get(chat)) === undefined) {
     log(`bot ${bot}: its chat is gone, so it is not told of ${about}`);
@@ -48,7 +49,7 @@ export async function tellBot(
   }
   const sender = { type: "server" } as const;
   // Stored before a running reply is given it: what told of it is not told again.
-  await chats.post(chat, { text: content }, { sender, toRunning: true });
+  await chats.post(chat, { text: content }, { sender, toRunning: true, ...also });
   void chats.run(chat).catch((error: unknown) => {
     log(`bot ${bot}: the reply to ${about} failed: ${messageOf(error)}`);
   });
