@@ -30,7 +30,7 @@ The review starts after the checks passed. It is a task of its own that can be o
 
 - No critical or major finding: the server accepts the task and merges it, without asking the person. Files named in `acceptByPerson` still wait for them: see [Acceptance](acceptance.md). The small findings stay with the review and are shown to the session that leads the tasks.
 - A critical or major finding: the task goes back to work with the findings and is reviewed again. After `rounds` times it waits for the person.
-- No findings that can be read, or the review failed: the task waits for the person.
+- The review's answer could not be read, or the review failed: the task waits for the person.
 
 ## While it runs
 
