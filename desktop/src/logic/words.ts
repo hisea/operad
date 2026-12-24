@@ -228,6 +228,7 @@ const en = {
   appIcon: "App icon",
   /** ADR 0002 D2: opening a task's folder in an editor (owner, 2026-12-23). */
   openInEditor: "Open in editor",
+  folderElsewhere: "The folder is on another machine",
   editor: "Editor",
   editorLine: "A task's folder opens in this app.",
   otherApp: "Other app…",
@@ -681,6 +682,7 @@ const zhHans: Words = {
   transparencyLine: "侧栏透出多少窗口后面的内容。",
   appIcon: "应用图标",
   openInEditor: "在编辑器中打开",
+  folderElsewhere: "文件夹在另一台机器上",
   editor: "编辑器",
   editorLine: "任务的文件夹会在这个应用中打开。",
   otherApp: "其他应用…",

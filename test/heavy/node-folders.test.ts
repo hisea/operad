@@ -62,6 +62,13 @@ async function another(where: World, served: Served): Promise<ModelRequest> {
   return await where.model.next();
 }
 
+/** Whether the server holds that the node has the folder named for this task. */
+async function made(served: Served, task: string): Promise<boolean> {
+  const from = served.out.seen.length;
+  served.say(`made ${task}`);
+  return (await served.out.next((line) => line.startsWith(`made ${task} `), from)).endsWith(" true");
+}
+
 /** Waits until the server says it was told of a folder the node kept. */
 async function saidKept(served: Served, from: number): Promise<string> {
   return await served.out.next((line) => line.startsWith("worker node linux: kept "), from);
@@ -157,10 +164,13 @@ describe.each(AGENTS)("the folders of a worker node, with %s", (agent) => {
     const node = await running(where);
     const { served, dir } = node;
     await written(where, served);
+    expect(await made(served, "a")).toBe(true);
     await offline(node);
     served.say("accept a");
     await reach(served, (task) => task.id === "a" && task.state === "done");
     expect(folders(dir, where)).toEqual([nodeTaskKey("a")]);
+    // The node is told to drop it when it connects: as far as the server knows, it is gone.
+    expect(await made(served, "a")).toBe(false);
 
     startDaemon(dir, where.env);
     await waitUntil(() => folders(dir, where).length === 0, 10_000);

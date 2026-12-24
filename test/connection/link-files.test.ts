@@ -284,23 +284,38 @@ describe("the folder of a task", () => {
   test("is its worktree, for an app on this machine, while the folder is there", async () => {
     const { f, id, tree, open } = await chainTask();
     try {
-      expect((await f.api.readTask(id)).folder).toBe(tree);
-      // Through a proxy, so from another machine: none.
-      const away = await fetch(`${f.server.origin}/v1/tasks/${id}`, {
-        headers: { authorization: `Bearer ${f.token}`, "x-forwarded-for": "100.64.0.2" },
-      });
-      expect(away.status).toBe(200);
-      expect(Object.keys((await away.json()) as object)).not.toContain("folder");
+      // Through a proxy, so from another machine.
+      const away = async (task: string): Promise<object> => {
+        const answer = await fetch(`${f.server.origin}/v1/tasks/${task}`, {
+          headers: { authorization: `Bearer ${f.token}`, "x-forwarded-for": "100.64.0.2" },
+        });
+        expect(answer.status).toBe(200);
+        return (await answer.json()) as object;
+      };
+      const local = await f.api.readTask(id);
+      expect(local.folder).toBe(tree);
+      expect(local.folderElsewhere).toBeUndefined();
+      const there = await away(id);
+      expect(there).toMatchObject({ folderElsewhere: true });
+      expect(Object.keys(there)).not.toContain("folder");
+      expect(JSON.stringify(there)).not.toContain(tree);
       // No worktree was made for a task that has not started.
-      expect((await f.api.readTask(open())).folder).toBeUndefined();
+      const fresh = open();
+      for (const read of [await f.api.readTask(fresh), await away(fresh)]) {
+        expect(Object.keys(read)).not.toContain("folder");
+        expect(Object.keys(read)).not.toContain("folderElsewhere");
+      }
       rmSync(tree, { recursive: true, force: true });
-      expect((await f.api.readTask(id)).folder).toBeUndefined();
+      for (const read of [await f.api.readTask(id), await away(id)]) {
+        expect(Object.keys(read)).not.toContain("folder");
+        expect(Object.keys(read)).not.toContain("folderElsewhere");
+      }
     } finally {
       await f.stop();
     }
   });
 
-  test("is the tree a task reads, and none for work on a worker node", async () => {
+  test("is the tree a task reads; work on a worker node is elsewhere once the node has the folder", async () => {
     const { f, id, tree } = await chainTask();
     try {
       const tasks = f.alpha.tasks;
@@ -316,7 +331,7 @@ describe("the folder of a task", () => {
         return { ...now, queues: { ...now.queues, away: { agents: [], places: 1, workerNode: "linux" } } };
       };
       const served = { ...f.alpha, settings, tasks: { ...tasks, get, list: () => [], view: () => new TaskIndex(), modelOf: () => undefined, agentOf: () => undefined, barSteps: () => [] } };
-      const folderOf = async (task: string): Promise<unknown> => {
+      const folderOf = async (task: string): Promise<object> => {
         const input: HandlerInput = {
           params: { task },
           query: new URLSearchParams(),
@@ -327,11 +342,19 @@ describe("the folder of a task", () => {
           starter: { client: "desktop", authorised: () => true },
         };
         const read = await HANDLERS["readTask"]?.(input, { ...f.resources, projects: [{ id: "alpha", projects: served }] });
-        return (read as { folder?: unknown }).folder;
+        const { folder, folderElsewhere } = read as { folder?: unknown; folderElsewhere?: unknown };
+        return { ...(folder === undefined ? {} : { folder }), ...(folderElsewhere === undefined ? {} : { folderElsewhere }) };
       };
-      expect(await folderOf(reading.id)).toBe(tree);
-      expect(await folderOf(reviewing.id)).toBe(tree);
-      expect(await folderOf(onNode.id)).toBeUndefined();
+      expect(await folderOf(reading.id)).toEqual({ folder: tree });
+      expect(await folderOf(reviewing.id)).toEqual({ folder: tree });
+      // The server has the tree, but the agent's node has made no folder yet.
+      expect(await folderOf(onNode.id)).toEqual({});
+      // Its own folder there, as a link that only reads has, or the chain's, as a link that writes has.
+      for (const made of [onNode.id, id]) {
+        f.resources.store.put("worker-node-folder", made, { project: "alpha", path: "/alpha" }, "test");
+        expect(await folderOf(onNode.id)).toEqual({ folderElsewhere: true });
+        f.resources.store.remove("worker-node-folder", made, "test");
+      }
     } finally {
       await f.stop();
     }

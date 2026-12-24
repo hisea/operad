@@ -11017,6 +11017,27 @@ test("the editor button's icon is mid with the keyboard's focus", async () => {
   expect(app.count("id:editor:t3 >> id:tone:mid")).toBe(1);
 });
 
+test("a folder on another machine shows the button disabled, which says why and opens nothing", async () => {
+  const w = withFolder(undefined);
+  w.taskDetails.set("t3", taskDetail(task("t3", "working", { step: "work" }), { folderElsewhere: true }));
+  w.files.set(SETTINGS, JSON.stringify({ editor: { id: "dev.zed.Zed", name: "Zed" } }));
+  const app = await editorTask(w);
+  await app.waitFor("id:editor:t3");
+  const node = app.accessibility("id:editor:t3");
+  expect(node?.label).toBe("Open in editor");
+  expect(node?.description).toBe("The folder is on another machine");
+  expect(app.viewStyle("id:editor:t3")?.opacity).toBeCloseTo(0.45);
+  await app.hover("id:editor:t3");
+  await app.clock?.runFor(1_000);
+  await app.waitFor("text:The folder is on another machine");
+  expect(app.enabled("id:editor:t3")).toBe(false);
+  // A click where it stands: `press` takes no disabled control.
+  await app.drag("id:editor:t3", { x: 0 });
+  await app.waitFor("id:state-line:t3");
+  expect(opens(w)).toEqual([]);
+  expect(app.shows("id:section:editor:item")).toBe(false);
+});
+
 test("an opened task with no folder in its detail has no button and no gap for it", async () => {
   const without = await editorTask(withFolder(undefined));
   await without.waitFor("id:state-line:t3");

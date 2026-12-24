@@ -2,7 +2,8 @@
  * A task's work on a worker node (ADR 0002 D8): which node its agent runs on,
  * bringing the work there, waiting for a node that does not answer, and which
  * folders a node keeps. The only writer of `worker-node-project`, the projects
- * a node has had work of; the rounds and waits on a node are in memory here.
+ * a node has had work of, and of `worker-node-folder`, the folders a node has
+ * made and was not told to drop; the rounds and waits on a node are in memory here.
  */
 
 import type { AgentNode } from "../agents/index.ts";
@@ -27,6 +28,14 @@ import { mayWrite } from "./link-tasks.ts";
 
 /** A project that has had work on a worker node: its id and folder, and the node's name. */
 const NODE_PROJECT_TYPE = "worker-node-project";
+
+/** A folder a worker node has made, by the id of the task it is named for: its project's id and folder. */
+const NODE_FOLDER_TYPE = "worker-node-folder";
+
+/** Whether a worker node has made the folder named for this task and was not told to drop it. The node is not asked. */
+export function nodeFolderMade(store: Store, folder: string): boolean {
+  return store.get(NODE_FOLDER_TYPE, folder) !== undefined;
+}
 
 export class NodeFolders {
   /** The git refs of work from a node that the log named already. */
@@ -74,7 +83,28 @@ export class NodeFolders {
       this.saidKeptRefs.add(ref);
       this.log(`task ${id}: its folder on a worker node stays, as ${ref} still holds work from there`);
     }
+    // A node drops every folder of the owner that this list leaves out.
+    for (const id of this.foldersMade(owner.id, projectPath)) if (!kept.has(id)) this.store.remove(NODE_FOLDER_TYPE, id, "tasks:node-folder");
     return [...kept];
+  }
+
+  /** The tasks of a project whose folders a node is known to have made. */
+  private foldersMade(project: string, path: string): readonly string[] {
+    const made: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = this.store.list(NODE_FOLDER_TYPE, { ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
+      for (const { id, data } of page.objects) if (data["project"] === project && data["path"] === path) made.push(id);
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return made;
+  }
+
+  /** A node has the folder now; one brought for a task that ended meanwhile is not noted. */
+  private noteNodeFolder(folder: string, task: Task, path: string): void {
+    const state = this.tasks.get(task.id)?.state;
+    if (state === "done" || state === "closed" || nodeFolderMade(this.store, folder)) return;
+    this.store.put(NODE_FOLDER_TYPE, folder, { project: task.owner.id, path }, "tasks:node-folder");
   }
 
   /** Remembers that a project has had work on a node, so the node is told what to keep whenever it connects. */
@@ -152,7 +182,10 @@ export class NodeFolders {
         clock: this.timerClock,
         signal: AbortSignal.any([this.stopSignal, wait.signal]),
         onWait: (reason) => this.tasks.workWaits(task.id, reason),
-        onStart: () => this.tasks.workWaits(task.id, undefined),
+        onStart: () => {
+          this.noteNodeFolder(folder ?? task.id, task, projects.projectPath);
+          this.tasks.workWaits(task.id, undefined);
+        },
         prepare: (tree, run, signal) => projects.prepareOnNode(task.id, tree, run, signal),
       });
       if (opened.kind === "failed") throw new Error(opened.reason);

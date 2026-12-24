@@ -1479,6 +1479,7 @@
           "asks": { "$ref": "#/components/schemas/ApprovalAsked", "description": "What the task asks the person to approve while it is pending: an open person link, or its end waiting to be accepted." },
           "mayAccept": { "type": "boolean", "description": "True while the task works and the person may accept it all the same: its chain stands at a link of commands." },
           "folder": { "type": "string", "description": "The absolute path of the task's worktree on the server's machine, for an app on that machine to open. Absent for a request from another machine, when the folder is not there (not made yet, or removed after the task ended), when the task's agent works on a worker node, for a bot's task, and from older servers." },
+          "folderElsewhere": { "type": "boolean", "description": "True, in place of folder, when the task's folder is there but on another machine than the one that asks: the request comes from another machine than the server's, or the task's agent works on a worker node, where the folder was made and not removed as far as the server knows. Absent otherwise and from older servers." },
           "reports": { "type": "array", "items": { "$ref": "#/components/schemas/Report" } },
           "result": { "type": "string" },
           "check": { "$ref": "#/components/schemas/CheckResult" },
