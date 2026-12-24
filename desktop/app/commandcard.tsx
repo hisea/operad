@@ -176,7 +176,12 @@ function Queues(props: { readonly view: QueuesView; readonly now: () => number; 
               <AgentIcon agent={agent.agent} color={token("ink")} />
               <Text class="text-(length:--fs-ui-13) leading-[18px] font-medium text-ink">{agent.name}</Text>
               <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-mid">{String(agent.used)}</Text>
-              {agent.left === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{agent.left}</Text>}
+              <View>
+                <Text accessibilityElementsHidden class="text-(length:--fs-ui-13) leading-[18px] text-weak invisible">
+                  {agent.room}
+                </Text>
+                {agent.left === undefined ? null : <Text class="absolute top-0 left-0 text-(length:--fs-ui-13) leading-[18px] text-weak">{agent.left}</Text>}
+              </View>
             </View>
           ))}
         </View>

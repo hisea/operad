@@ -453,3 +453,58 @@ for (const language of ["en-US", "zh-CN"] as const) {
     }
   });
 }
+
+// A read of the plans moves nothing: not a chip of the agents' line, and not a row under it.
+const PLACES = ["id:command-card", "id:card-agents", "id:card-agent:claude", "id:card-agent:codex", "id:card-agent:pi", "id:queue:operad/claude", "id:card-row:operad/claude:261222-k4tn"];
+const places = (app: App) => PLACES.map((id) => app.layout(id));
+
+/** A card that is open with the plans read, and a minute on: the next change of the queues reads them again. */
+async function readAgain(app: App, control: string): Promise<void> {
+  await command(app, "/queues");
+  await app.waitFor("text:62% left");
+  await app.wait(60_000);
+  await app.press(control);
+  await app.press("id:ctl:hold");
+  await app.press("id:ctl:emit-queues");
+  await app.wait(1_000);
+}
+
+const MOVES: readonly { readonly name: string; readonly before: (app: App) => Promise<void>; readonly after: (app: App) => Promise<unknown> }[] = [
+  {
+    name: "nothing known, then numbers",
+    before: async (app) => {
+      await app.press("id:ctl:hold");
+      await command(app, "/queues");
+    },
+    after: (app) => app.waitFor("text:62% left"),
+  },
+  {
+    name: "known numbers, then one of another width",
+    before: async (app) => {
+      await command(app, "/queues");
+      await app.waitFor("text:62% left");
+      await app.press("id:card-close");
+      await app.waitFor("id:command-card", { state: "gone" });
+      await app.press("id:ctl:low");
+      await app.press("id:ctl:hold");
+      await command(app, "/queues");
+    },
+    after: (app) => app.waitFor("text:5% left"),
+  },
+  { name: "an agent with no plan gets one at a later read", before: (app) => readAgain(app, "id:ctl:pi-plan"), after: (app) => app.waitFor("text:9% left") },
+  { name: "an agent's plan goes away", before: (app) => readAgain(app, "id:ctl:codex-gone"), after: (app) => app.waitFor("text:41% left", { state: "gone" }) },
+];
+
+for (const width of [360, 440, 520, 900]) {
+  for (const move of MOVES) {
+    test(`/queues at width ${width}: ${move.name}, and no line moves`, async () => {
+      const app = await page({ width });
+      await move.before(app);
+      await app.waitFor("id:queue:operad/claude");
+      const before = places(app);
+      await app.press("id:ctl:release");
+      await move.after(app);
+      expect(places(app)).toEqual(before);
+    });
+  }
+}

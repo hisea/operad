@@ -3,6 +3,7 @@
  * and its row are said, the read of them, and what the card of /usage shows (boards CommandUsage, PhoneUsage).
  */
 import type { OperadClient, Usage, UsageList, UsageWindow } from "../api/operad-api";
+import { Answers } from "./changes";
 import { serverLineText } from "./serverlines";
 import { span } from "./steps";
 import { WORDS } from "./words";
@@ -39,11 +40,16 @@ export function staleLine(row: Usage, now: number): string | undefined {
 // ---------------------------------------------------------------- the read
 
 const known = new WeakMap<OperadClient, readonly Usage[]>();
+const order = new WeakMap<OperadClient, Answers>();
 
 /** Reads what is left and keeps it for the client, so that a card opened later shows it at once. */
 export async function readUsage(client: OperadClient, signal?: AbortSignal): Promise<UsageList> {
+  const answers = order.get(client) ?? new Answers();
+  order.set(client, answers);
+  const ticket = answers.ticket();
   const list = await client.readAgentUsage(signal);
-  known.set(client, list.usage);
+  // Nothing is kept of a read whose card was closed, nor of one that ends after a later one did: both may be older.
+  if (signal?.aborted !== true && answers.accept(ticket)) known.set(client, list.usage);
   return list;
 }
 

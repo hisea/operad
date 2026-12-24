@@ -107,3 +107,15 @@ test("a read that works is kept for its client; one that fails leaves what was k
   await expect(readUsage(client)).rejects.toThrow("away");
   expect(knownUsage(client)?.[0]?.id).toBe("codex");
 });
+
+test("a read that ends after one that started later is not kept", async () => {
+  const answers: ((usage: readonly Usage[]) => void)[] = [];
+  const client = { readAgentUsage: () => new Promise((done) => answers.push((usage) => done({ usage }))) } as unknown as OperadClient;
+  const first = readUsage(client);
+  const second = readUsage(client);
+  answers[1]?.([codex([window(41)])]);
+  await second;
+  answers[0]?.([codex([window(62)])]);
+  await first;
+  expect(knownUsage(client)).toEqual([codex([window(41)])]);
+});

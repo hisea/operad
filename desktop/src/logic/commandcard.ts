@@ -107,8 +107,10 @@ export interface AgentLine {
   readonly agent: string;
   readonly name: string;
   readonly used: number;
-  /** `62% left`; absent for an agent with no plan to read. */
+  /** `62% left`; absent for an agent with no plan to read, or not read yet. */
   readonly left?: string;
+  /** The widest `left` can be: the view keeps this much for it, with or without a number. */
+  readonly room: string;
 }
 
 export interface QueueRow {
@@ -215,10 +217,18 @@ function nodeLine(name: string, nodes: readonly WorkerNode[], now: number): Node
 }
 
 function agentLines(answer: QueuesAnswer, usage: readonly Usage[]): readonly AgentLine[] {
+  // Every agent always has this room, also one with no plan (a small blank, accepted), so that no read of the plans moves anything.
+  const room = shareLeft({ label: "", leftPercent: 100 });
   return answer.agents.map((agent) => {
     const row = usage.find((one) => one.id === agent.name);
     const window = row === undefined ? undefined : tightestOf(row);
-    return { agent: agent.name, name: AGENT_NAMES[agent.name] ?? agent.name, used: agent.used, ...(window === undefined ? {} : { left: shareLeft(window) }) };
+    return {
+      agent: agent.name,
+      name: AGENT_NAMES[agent.name] ?? agent.name,
+      used: agent.used,
+      room,
+      ...(window === undefined ? {} : { left: shareLeft(window) }),
+    };
   });
 }
 
@@ -575,6 +585,9 @@ export function cardChangeIn(state: CardState | undefined, at: number): number |
   return times.length === 0 ? undefined : Math.min(...times.map((time) => agoChangeDelay(at - time)));
 }
 
+/** For this long after a read of the plans ends, a change of the queues reads no plan again. */
+export const PLANS_RECENT_MS = 60_000;
+
 /** The one card of an open chat: another command takes its place, and it is read again as the change stream says. */
 export class CommandCards {
   readonly state: Cell<CardState | undefined>;
@@ -583,6 +596,9 @@ export class CommandCards {
   private readonly answers = new Answers();
   private reads: CoalescedRead | undefined;
   private stop: AbortController | undefined;
+  /** A read of the plans for the open card runs, or ended less than `PLANS_RECENT_MS` ago. */
+  private plansRecent = false;
+  private plansTimer: unknown;
 
   constructor(
     cells: Cells,
@@ -613,6 +629,9 @@ export class CommandCards {
     this.reads?.dispose();
     this.stop = undefined;
     this.reads = undefined;
+    if (this.plansTimer !== undefined) this.clock.clearTimeout(this.plansTimer);
+    this.plansTimer = undefined;
+    this.plansRecent = false;
     this.answers.clear();
     this.opened.set(new Set());
     this.state.set(undefined);
@@ -636,21 +655,14 @@ export class CommandCards {
     const ticket = this.answers.ticket();
     const scope = this.untracked(this.scope);
     const query = scope.project === undefined ? {} : { project: scope.project };
-    const before = this.untracked(this.state)?.data;
     let next: CardState;
     try {
       let data: CardData;
       if (name === "/queues") {
-        // What is left of a plan is beside the queues: without it they are still shown, with what was read before.
-        const kept = knownUsage(this.client) ?? [];
-        const [answer, usage] = await Promise.all([
-          this.client.listQueues(query, signal),
-          readUsage(this.client, signal).then(
-            (list) => list.usage,
-            () => kept,
-          ),
-        ]);
-        data = { name, answer, usage };
+        // What is left of a plan is beside the queues and may take long to read: they are shown without waiting for it.
+        this.readPlans(signal);
+        const answer = await this.client.listQueues(query, signal);
+        data = { name, answer, usage: knownUsage(this.client) ?? [] };
       } else if (name === "/today") {
         data = { name, answer: await this.client.listToday({ ...query, zone: computerZone() }, signal) };
       } else if (name === "/doctor") {
@@ -660,8 +672,35 @@ export class CommandCards {
       }
       next = { name, data };
     } catch (error) {
+      // What is shown now, which may have the plans that came while this read ran.
+      const before = this.untracked(this.state)?.data;
       next = { name, ...(before === undefined ? {} : { data: before }), failure: messageOf(error) };
     }
     if (!signal.aborted && this.answers.accept(ticket)) this.state.set(next);
+  }
+
+  /** Reads the plans for the card of /queues, unless a read runs or one ended a short while ago. */
+  private readPlans(signal: AbortSignal): void {
+    if (this.plansRecent) return;
+    this.plansRecent = true;
+    const ended = (): void => {
+      if (signal.aborted) return;
+      this.plansTimer = this.clock.setTimeout(() => {
+        this.plansTimer = undefined;
+        this.plansRecent = false;
+      }, PLANS_RECENT_MS);
+    };
+    void readUsage(this.client, signal).then(
+      () => {
+        const shown = this.untracked(this.state);
+        // What is known, not what this read said: a later read of the client, as the menu bar's, may have ended first.
+        const usage = knownUsage(this.client);
+        // Into the queues that are shown; before the first are there, their read takes what is known.
+        if (!signal.aborted && usage !== undefined && shown?.data?.name === "/queues") this.state.set({ ...shown, data: { ...shown.data, usage } });
+        ended();
+      },
+      // The queues stay as they are, with what was read before.
+      ended,
+    );
   }
 }
