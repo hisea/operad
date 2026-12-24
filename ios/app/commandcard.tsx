@@ -2,7 +2,7 @@
 // PhoneUsage and their dark ones): the last thing in the chat, above the message field, with no scroll of its own. A line of a task is two lines
 // high and every target at least 44. What it says is worked out by ../../desktop/src/logic/commandcard.ts, as on the
 // desktop; this draws it.
-import { computed, Text, token, View } from "nsh";
+import { computed, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { AgentIcon } from "../../desktop/app/agentmark";
@@ -273,9 +273,9 @@ function Doctor(props: { readonly view: DoctorView }) {
               <Icon name="check" color={token("ok")} />
             </View>
             <View class="min-w-0 flex-1">
-              <View class="flex-row items-baseline gap-2">
-                <Text class="min-w-0 flex-1 text-base leading-[22px] font-medium text-ink">{row.name}</Text>
-                {row.side === undefined ? null : <Text class="shrink-0 text-xs tabular-nums text-weak">{row.side}</Text>}
+              <View class="flex-row flex-wrap items-baseline gap-x-2">
+                <Text class="min-w-[72px] flex-1 text-base leading-[22px] font-medium text-ink">{row.name}</Text>
+                {row.side === undefined ? null : <Text class="ml-auto max-w-full min-w-0 text-xs tabular-nums text-weak">{row.side}</Text>}
               </View>
               <Text class={SECOND}>{row.value}</Text>
             </View>
@@ -295,6 +295,7 @@ export function CommandCard(props: {
   readonly onOpen: (chat: string, title: string) => void;
 }): JSX.Element {
   let last: CardState | undefined;
+  const resetColumn = signal(0);
   const state = computed((): CardState | undefined => {
     const now = props.cards.state();
     if (now !== undefined) last = now;
@@ -325,20 +326,21 @@ export function CommandCard(props: {
       style={[{ boxShadow: shadow("card") }, props.presence.style()]}
       class="w-full overflow-hidden rounded-(--radius-20) bg-lift"
     >
-      <View class="h-11 flex-row items-center gap-[10px] pl-4">
+      {/* Its words wrap and it grows where they do not fit on one line, so that Close stays in the card. */}
+      <View testID="card-header" class="min-h-11 flex-row items-center gap-[10px] pl-4">
         <Text style={codeStyle()} class="font-mono text-sm font-medium text-ink">
           {name()}
         </Text>
         {() => {
           const shown = head();
           return shown === undefined ? null : (
-            <Text testID="card-head" class={`text-sm ${shown.bad ? "font-medium text-err" : "text-mid"}`}>
+            <Text testID="card-head" class={`min-w-0 shrink text-sm ${shown.bad ? "font-medium text-err" : "text-mid"}`}>
               {shown.text}
             </Text>
           );
         }}
         <View class="flex-1" />
-        <Text class="text-xs text-weak">{WORDS.onlyYouSeeThis}</Text>
+        <Text class="min-w-0 shrink text-right text-xs text-weak">{WORDS.onlyYouSeeThis}</Text>
         <RoundButton icon="x" label={WORDS.close} testID="card-close" color={token("weak")} onPress={() => props.cards.close()} />
       </View>
       <View class="px-4 pb-3">
@@ -358,7 +360,7 @@ export function CommandCard(props: {
           if (shown === undefined) return failure() === undefined ? <Text class={SECOND}>…</Text> : null;
           if (shown.name === "/queues") return <Queues view={shown.view} now={now} onOpen={props.onOpen} onMore={(queue) => props.cards.more(queue)} />;
           if (shown.name === "/today") return <Today groups={shown.view} onOpen={props.onOpen} />;
-          if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} />;
+          if (shown.name === "/usage") return <UsageCard groups={shown.view.groups} column={resetColumn} />;
           return <Doctor view={shown.view} />;
         }}
       </View>

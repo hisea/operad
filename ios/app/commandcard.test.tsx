@@ -3,7 +3,7 @@
 // The words and the logic are the desktop's. The server is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
-import { event, makeStandIn, type StandIn } from "./stand-in";
+import { event, makeStandIn, SERVER, type StandIn } from "./stand-in";
 import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 import type { DoctorCheck, Queue, QueuesAnswer, QueueTask, TodayAnswer } from "../../desktop/src/api/operad-api";
 import { toTop } from "../../desktop/test/to-top";
@@ -607,3 +607,91 @@ test("/usage in Chinese, with eight windows", async () => {
   expect(app.texts()).toContain("已到上限");
   expect(app.texts()).toContain("剩余 50%");
 });
+
+// The reset time beside the bar: the longest real values, on the narrowest iPhone, at each text size of Settings and at
+// two of the iPhone's own, which the app follows until one is chosen; at the larger the text and a bar of 72 no longer fit
+// on one line.
+const RESETS = [20 * 24 * 60 + 22 * 60, 29 * 24 * 60 + 23 * 60, 23 * 60 + 59, 4 * 60 + 58, undefined, 3 * 24 * 60 + 4 * 60];
+const SIZES = [
+  { name: "90 %", scale: "90", fontScale: 1, under: false },
+  { name: "100 %", scale: "100", fontScale: 1, under: false },
+  { name: "110 %", scale: "110", fontScale: 1, under: false },
+  { name: "125 %", scale: "125", fontScale: 1, under: false },
+  { name: "the iPhone's own 150 %", scale: undefined, fontScale: 1.5, under: undefined },
+  { name: "the iPhone's own 200 %", scale: undefined, fontScale: 2, under: true },
+] as const;
+
+for (const languages of [["en-US"], ["zh-CN"]]) {
+  for (const size of SIZES) {
+    test(`/usage on 320 in ${languages[0]} at ${size.name}: the reset time is one line over nothing, and the bars are of one length`, async () => {
+      const w = world();
+      const windows = RESETS.map((minutes, at) => ({ label: `w${at}`, leftPercent: at === 5 ? 0 : 100, ...(minutes === undefined ? {} : { resetsAt: NOW + minutes * MINUTE }) }));
+      w.card["/v1/settings/agents/usage"] = () => ({ body: { usage: [{ id: "claude", title: "Claude", windows, stale: false }] } });
+      const app = await openPhone("./App.tsx", w, { clock: { time: NOW }, languages, width: 320, height: 700, fontScale: size.fontScale, storage: { settings: JSON.stringify({ address: SERVER }), ...(size.scale === undefined ? {} : { scale: size.scale }) } });
+      await app.waitFor("id:row:task:261222-aaaa");
+      await app.press("id:row:task:261222-aaaa");
+      await app.waitFor("id:draft");
+      await command(app, "/usage");
+      await app.waitFor("id:usage-row:claude:5");
+      const box = (id: string) => {
+        const found = app.layout(`id:${id}`);
+        if (found === null) throw new Error(`no ${id}`);
+        return found;
+      };
+      const card = box("command-card");
+      // One line of the reset's own size, as the header's words of that size have it.
+      const line = app.layout(`text:${languages[0] === "zh-CN" ? "只有你能看到" : "Only you see this"}`)?.height ?? 0;
+      expect(line).toBeGreaterThan(0);
+      const bars = RESETS.map((_, at) => box(`usage-bar:claude:${at}`));
+      expect(new Set(bars.map((bar) => Math.round(bar.width))).size).toBe(1);
+      expect(bars[0]?.width ?? 0).toBeGreaterThanOrEqual(72);
+      for (const [at, minutes] of RESETS.entries()) {
+        if (minutes === undefined) continue;
+        const reset = box(`usage-reset:claude:${at}`);
+        const share = box(`usage-share:claude:${at}`);
+        const row = box(`usage-row:claude:${at}`);
+        const bar = box(`usage-bar:claude:${at}`);
+        expect(reset.height).toBeLessThanOrEqual(line + 0.5);
+        expect(reset.y).toBeGreaterThanOrEqual(share.y + share.height - 0.5);
+        expect(reset.y + reset.height).toBeLessThanOrEqual(row.y + row.height + 0.5);
+        expect(reset.x).toBeGreaterThanOrEqual(row.x - 0.5);
+        expect(reset.x + reset.width).toBeLessThanOrEqual(card.x + card.width);
+        // Beside the bar, or under it and at the row's right edge, the same for every row of the card.
+        const under = reset.y >= bar.y + bar.height;
+        if (size.under !== undefined) expect(under).toBe(size.under);
+        expect(under).toBe(box("usage-reset:claude:0").y >= box("usage-bar:claude:0").y + box("usage-bar:claude:0").height);
+        if (under) expect(Math.round(reset.x + reset.width)).toBe(Math.round(row.x + row.width));
+        else expect(reset.x).toBeGreaterThanOrEqual(bar.x + bar.width);
+      }
+    });
+  }
+}
+
+// The other words of a card that stand beside each other: the header's, on every card, and a check's at its side.
+for (const languages of [["en-US"], ["zh-CN"]]) {
+  for (const size of [{ name: "125 %", scale: "125", fontScale: 1 }, { name: "the iPhone's own 200 %", scale: undefined, fontScale: 2 }]) {
+    test(`/doctor on 320 in ${languages[0]} at ${size.name}: the header's words, Close and a check's side text stay in the card`, async () => {
+      const app = await openPhone("./App.tsx", world({ problems: true }), { clock: { time: NOW }, languages, width: 320, height: 700, fontScale: size.fontScale, storage: { settings: JSON.stringify({ address: SERVER }), ...(size.scale === undefined ? {} : { scale: size.scale }) } });
+      await app.waitFor("id:row:task:261222-aaaa");
+      await app.press("id:row:task:261222-aaaa");
+      await app.waitFor("id:draft");
+      await command(app, "/doctor");
+      await app.waitFor("text:operad.example.ts.net");
+      const box = (selector: string) => {
+        const found = app.layout(selector);
+        if (found === null) throw new Error(`no ${selector}`);
+        return found;
+      };
+      const right = (selector: string): number => box(selector).x + box(selector).width;
+      const note = `text:${languages[0] === "zh-CN" ? "只有你能看到" : "Only you see this"}`;
+      const edge = right("id:command-card");
+      expect(right("id:card-head")).toBeLessThanOrEqual(box(note).x);
+      expect(right(note)).toBeLessThanOrEqual(box("id:card-close").x);
+      expect(right("id:card-close")).toBeLessThanOrEqual(edge);
+      expect(right("text:operad.example.ts.net")).toBeLessThanOrEqual(edge);
+      // The header grows with its words.
+      expect(box(note).y).toBeGreaterThanOrEqual(box("id:card-header").y);
+      expect(box(note).y + box(note).height).toBeLessThanOrEqual(box("id:card-header").y + box("id:card-header").height);
+    });
+  }
+}
