@@ -6398,3 +6398,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-a3x7-M5 | ios/app/project.tsx | removed the 6px top padding of NoTask | ios/app/pages.test.tsx: a project with no task, and a bot: No task yet, one line and one button, with no filters |
 | 261223-a3x7-M6 | scripts/desktop-release.ts | stopped requiring skills/start-project/SKILL.md | test/scripts/desktop-release.test.ts: the check of a release app > reports each needed file the server lacks, start-project's skill included |
 | 261223-a3x7-M7 | src/connection/api.json | changed the bot options summary without generating the client types | test/connection/api.test.ts: the generated files > are up to date with the description |
+| 261223-bcbe-M16 | desktop/src/logic/chatstate.ts | showed a stored answered choice in English when the chat is read | desktop/test/logic/chatstate.test.ts: shows the choice that allows all commands in the language in use |
