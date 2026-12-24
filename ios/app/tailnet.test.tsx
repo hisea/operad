@@ -6,6 +6,7 @@
 import { expect, test, type App, type StubRequest, type StubResponse } from "nsh/test";
 import { openPhone } from "./test-app";
 import { event, makeStandIn, routes, TOKEN, type StandIn } from "./stand-in";
+import { pairLink } from "../../src/connection/link";
 import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 
 const PROXY = "http://127.0.0.1:49999";
@@ -58,6 +59,9 @@ interface Options {
   readonly languages?: string[];
   readonly running?: boolean;
   readonly login?: string;
+  readonly camera?: boolean;
+  /** The node says it is still starting, so a request waits for it. */
+  readonly starting?: boolean;
 }
 
 function openApp(w: StandIn, node: Node, options: Options = {}): Promise<App> {
@@ -69,12 +73,14 @@ function openApp(w: StandIn, node: Node, options: Options = {}): Promise<App> {
     network: { ...routes(w), ...proxied(w, node) },
     languages: options.languages,
     modules: {
-
+      // A camera stand-in, when asked: the test sends what it reads.
+      ...(options.camera === true ? { "nsh-qr": { "Scanner.prepare": () => "ready" } } : {}),
       "nsh-tailnet": {
         "Tailnet.isLinked": () => true,
         "Tailnet.start": () => {
           node.starts += 1;
-          if (options.running === true) {
+          if (options.starting === true) node.backend = "Starting";
+          else if (options.running === true) {
             node.backend = "Running";
             node.authUrl = null;
             node.tailnet = "example.ts.net";
@@ -394,6 +400,266 @@ test("Unpair stops the node and keeps the person's choice; pairing again starts 
   await app.press("id:pair-button");
   await app.waitFor("text:Over the tailnet");
   expect(node.starts).toBe(2);
+});
+
+// Pair: a new phone switches the node on and logs in there.
+
+/** How many times the server was asked for its projects through the node: once to check a pairing, once more when it is taken. */
+const asked = (node: Node): number => node.via.filter((seen) => seen.path === "/v1/projects").length;
+
+async function onPair(node: Node, options: Options = {}, w: StandIn = makeStandIn()): Promise<App> {
+  const app = await openApp(w, node, options);
+  await app.waitFor("id:pair");
+  return app;
+}
+
+async function typePairing(app: App, token: string = TOKEN): Promise<void> {
+  await app.type("id:address", TAILNET_SERVER);
+  await app.type("id:token", token);
+}
+
+async function switchOn(app: App): Promise<void> {
+  await app.press("id:tailnet-switch");
+  await app.waitFor("id:tailnet-login");
+}
+
+async function switchOff(app: App): Promise<void> {
+  await app.press("id:tailnet-switch");
+  await app.waitFor("text:Stopped");
+}
+
+/** The login is done in the browser: the node runs at its next look. */
+async function loggedIn(app: App, node: Node): Promise<void> {
+  node.backend = "Running";
+  node.authUrl = null;
+  node.tailnet = "example.ts.net";
+  await app.clock?.runFor(500);
+}
+
+const offLine = (app: App): boolean => app.texts().some((line) => line.endsWith("the tailnet node is off, so mac.example.ts.net cannot be reached"));
+
+test("Pair has the node's group only for a .ts.net address while the node does not run", async () => {
+  const app = await onPair(makeNode());
+  for (const other of ["http://192.168.1.20:8766", "http://mac.local:8766", "https://example.com", "https://mac.example.ts.ne"]) {
+    await app.clear("id:address");
+    await app.type("id:address", other);
+    expect(app.shows("id:pair-node")).toBe(false);
+    expect(app.shows("id:section:tailnet")).toBe(false);
+  }
+  await app.clear("id:address");
+  await app.type("id:address", TAILNET_SERVER);
+  expect(app.shows("id:section:tailnet")).toBe(true);
+  expect(app.texts()).toContain("Tailnet node");
+  expect(app.texts()).toContain("Stopped");
+  // Another address again: it goes.
+  await app.clear("id:address");
+  await app.type("id:address", "http://192.168.1.20:8766");
+  expect(app.shows("id:section:tailnet")).toBe(false);
+});
+
+test("on Pair the group has no Log out, also when the node keeps a login", async () => {
+  const app = await onPair(makeNode(), { storage: { "tailnet.login": "1" } });
+  await app.type("id:address", TAILNET_SERVER);
+  expect(app.shows("id:section:tailnet")).toBe(true);
+  expect(app.shows("id:tailnet-logout")).toBe(false);
+});
+
+test("on Pair: the switch, the login, and once the node runs the pairing is made by itself", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Paired over the tailnet");
+  const node = makeNode();
+  const keychain = new Map<string, string>();
+  const app = await onPair(node, { keychain }, w);
+  await typePairing(app);
+  await app.press("id:pair-button");
+  await app.waitFor("id:pair-problem");
+  expect(offLine(app)).toBe(true);
+  expect(keychain.size).toBe(0);
+  // The switch on: the line of the node goes and the login row comes.
+  await switchOn(app);
+  expect(app.shows("id:pair-problem")).toBe(false);
+  await app.press("id:tailnet-login");
+  expect(app.openedUrls()).toEqual([LOGIN]);
+  expect(asked(node)).toBe(0);
+  await loggedIn(app, node);
+  await app.waitFor("text:Paired over the tailnet");
+  expect(keychain.get(TAILNET_SERVER)).toBe(TOKEN);
+  // One attempt: its check, and the list of projects once it is taken.
+  expect(asked(node)).toBe(2);
+});
+
+test("a field changed while the node was off: nothing is tried by itself", async () => {
+  const node = makeNode();
+  const app = await onPair(node);
+  await typePairing(app);
+  await app.press("id:pair-button");
+  await app.waitFor("id:pair-problem");
+  await app.type("id:token", "x");
+  await switchOn(app);
+  await loggedIn(app, node);
+  await app.waitFor("text:Running");
+  expect(asked(node)).toBe(0);
+  // The group stays until the pairing is done, though the node runs now.
+  expect(app.shows("id:section:tailnet")).toBe(true);
+});
+
+test("a refused token is not tried again by itself", async () => {
+  const node = makeNode();
+  const app = await onPair(node);
+  await typePairing(app, "a-wrong-token");
+  await app.press("id:pair-button");
+  await switchOn(app);
+  await loggedIn(app, node);
+  await app.waitFor("text:the token is not known");
+  expect(asked(node)).toBe(1);
+  await switchOff(app);
+  await switchOn(app);
+  await loggedIn(app, node);
+  expect(asked(node)).toBe(1);
+  expect(app.shows("id:pair")).toBe(true);
+});
+
+test("the page makes one attempt by itself, never a second", async () => {
+  const node = makeNode();
+  const app = await onPair(node);
+  await typePairing(app, "a-wrong-token");
+  await app.press("id:pair-button");
+  await switchOn(app);
+  await loggedIn(app, node);
+  await app.waitFor("text:the token is not known");
+  // Off, and the person presses Pair: that attempt fails for the node too, but the page has had its turn.
+  await switchOff(app);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => offLine(app));
+  await switchOn(app);
+  await loggedIn(app, node);
+  expect(asked(node)).toBe(1);
+});
+
+test("with the switch on, an attempt that failed while the node waited for the login shows no line and is made once it runs", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Paired after the wait");
+  const node = makeNode();
+  const app = await onPair(node, {}, w);
+  await typePairing(app);
+  await switchOn(app);
+  await app.press("id:pair-button");
+  expect(app.enabled("id:pair-button")).toBe(true);
+  // The switch is on: no line says the node is off.
+  expect(app.shows("id:pair-problem")).toBe(false);
+  await loggedIn(app, node);
+  await app.waitFor("text:Paired after the wait");
+});
+
+test("a failed attempt puts the keyboard away and brings the node's group into view", async () => {
+  const app = await onPair(makeNode());
+  await typePairing(app);
+  // The keyboard is up and the page is short.
+  await app.setKeyboardHeight(460);
+  expect(app.layout("id:tailnet-switch")?.clipped).toBe(true);
+  await app.press("id:pair-button");
+  await app.waitFor("id:pair-problem");
+  expect(app.layout("id:tailnet-switch")?.clipped).toBe(false);
+  expect(app.layout("id:pair-problem")?.clipped).toBe(false);
+  // No field has the focus any more: a key changes nothing.
+  await app.keyboard.press("z");
+  expect(app.value("id:token")).toBe(TOKEN);
+});
+
+test("a code scanned while the node is off fills the fields and pairs after the login", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Scanned over the tailnet");
+  const node = makeNode();
+  const keychain = new Map<string, string>();
+  const app = await onPair(node, { keychain, camera: true }, w);
+  await app.waitFor("id:camera");
+  const code = { text: pairLink(TAILNET_SERVER, TOKEN) };
+  await app.nativeEvent("id:camera", "scan", code);
+  await app.waitFor("id:section:tailnet");
+  expect(app.value("id:address")).toBe(TAILNET_SERVER);
+  expect(app.value("id:token")).toBe(TOKEN);
+  expect(offLine(app)).toBe(true);
+  expect(keychain.size).toBe(0);
+  expect(JSON.stringify(app.storage())).not.toContain(TOKEN);
+  await switchOn(app);
+  await loggedIn(app, node);
+  await app.waitFor("text:Scanned over the tailnet");
+  expect(keychain.get(TAILNET_SERVER)).toBe(TOKEN);
+});
+
+test("a scanned code of a LAN address leaves the fields empty", async () => {
+  const app = await onPair(makeNode(), { camera: true });
+  await app.waitFor("id:camera");
+  await app.nativeEvent("id:camera", "scan", { text: pairLink("http://192.168.1.20:8766", TOKEN) });
+  await app.waitFor("id:pair-problem");
+  expect(app.value("id:address")).toBe("");
+  expect(app.shows("id:section:tailnet")).toBe(false);
+});
+
+test("a refused token is not tried again when the camera reads the same code once more", async () => {
+  const node = makeNode();
+  const app = await onPair(node, { camera: true });
+  await app.waitFor("id:camera");
+  const code = { text: pairLink(TAILNET_SERVER, "a-wrong-token") };
+  await app.nativeEvent("id:camera", "scan", code);
+  await switchOn(app);
+  await loggedIn(app, node);
+  await app.waitFor("text:the token is not known");
+  await app.nativeEvent("id:camera", "scan", code);
+  expect(asked(node)).toBe(1);
+});
+
+test("a field changed while the attempt still waits for the node: nothing is tried by itself", async () => {
+  const node = makeNode();
+  const app = await onPair(node, { starting: true });
+  await typePairing(app);
+  await app.press("id:tailnet-switch");
+  await app.press("id:pair-button");
+  await app.type("id:token", "x");
+  // The node asks for a login: the attempt that waited for it fails.
+  node.backend = "NeedsLogin";
+  node.authUrl = LOGIN;
+  await app.clock?.runFor(500);
+  await app.waitFor("id:tailnet-login");
+  await loggedIn(app, node);
+  await app.waitFor("text:Running");
+  expect(asked(node)).toBe(0);
+});
+
+test("the background and back: the fields, the group and the waiting attempt are still there", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Paired after the browser");
+  const node = makeNode();
+  const app = await onPair(node, {}, w);
+  await typePairing(app);
+  await app.press("id:pair-button");
+  await switchOn(app);
+  await app.press("id:tailnet-login");
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("background");
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("active");
+  expect(app.value("id:address")).toBe(TAILNET_SERVER);
+  expect(app.value("id:token")).toBe(TOKEN);
+  expect(app.shows("id:section:tailnet")).toBe(true);
+  expect(asked(node)).toBe(0);
+  await loggedIn(app, node);
+  await app.waitFor("text:Paired after the browser");
+});
+
+test("a node that comes to run while the app is away pairs only when the app is in front again", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Paired in front");
+  const node = makeNode();
+  const app = await onPair(node, {}, w);
+  await typePairing(app);
+  await app.press("id:pair-button");
+  await switchOn(app);
+  await app.setLifecycle("inactive");
+  await loggedIn(app, node);
+  expect(asked(node)).toBe(0);
+  await app.setLifecycle("active");
+  await app.waitFor("text:Paired in front");
 });
 
 for (const when of ["opens", "runs"] as const) {

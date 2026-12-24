@@ -8,8 +8,7 @@ import type { OperadClient } from "../../desktop/src/api/operad-api";
 import { BotSettingsForm, type SettingsClient } from "../../desktop/src/logic/botform";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
-import { Block } from "./settings";
-import { ActionButton, GroupHeading, NavBar } from "./ui";
+import { ActionButton, Block, GroupHeading, NavBar } from "./ui";
 
 /** The requests of the form, each to the client of that moment. */
 function clientOf(connection: Connection): SettingsClient {

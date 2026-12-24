@@ -41,7 +41,7 @@ The traffic is plain http there, so only on a network the person trusts. The pho
 
 3. Log in when it asks: **Log in** in the settings, or the link in the inbox.
 4. Pair with its address, which the desktop app shows under the switch: `operad pair --url https://<name>.<tailnet>.ts.net`.
-5. On the iPhone, switch **Tailnet node** on and log in there too, or run the Tailscale app.
+5. On the iPhone, scan the code on **Pair**, or type the `.ts.net` address and the token. **Tailnet node** then shows on that page: switch it on, press **Log in**, log in in the browser and come back. The app pairs by itself once the node runs, if it had already tried (a scan tries at once); otherwise press **Pair**. Or run the Tailscale app on the iPhone instead.
 
 Only the person's own devices get through. `allowUsers` lets others of the tailnet reach the server; they still need a token. `hostname` changes the name, and `controlUrl` uses a Headscale server: see [Server settings](settings-server.md). **Log out** takes the server out of the tailnet.
 

@@ -6,7 +6,7 @@ Answers: how the iPhone app is installed and connected, what it can do, what onl
 
 There is no App Store version. It is built from the repository's `ios` folder on a Mac with Xcode; the steps are in that folder's README.
 
-To connect it, run `operad pair` on the computer with the server and scan the code, or type the address and the token below the camera. The phone needs an address it can reach: see [Pair a phone or another computer](pairing.md).
+To connect it, run `operad pair` on the computer with the server and scan the code, or type the address and the token below the camera. The phone needs an address it can reach: see [Pair a phone or another computer](pairing.md). With a `.ts.net` address, **Tailnet node** shows on **Pair** too: switch it on and press **Log in** there.
 
 ## Its pages
 
@@ -32,5 +32,5 @@ They have no file: the phone keeps them. Each counts at once.
 - **Theme**: Light, Dark, Paper or Paper dark.
 - **App icon**: Light, Dark, Paper or Paper dark; Dark unless another is chosen, whatever the theme. iOS shows a message of its own after each change. If iOS refuses, the earlier one stays chosen.
 - **Size**, under **Fonts**: smaller or larger text. Until one is chosen, the text follows the size set in iOS; **Follow the system** goes back to that.
-- **Tailnet node**: reach the server from anywhere through Tailscale, without the Tailscale app. It stops when the app goes to the background and starts again on return. Switch it on and press **Log in** once.
+- **Tailnet node**: reach the server from anywhere through Tailscale, without the Tailscale app. It stops when the app goes to the background and starts again on return. Switch it on and press **Log in** once: in **Settings**, or on **Pair** for a phone that is not paired yet.
 - **Unpair**: leave this server. The app deletes the token.
