@@ -395,7 +395,7 @@ describe("what may be done with an agent", () => {
     expect(defaultAgentUse(byDefault, "radian", unasked)).toBe("use");
   });
 
-  test("a project's chat takes the first that is not left, else the first whose program is here", () => {
+  test("a new project takes the first that is not left, else the first whose program is here", () => {
     const left = (names: readonly string[]) => (agent: string) => (names.includes(agent) ? "leave" : "use");
     const none = left(["claude", "pi", "codex", "grok", "agy"]);
     expect(nextDefaultAgent(left(["claude", "pi"]), () => true)).toBe("codex");

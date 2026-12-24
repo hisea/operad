@@ -95,7 +95,7 @@ export function ProjectPage(props: {
 /** What a project with no task says, and its button: it asks a bot, or makes the first one. */
 function NoTask(props: { readonly connection: Connection; readonly label: string; readonly onPress: () => void; readonly onNewBot: () => void }) {
   return (
-    <View testID="no-task" class="px-5">
+    <View testID="no-task" class="min-h-0 flex-1 px-5 pt-[6px]">
       <Text class="text-[17px] leading-6 text-mid">{WORDS.noTaskYet}</Text>
       {() => {
         // Until the bots are read, neither line can be said.
@@ -103,13 +103,13 @@ function NoTask(props: { readonly connection: Connection; readonly label: string
         if (bots === undefined) return null;
         return (
           <View>
-            <Text class="text-sm leading-5 text-weak">{bots.length === 0 ? WORDS.makeBotFirst : WORDS.askForFirstTask}</Text>
+            <Text class="mt-[4px] text-sm leading-5 text-weak">{bots.length === 0 ? WORDS.makeBotFirst : WORDS.askForFirstTask}</Text>
             <BaseButton
               testID={bots.length === 0 ? "new-bot" : "ask-first"}
               accessibilityLabel={bots.length === 0 ? WORDS.newBot : props.label}
               onPress={bots.length === 0 ? props.onNewBot : props.onPress}
               style={{ boxShadow: shadow("pri") }}
-              class="mt-4 h-12 flex-row items-center justify-center gap-2 rounded-full bg-pri focus-visible:ring-2 focus-visible:ring-now"
+              class="mt-[20px] h-12 flex-row items-center justify-center gap-2 rounded-full bg-pri focus-visible:ring-2 focus-visible:ring-now"
             >
               <Image src={iconSource(bots.length === 0 ? "plus" : "bot", token("onpri"))} class="size-5" />
               <Text class="text-base font-semibold text-onpri">{bots.length === 0 ? WORDS.newBot : props.label}</Text>

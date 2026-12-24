@@ -112,6 +112,26 @@ describe("the check of a release app", () => {
     expect(problems).toContain("the Claude SDK is shipped");
     expect(problems).toContain("server/built-at names /builder/of, a folder of this machine");
   });
+
+  test.skipIf(process.platform !== "darwin")("reports each needed file the server lacks, start-project's skill included", async () => {
+    const app = join(await tempRoot(), "fixture.app");
+    const server = join(app, "Contents", "Resources", "server");
+    for (const file of [
+      "bun",
+      "bin/operad.ts",
+      "server.json",
+      "THIRD-PARTY-NOTICES",
+      "docs/user/index.md",
+      "skills/lead/SKILL.md",
+      "src/connection/tailnet/native/darwin-arm64/libtailscale.dylib",
+    ]) {
+      writeAt(server, file, "x");
+    }
+    mkdirSync(join(server, "node_modules"));
+    expect(releaseProblems(app, "-", [])).toEqual(["the server has no skills/start-project/SKILL.md"]);
+    writeAt(server, "skills/start-project/SKILL.md", "x");
+    expect(releaseProblems(app, "-", [])).toEqual([]);
+  });
 });
 
 /** What a Bun child started in `folder` asked a package registry of the test's own for, on loading and resolving the SDK. */

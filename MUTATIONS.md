@@ -6391,3 +6391,10 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261223-bcbe-M13 | desktop/src/logic/serverquestion.ts | left the choice English on the desktop | desktop/test/logic/serverquestion.test.ts: the choice that allows all commands of a chat |
 | 261223-bcbe-M14 | desktop/src/logic/tasks.ts | showed the given answer in English | desktop/test/logic/serverquestion.test.ts: the choice that allows all commands of a chat |
 | 261223-bcbe-M15 | ios/app/foot.tsx | left the choice English on the phone | ios/app/task.test.tsx: a command question offers to allow all in the chat (zh-Hans-CN) |
+| 261223-a3x7-M1 | src/tasks/findings.ts | stopped reading fenced json blocks | test/tasks/review-findings.test.ts: the findings of a review's result > a fenced json block of findings |
+| 261223-a3x7-M2 | src/tasks/findings.ts | accepted an empty json array as findings | test/tasks/review-findings.test.ts: the findings of a review's result > a fenced json block with an empty array |
+| 261223-a3x7-M3 | src/tasks/findings.ts | made every json block a candidate | test/tasks/review-findings.test.ts: the findings of a review's result > an invalid json block after a valid one does not hide it |
+| 261223-a3x7-M4 | src/tasks/findings.ts | let a later json block win over an earlier explicit block | test/tasks/review-findings.test.ts: the findings of a review's result > an earlier fenced findings block wins over a later json block |
+| 261223-a3x7-M5 | ios/app/project.tsx | removed the 6px top padding of NoTask | ios/app/pages.test.tsx: a project with no task, and a bot: No task yet, one line and one button, with no filters |
+| 261223-a3x7-M6 | scripts/desktop-release.ts | stopped requiring skills/start-project/SKILL.md | test/scripts/desktop-release.test.ts: the check of a release app > reports each needed file the server lacks, start-project's skill included |
+| 261223-a3x7-M7 | src/connection/api.json | changed the bot options summary without generating the client types | test/connection/api.test.ts: the generated files > are up to date with the description |

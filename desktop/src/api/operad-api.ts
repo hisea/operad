@@ -1084,7 +1084,7 @@ export interface ClosedQuestion {
 export interface Chat {
   readonly id: string;
   readonly kind: ChatKind;
-  /** The id of the task, project or bot the chat belongs to. */
+  /** The id of the task or bot the chat belongs to. */
   readonly owner: string;
   readonly agent?: string;
   readonly model?: string;
@@ -1214,12 +1214,12 @@ export interface ChatSettingsChange {
 }
 
 export interface NewMessage {
-  /** Required except in a message of a bot or a project that carries files. */
+  /** Required except in a message of a bot that carries files. */
   readonly text?: string;
   /**
    * The ids of files uploaded to this chat, at most 10; the message takes them. Only for a
-   * chat of a bot or a project. A message sent while a reply runs waits for it to end, with or
-   * without files.
+   * chat of a bot. A message sent while a reply runs waits for it to end, with or without
+   * files.
    */
   readonly uploads?: readonly string[];
 }
@@ -2166,7 +2166,8 @@ export interface OperadClient {
   readBot(bot: string, signal?: AbortSignal): Promise<Bot>;
   /**
    * What a form to make or change a bot offers: each agent with the access levels, efforts and
-   * models it has, the default folder and the skills in the person's skills folder.
+   * models it has, the default folder, the skills in the person's skills folder and the
+   * shipped `start-project` skill.
    */
   readBotOptions(signal?: AbortSignal): Promise<BotOptions>;
   /**
@@ -2349,10 +2350,10 @@ export interface OperadClient {
    */
   startTerminal(body: StartTerminal, signal?: AbortSignal): Promise<Terminal>;
   /**
-   * End the reply that runs in a chat of a bot or a project. What it wrote so far stays, and
-   * so do the messages waiting for it to end. Nothing running is no error: the answer says
-   * stopped false. The next message starts a reply as usual. A task's chat refuses it with
-   * 409: a task is ended by closing it.
+   * End the reply that runs in a chat of a bot. What it wrote so far stays, and so do the
+   * messages waiting for it to end. Nothing running is no error: the answer says stopped
+   * false. The next message starts a reply as usual. A task's chat refuses it with 409: a task
+   * is ended by closing it.
    */
   stopChat(chat: string, signal?: AbortSignal): Promise<StopReceipt>;
   /**
@@ -2370,13 +2371,12 @@ export interface OperadClient {
    */
   terminalInput(terminal: string, body: TerminalInput, signal?: AbortSignal): Promise<Terminal>;
   /**
-   * Keep a file for the next message of a chat of a bot or a project: the body is the file's
-   * bytes, `name` is its name. The message names the upload in `uploads`. Uploading apart from
-   * the message lets an app show progress and take a file back before it sends; an upload no
-   * message takes is deleted after an hour, and when the server starts again. A file is at
-   * most 25 MB, a message carries at most 10 files and 100 MB together. The type the sender
-   * claims is not read: the type comes from the name. Larger is refused with 413 while the
-   * body is read.
+   * Keep a file for the next message of a chat of a bot: the body is the file's bytes, `name`
+   * is its name. The message names the upload in `uploads`. Uploading apart from the message
+   * lets an app show progress and take a file back before it sends; an upload no message takes
+   * is deleted after an hour, and when the server starts again. A file is at most 25 MB, a
+   * message carries at most 10 files and 100 MB together. The type the sender claims is not
+   * read: the type comes from the name. Larger is refused with 413 while the body is read.
    */
   uploadFile(chat: string, bytes: Blob, query?: { readonly name?: string }, signal?: AbortSignal): Promise<Upload>;
   /**

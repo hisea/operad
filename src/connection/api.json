@@ -29,7 +29,7 @@
     "/v1/bots/options": {
       "get": {
         "operationId": "readBotOptions",
-        "summary": "What a form to make or change a bot offers: each agent with the access levels, efforts and models it has, the default folder and the skills in the person's skills folder.",
+        "summary": "What a form to make or change a bot offers: each agent with the access levels, efforts and models it has, the default folder, the skills in the person's skills folder and the shipped `start-project` skill.",
         "responses": {
           "200": { "description": "The options.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BotOptions" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
@@ -515,7 +515,7 @@
     "/v1/chats/{chat}/stop": {
       "post": {
         "operationId": "stopChat",
-        "summary": "End the reply that runs in a chat of a bot or a project. What it wrote so far stays, and so do the messages waiting for it to end. Nothing running is no error: the answer says stopped false. The next message starts a reply as usual. A task's chat refuses it with 409: a task is ended by closing it.",
+        "summary": "End the reply that runs in a chat of a bot. What it wrote so far stays, and so do the messages waiting for it to end. Nothing running is no error: the answer says stopped false. The next message starts a reply as usual. A task's chat refuses it with 409: a task is ended by closing it.",
         "parameters": [{ "$ref": "#/components/parameters/chat" }],
         "responses": {
           "200": { "description": "The chat is not running a reply now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StopReceipt" } } } },
@@ -594,7 +594,7 @@
     "/v1/chats/{chat}/uploads": {
       "post": {
         "operationId": "uploadFile",
-        "summary": "Keep a file for the next message of a chat of a bot or a project: the body is the file's bytes, `name` is its name. The message names the upload in `uploads`. Uploading apart from the message lets an app show progress and take a file back before it sends; an upload no message takes is deleted after an hour, and when the server starts again. A file is at most 25 MB, a message carries at most 10 files and 100 MB together. The type the sender claims is not read: the type comes from the name. Larger is refused with 413 while the body is read.",
+        "summary": "Keep a file for the next message of a chat of a bot: the body is the file's bytes, `name` is its name. The message names the upload in `uploads`. Uploading apart from the message lets an app show progress and take a file back before it sends; an upload no message takes is deleted after an hour, and when the server starts again. A file is at most 25 MB, a message carries at most 10 files and 100 MB together. The type the sender claims is not read: the type comes from the name. Larger is refused with 413 while the body is read.",
         "parameters": [
           { "$ref": "#/components/parameters/chat" },
           { "name": "name", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 255 } }
@@ -1846,7 +1846,7 @@
         "properties": {
           "id": { "type": "string" },
           "kind": { "$ref": "#/components/schemas/ChatKind" },
-          "owner": { "type": "string", "description": "The id of the task, project or bot the chat belongs to." },
+          "owner": { "type": "string", "description": "The id of the task or bot the chat belongs to." },
           "agent": { "type": "string" },
           "model": { "type": "string" },
           "modelDisplayName": { "type": "string", "description": "The name to show of the model, when its agent gives one; absent otherwise and from older servers." },
@@ -1965,8 +1965,8 @@
       "NewMessage": {
         "type": "object",
         "properties": {
-          "text": { "type": "string", "minLength": 1, "description": "Required except in a message of a bot or a project that carries files." },
-          "uploads": { "type": "array", "items": { "type": "string" }, "description": "The ids of files uploaded to this chat, at most 10; the message takes them. Only for a chat of a bot or a project. A message sent while a reply runs waits for it to end, with or without files." }
+          "text": { "type": "string", "minLength": 1, "description": "Required except in a message of a bot that carries files." },
+          "uploads": { "type": "array", "items": { "type": "string" }, "description": "The ids of files uploaded to this chat, at most 10; the message takes them. Only for a chat of a bot. A message sent while a reply runs waits for it to end, with or without files." }
         },
         "required": [],
         "additionalProperties": false
