@@ -591,11 +591,13 @@ describe("the agent of a task", () => {
   });
 
   test.each([
-    ["check", 'queue "default" is full'],
-    ["check", 'worker node "linux" does not answer'],
-    ["merge", 'queue "default" is full'],
-    ["merge", 'worker node "linux" does not answer'],
-  ] as const)("the summary says a working %s waits while it says %s, and no longer once it starts", async (step, reason) => {
+    ["check", 'queue "default" is full', true],
+    ["check", 'worker node "linux" does not answer', true],
+    ["merge", 'queue "default" is full', true],
+    ["merge", 'worker node "linux" does not answer', true],
+    // A note of why the check is run again, not something it waits for.
+    ["check", "checks changed, run again", false],
+  ] as const)("the summary says whether a working %s that says %s waits, and not once it starts", async (step, reason, waits) => {
     // The run stays under way, so that the test says when it waits and when it starts.
     let hooks: CheckWaitHooks | undefined;
     const ended = Promise.withResolvers<{ readonly passed: true } & { readonly ok: true }>();
@@ -625,7 +627,9 @@ describe("the agent of a task", () => {
     expect(summary()).toMatchObject({ state: "working", step });
     expect("stepWaits" in summary()).toBe(false);
     hooks?.onWait?.(reason);
-    expect(summary()).toMatchObject({ state: "working", step, stepWaits: true });
+    expect(summary()).toMatchObject({ state: "working", step });
+    expect(tasks.get("a")?.reason).toBe(reason);
+    expect(summary().stepWaits).toBe(waits ? true : undefined);
     hooks?.onStart?.();
     expect("stepWaits" in summary()).toBe(false);
 

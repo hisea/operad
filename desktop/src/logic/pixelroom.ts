@@ -1,7 +1,8 @@
 // What a project's pixel room shows (desktop/design/pixel/README.md, The room): from the project's tasks, a list of
 // things with a place, a picture and the task a press opens. A task is a thing, an agent is a person. Everything is
-// decided here, in the room's own native pixels (320 x 180); the view only draws the list at 1 or 2 times. Nothing is
-// asked of the server: it reads the project's task list and the questions the app already holds.
+// decided here, in the room's own native pixels (320 x 180); the view only draws the list at the size rooms.ts decides,
+// 1 time or more, in half steps where those are sharp. Nothing is asked of the server: it reads the project's task list
+// and the questions the app already holds.
 import type { TaskState, TaskSummary } from "../api/operad-api";
 import { chainFailed, chainIdOf, chainRows } from "./chain";
 import { taskListRows } from "./tasks";
