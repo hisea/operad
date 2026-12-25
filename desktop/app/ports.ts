@@ -21,6 +21,7 @@ import type { GroupKey, GroupsOpen } from "../src/logic/sidegroups";
 import {
   appIconOf,
   botAvatarOf,
+  pixelRoomsOf,
   editorOf,
   withEditor,
   askedOf,
@@ -38,6 +39,7 @@ import {
   transparencyOf,
   withAppIcon,
   withBotAvatar,
+  withPixelRooms,
   withAsked,
   withChoice,
   withFontChoice,
@@ -250,6 +252,16 @@ export async function readBotAvatar(): Promise<boolean> {
 /** Persists the Bot Avatar switch in `desktop.json`, keeping every other key. */
 export async function writeBotAvatar(on: boolean): Promise<void> {
   await updateSettings((current) => withBotAvatar(current, on));
+}
+
+/** The Pixel rooms switch kept in `desktop.json`, off when it holds none. */
+export async function readPixelRooms(): Promise<boolean> {
+  return pixelRoomsOf(await readSettings());
+}
+
+/** Persists the Pixel rooms switch in `desktop.json`, keeping every other key. */
+export async function writePixelRooms(on: boolean): Promise<void> {
+  await updateSettings((current) => withPixelRooms(current, on));
 }
 
 /** The app icon's look chosen in `desktop.json`, dark when it holds none. */

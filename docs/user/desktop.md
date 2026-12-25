@@ -52,7 +52,7 @@ Closing the window on a Mac hides it, and the app goes on. **Quit operad** ends 
 
 The **Settings** page has these sections:
 
-- **Language** and **Theme**. The Theme page also has the Bot Avatar switch, off at first: a small pixel picture for each bot, in the sidebar and in the title of its chat.
+- **Language** and **Theme**. The Theme page also has the Bot Avatar switch, off at first: a small pixel picture for each bot, in the sidebar and in the title of its chat. Beside it is the Pixel rooms switch, off at first: a drawn room on each [project's page](projects.md).
 - **App icon**, only on a Mac.
 - **Fonts**.
 - **Notifications**, on a Mac: see [Notifications](notifications.md).

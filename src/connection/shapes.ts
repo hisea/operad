@@ -63,6 +63,8 @@ export function taskSummary(
       ? { reason: task.reason, reasonLine: taskReasonLineFor(task) }
       : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
+    // A work step with a reason waits for something, such as a worker node, so no agent runs; the line is not listed.
+    ...(task.state === "working" && task.step === "work" && task.reason !== undefined ? { agentWaits: true } : {}),
     queue: task.rules.queue,
     ...optional("agent", agent),
     ...optional("model", model),

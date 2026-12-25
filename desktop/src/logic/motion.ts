@@ -35,6 +35,9 @@ export const MOTION_MS = {
   jumpOut: 100,
   /** A running step and the working dot: a round. */
   pulse: 1600,
+  /** One turn of the four frames of a person in a pixel room, and of its machine desk (owner, 2026-12-24). */
+  roomPerson: 800,
+  roomMachine: 1600,
 } as const;
 
 /** The height's curve: cubic-bezier(.2,.8,.2,1). */
@@ -140,6 +143,8 @@ export interface MotionRules {
   readonly pulse: { readonly ms: number; readonly keyframes: [number, number, number]; readonly easing: "easeInOut" } | undefined;
   /** A change of page has no movement, with reduced motion too. */
   readonly page: "none";
+  /** The pixel room's four frames; `undefined`: the first frame stands still. */
+  readonly sprite: { readonly personMs: number; readonly machineMs: number; readonly frames: 4 } | undefined;
 }
 
 /** The fill's style: it does not depend on reduced motion. */
@@ -161,6 +166,7 @@ export function motionRules(reduced: boolean): MotionRules {
     copy: { inMs: MOTION_MS.copyIn, staysMs: MOTION_MS.copyStays, outMs: MOTION_MS.copyOut },
     pulse: reduced ? undefined : { ms: MOTION_MS.pulse, keyframes: [1, PULSE_LOW, 1], easing: "easeInOut" },
     page: "none",
+    sprite: reduced ? undefined : { personMs: MOTION_MS.roomPerson, machineMs: MOTION_MS.roomMachine, frames: 4 },
   };
 }
 

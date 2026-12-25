@@ -35,6 +35,8 @@ import { WORDS } from "../src/logic/words";
 import { AgentCard } from "./agentcard";
 import { botAvatar } from "./botavatar";
 import { chooseBotAvatar } from "./botavatarchoice";
+import { pixelRooms } from "./pixelroom";
+import { choosePixelRooms } from "./pixelroomchoice";
 import { APP_ICON_PICTURES, appIcon, appIconListed, chooseAppIcon } from "./appicon";
 import { changes, readClock } from "./changes";
 import { chooseLanguage, languageChoice } from "./language";
@@ -241,6 +243,16 @@ function BotAvatarRow() {
   );
 }
 
+// The pixel rooms of projects, a switch that is off until the person turns it on.
+function PixelRoomsRow() {
+  return (
+    <View testID="pixel-rooms-row" class="min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9 py-[calc(var(--u)*6)]">
+      <Text class="min-w-0 flex-1 text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.pixelRooms}</Text>
+      <SettingSwitch testID="pixel-rooms-switch" label={WORDS.pixelRooms} checked={pixelRooms()} disabled={false} onChange={choosePixelRooms} />
+    </View>
+  );
+}
+
 function ThemeSection() {
   return (
     <View testID="section:theme">
@@ -250,6 +262,7 @@ function ThemeSection() {
         <ThemeRow scheme="dark" label={WORDS.whenSystemDark} first={false} />
         {platform.os === "macos" ? <TransparencyRow /> : null}
         <BotAvatarRow />
+        <PixelRoomsRow />
       </View>
       <ThemeFilesSection />
     </View>

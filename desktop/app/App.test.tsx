@@ -3308,19 +3308,19 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 12 sidebar buttons, the six list items, the versions, the eight swatches, the Transparency slider and the Bot Avatar switch to Import a theme…
-  for (let i = 0; i < 30; i += 1) await first.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the six list items, the versions, the eight swatches, the Transparency slider and the Bot Avatar and Pixel rooms switches to Import a theme…
+  for (let i = 0; i < 31; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
-  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches, the slider and the switch.
+  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches, the slider and the two switches.
   const some = themed(undefined);
   some.files.set(themeFile("kb.tokens"), DAWN);
   const second = await openApp(some);
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 32; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 33; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -10316,7 +10316,7 @@ test("the settings column has 32 at its sides and 24 above it; a card's row 12, 
   const swatch = box(app, "id:swatch:light:light");
   expect(row.y + row.height - (swatch.y + swatch.height)).toBe(12);
   // The heading of Theme files is 24 under the card above it (the box of the words holds the 24).
-  const above = box(app, "id:bot-avatar-row");
+  const above = box(app, "id:pixel-rooms-row");
   expect(box(app, "id:section:theme-files >> text:Theme files >> nth=0").y - (above.y + above.height)).toBe(0);
   expect(box(app, "id:section:theme-files >> text:Theme files >> nth=0").height).toBe(24 + 18 + 8);
   // The hint beside the button takes two lines here, so it is the taller of the row and starts where the row does.
@@ -11585,4 +11585,113 @@ test("a switch kept on shows the pictures at the start, at their own size at 110
   await narrow.waitFor("id:nav:bot:b2");
   await openBot(narrow, "b1");
   expect(narrow.shows("id:bot-name >> id:avatar-bust:b1")).toBe(true);
+});
+
+// The pixel rooms of projects (Settings > Theme > Pixel rooms, board PixelGameProject).
+const ROOM_SWITCH = "id:pixel-rooms-switch";
+
+/** A project with one of each thing; `kept` is what desktop.json holds of the switch. */
+function roomed(kept?: unknown, tasks?: TaskSummary[]): World {
+  const w = running();
+  w.tasks = tasks ?? [
+    task("t1", "queued"),
+    task("t2", "working", { step: "work", agent: "codex", title: "Make the icons" }),
+    task("t3", "working", { step: "check" }),
+    task("t4", "pending"),
+  ];
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, ...(kept === undefined ? {} : { pixelRooms: kept }) }));
+  return w;
+}
+
+async function openProject(app: Opened): Promise<void> {
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:tasks-filter");
+}
+
+test("Pixel rooms is off until the person turns it on: the project's page has no room; on, the room comes above the list", async () => {
+  const w = roomed();
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await openProject(app);
+  await app.waitFor("id:task:t2");
+  expect(app.shows("id:pixel-room")).toBe(false);
+  const list = app.layout("id:task:t2");
+
+  await app.press("id:nav:settings");
+  await app.waitFor(ROOM_SWITCH);
+  expect(app.shows("id:pixel-rooms-row >> text:Pixel rooms")).toBe(true);
+  expect(app.accessibility(ROOM_SWITCH)?.checked).toBe("false");
+  await app.press(ROOM_SWITCH);
+  await app.waitUntil(() => (JSON.parse(w.files.get(SETTINGS) ?? "{}") as { pixelRooms?: unknown }).pixelRooms === true);
+
+  await openProject(app);
+  await app.waitFor("id:room:desk-0");
+  const picture = frame(app, "id:room-picture");
+  expect([picture.width, picture.height]).toEqual([640, 360]);
+  expect(app.layout("id:task:t2")?.y).toBeGreaterThan(list?.y ?? 0);
+  expect(app.shows("id:room-sign >> text:Alpha")).toBe(true);
+  for (const line of ["Queued 1", "Working 2", "Pending 1"]) expect(app.texts()).toContain(line);
+  for (const thing of ["bell", "folder-0", "pile-0", "machine", "desk-0"]) expect(app.shows(`id:room:${thing}`)).toBe(true);
+  const person = frame(app, "id:room:desk-0");
+  expect([person.x - picture.x, person.y - picture.y, person.width]).toEqual([120, 142, 128]);
+  // The person is a button named by the task; the rest of the picture says nothing.
+  expect(app.accessibility("id:room:desk-0")?.label).toBe("Make the icons");
+  for (const thing of ["bell", "machine", "pile-0"]) expect(app.accessibility(`id:room:${thing}`)).toBeNull();
+  expect(app.accessibility("id:room-sign")).toBeNull();
+});
+
+test("a press on a person or on the machine desk in the room opens its task", async () => {
+  for (const [thing, id] of [["desk-0", "t2"], ["machine", "t3"]] as const) {
+    const app = await openApp(roomed(true));
+    await app.waitFor("id:nav:project:p1");
+    await openProject(app);
+    await app.waitFor(`id:room:${thing}`);
+    await app.press(`id:room:${thing}`);
+    await app.waitUntil(() => app.requests().some((request) => request.url.includes(`/v1/chats/chat-${id}`)));
+    await app.waitFor("id:pixel-room", { state: "gone" });
+  }
+});
+
+test("the frames of the room turn, a person's in 0.8 s and the machine desk's in 1.6 s, and stand at the first one with less motion", async () => {
+  for (const reducedMotion of [false, true]) {
+    const app = await open("./roomframes-check.tsx", { platform: "macos", clock: {}, reducedMotion });
+    const places: string[] = [];
+    // Looked at in the middle of each 200 ms, a person's frame.
+    await app.clock?.runFor(100);
+    for (let frame = 0; frame < 5; frame += 1) {
+      await app.press("id:read");
+      await app.waitFor("id:value");
+      places.push(app.texts().find((text) => text !== "read") ?? "");
+      await app.clock?.runFor(200);
+    }
+    // A step is one frame of 128 to the left; after four a person's turn begins again, the machine desk is at its third frame.
+    expect(places).toEqual(reducedMotion ? ["0 0", "0 0", "0 0", "0 0", "0 0"] : ["0 0", "-128 0", "-256 -128", "-384 -128", "0 -256"]);
+  }
+});
+
+test("the frames of the room stand while the app is not seen, and turn again when it is", async () => {
+  const app = await open("./roomframes-check.tsx", { platform: "macos", clock: {} });
+  const places = async (): Promise<string> => {
+    await app.press("id:read");
+    await app.waitFor("id:value");
+    return app.texts().find((text) => text !== "read") ?? "";
+  };
+  await app.setLifecycle("background");
+  await app.clock?.runFor(300);
+  expect(await places()).toBe("0 0");
+  await app.setLifecycle("active");
+  await app.clock?.runFor(300);
+  // 300 ms after it began again: a person is at its second frame, the machine desk still at its first.
+  expect(await places()).toBe("-128 0");
+});
+
+test("a project with no task says so once, under the room; a narrow page draws the room at 1 time", async () => {
+  const app = await openApp(roomed(true, []), { width: 760 });
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:room-picture");
+  const picture = frame(app, "id:room-picture");
+  expect([picture.width, picture.height]).toEqual([320, 180]);
+  expect(app.shows("id:room-line >> text:No task yet")).toBe(true);
+  expect(app.shows("id:no-task >> text:No task yet")).toBe(false);
 });
