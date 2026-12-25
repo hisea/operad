@@ -37,8 +37,8 @@ host.on("theme", (id) => {
   if (theme !== undefined) showTheme(theme);
 });
 host.on("ask-svg", (code) => {
-  const { colors, customCss } = diagramStyle(themeShown());
-  void exportMermaidSvg(String(code), { theme: "base", colors, customCss }).then((svg) => host.post("svg", { svg, colors }));
+  const { colors, customCss, fills } = diagramStyle(themeShown());
+  void exportMermaidSvg(String(code), { theme: "base", colors, customCss }).then((svg) => host.post("svg", { svg, colors, fills }));
 });
 
 host.on("ask-selection", () => {

@@ -1,16 +1,29 @@
 // The colors of a Mermaid picture, made from the theme in force, so a built-in
 // and an imported theme go the same way. `nsh-mermaid` takes seven hex colors
-// and custom CSS. It gives blocks (pie slices, gantt bars, journey boxes)
-// colors of its own, derived from `accent`, and one text color for them all,
-// which cannot be read on some. The CSS here gives the text on a pie slice and
-// a gantt bar the theme's dark or light color, whichever reads. A journey's
-// boxes keep the theme's text color instead, and a box it does not read on is
-// drawn paler: see `blockText`.
+// and custom CSS. It gives blocks (pie slices, journey boxes, gantt bars, the
+// series of a chart) colors of its own, made from `accent` by turning its hue,
+// and no option sets them. The CSS here replaces them with colors made from the
+// theme's own `now`, `ok`, `warn`, `err` and `step`, and lighter and deeper
+// steps of those:
 //
-// To know what a block is filled with, this file repeats how nsh-mermaid
-// 0.8.0 derives it (src/theme/color.rs and src/theme/directive.rs there).
-// The view test "the fills the text colors are chosen for are the package's
-// own" fails when a newer package derives them differently.
+// - a block that carries text (a pie slice, a journey box) is a tint the
+//   theme's `ink` reads on, so one text color serves them all (in a theme too
+//   dim for that, the text on them is black or white);
+// - a mark that carries none (a chart's series, a journey's dots) is the
+//   token itself and then its steps;
+// - a gantt's critical bar is `err`, its active one `step`, its done one a
+//   tint of `past`.
+//
+// Colors are kept only where they are far enough from each other (`apart`), so
+// a theme whose colors are all alike is told apart by lightness: more steps of
+// its one color, and greys between `ink` and the ground.
+//
+// A pie's slices and legend and a chart's series have no class that says which
+// color is theirs, so the CSS selects them by the color the package drew them
+// with. To know it, this file repeats how nsh-mermaid 0.9.0 derives it
+// (`categorical_hexes` and `monochromatic_series_hexes` in src/theme/color.rs
+// there). The view test "the fills the text colors are chosen for are the
+// package's own" fails when a newer package derives them differently.
 import { contrastRatio, over, parseColor, type ResolvedTheme, type Rgba } from "./theme";
 
 export interface DiagramColors {
@@ -23,8 +36,24 @@ export interface DiagramColors {
   readonly border: string;
 }
 
+/** What the blocks and marks of a picture are filled with. */
+export interface DiagramFills {
+  /** Pie slices, their legend and journey boxes, in turn. */
+  readonly blocks: readonly Rgba[];
+  /** The text on every one of `blocks`: the theme's `ink`, save in a dim theme. */
+  readonly blockText: string;
+  /** The series of a chart and the dots of a journey's people, in turn. */
+  readonly marks: readonly Rgba[];
+  readonly active: Rgba;
+  readonly done: Rgba;
+  readonly critical: Rgba;
+  /** The package's grey behind a note and a box around others. */
+  readonly group: Rgba;
+}
+
 export interface DiagramStyle {
   readonly colors: DiagramColors;
+  readonly fills: DiagramFills;
   readonly customCss: string;
 }
 
@@ -36,10 +65,17 @@ const BLACK: Rgba = { r: 0, g: 0, b: 0, a: 1 };
 const TEXT_CONTRAST = 4.5;
 /** How far above the minimum a color of the theme must be, for the last bit of the package's rounding. */
 const MARGIN = 0.1;
-/** The most labels one pie has: the package draws no slice under one hundredth of the whole. */
-const PIE_SLICES = 100;
-/** The block colors the package derives from the accent. */
-const CATEGORIES = 12;
+/** The colors the package derives from the accent, for blocks and for a chart's series alike. */
+export const CATEGORIES = 12;
+/** How far apart (`apart`) two blocks, two marks and a block or a mark and its ground are at least. */
+export const BLOCKS_APART = 0.04;
+export const MARKS_APART = 0.07;
+const BLOCK_OFF_GROUND = 0.035;
+const MARK_OFF_GROUND = 0.2;
+/** Under this many tints that `ink` reads on, the text on a block is not `ink`. */
+const FEWEST_BLOCKS = 4;
+/** How much of the ink the package mixes into the ground behind a note or a box around others. */
+const GROUP_WEIGHT = 0.07;
 
 const byte = (part: number): number => Math.round(Math.min(1, Math.max(0, part)) * 255);
 const hex = (color: Rgba): string => `#${[color.r, color.g, color.b].map((part) => byte(part).toString(16).padStart(2, "0")).join("")}`;
@@ -58,6 +94,22 @@ function mix(top: Rgba, under: Rgba, weight: number): Rgba {
 
 function isDark(color: Rgba): boolean {
   return 0.299 * byte(color.r) + 0.587 * byte(color.g) + 0.114 * byte(color.b) < 128;
+}
+
+/** A color in OKLab, where equal distances look about equally different. */
+function lab(color: Rgba): readonly [number, number, number] {
+  const linear = (part: number): number => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [linear(color.r), linear(color.g), linear(color.b)];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+
+/** How different two colors look: the distance between them in OKLab. */
+export function apart(one: Rgba, two: Rgba): number {
+  const [a, b] = [lab(one), lab(two)];
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
 function hsl(color: Rgba): { readonly hue: number; readonly saturation: number } {
@@ -82,16 +134,33 @@ function fromHsl(hue: number, saturation: number, lightness: number): Rgba {
   return { r: channel(turn + 1 / 3), g: channel(turn), b: channel(turn - 1 / 3), a: 1 };
 }
 
-/** The package's block colors (`categorical_hexes`): hues spread from the accent's, a grey accent's from blue. */
-export function blockColors(accent: string, bg: string): readonly Rgba[] {
-  const seed = hsl(colorOf(accent));
+/** The colors the package itself gives pie slices and their legend (`categorical_hexes`). */
+export function packageBlocks(colors: DiagramColors): readonly Rgba[] {
+  const seed = hsl(colorOf(colors.accent));
   const grey = seed.saturation < 0.25;
   const hue = grey ? 210 : seed.hue;
   const saturation = grey ? 0.62 : Math.min(0.72, Math.max(0.5, seed.saturation));
-  const base = isDark(colorOf(bg)) ? 0.62 : 0.44;
+  const base = isDark(colorOf(colors.bg)) ? 0.62 : 0.44;
   return Array.from({ length: CATEGORIES }, (_, at) =>
     fromHsl(hue + (360 / CATEGORIES) * at, Math.min(0.78, saturation + (at % 3 === 0 ? 0.04 : 0)), base + (at % 2 === 0 ? 0.03 : -0.03)),
   );
+}
+
+/** The colors the package itself gives the series of a chart (`monochromatic_series_hexes`): shades of the accent, a grey one's of a blue. */
+export function packageSeries(colors: DiagramColors): readonly Rgba[] {
+  const given = colorOf(colors.accent);
+  const accent = hsl(given).saturation >= 0.25 ? given : colorOf("#3b82f6");
+  const { hue, saturation } = hsl(accent);
+  const chroma = Math.min(0.85, Math.max(0.55, saturation));
+  const bg = colorOf(colors.bg);
+  const darkGround = (Math.max(bg.r, bg.g, bg.b) + Math.min(bg.r, bg.g, bg.b)) / 2 < 0.5;
+  return Array.from({ length: CATEGORIES }, (_, at) => {
+    if (at === 0) return accent;
+    const tier = Math.ceil(at / 2);
+    const darker = darkGround ? at % 2 === 0 : at % 2 === 1;
+    const lightness = darker ? Math.max(25, 48 - tier * 13) / 100 : Math.min(78, 55 + tier * 11) / 100;
+    return fromHsl(hue + (darker ? -8 : 12) * tier, chroma, lightness);
+  });
 }
 
 /**
@@ -105,27 +174,6 @@ export function textOn(fill: Rgba, theme: readonly Rgba[]): string {
   return hex(contrastRatio(own, fill) >= TEXT_CONTRAST + MARGIN ? own : best([BLACK, WHITE]));
 }
 
-// The package's own rules are `#merman .name` and come after these in the SVG. The renderer (usvg) applies rules from
-// the least specific to the most, and of two `!important` ones the FIRST stays, unlike a browser. So:
-// - to replace a rule of the package that is not `!important`, a selector here is more specific;
-// - to replace one that is, the rule here is `!important` and no more specific than it (`#merman .name`), so that,
-//   coming first, it is the one that stays. Among these rules too, an earlier one wins.
-const rule = (selectors: readonly string[], color: string, important = false): string =>
-  `${selectors.map((one) => `#merman ${one}`).join(",")}{fill:${color}${important ? "!important" : ""}}`;
-
-/** What the package fills the blocks of a picture with. */
-export function blockFills(colors: DiagramColors): {
-  /** Pie slices and journey boxes, in turn. */
-  readonly categories: readonly Rgba[];
-  readonly active: Rgba;
-  readonly done: Rgba;
-  readonly critical: Rgba;
-} {
-  const bg = colorOf(colors.bg);
-  const accent = colorOf(colors.accent);
-  return { categories: blockColors(colors.accent, colors.bg), active: accent, done: mix(accent, bg, 0.55), critical: mix(colorOf("#e11d48"), bg, 0.8) };
-}
-
 /** `block`, or if `text` does not read on it, the most of it over `bg` that `text` does read on. */
 function under(block: Rgba, bg: Rgba, text: Rgba): Rgba {
   for (let twentieths = 20; twentieths > 0; twentieths -= 1) {
@@ -135,34 +183,157 @@ function under(block: Rgba, bg: Rgba, text: Rgba): Rgba {
   return bg;
 }
 
-/** The text on pie slices, gantt bars and journey boxes, and a gantt task's label beside its bar. */
-function blockText(colors: DiagramColors, own: readonly Rgba[]): string {
+/** The first `CATEGORIES` of `candidates` that stand off `bg` and apart from those already kept; `bg` if none does. */
+function distinct(candidates: readonly Rgba[], bg: Rgba, off: number, between: number): readonly Rgba[] {
+  const kept: Rgba[] = [];
+  for (const one of candidates) {
+    if (kept.length < CATEGORIES && apart(one, bg) >= off && kept.every((other) => apart(one, other) >= between)) kept.push(one);
+  }
+  return kept.length === 0 ? [bg] : kept;
+}
+
+/** The `at`th of `colors`; past the last they go round without the first, which a pie puts beside its last slice. */
+export function inTurn(colors: readonly Rgba[], at: number): Rgba {
+  const rest = colors.length - 1;
+  return colors[at < colors.length || rest === 0 ? at % colors.length : 1 + ((at - colors.length) % rest)] ?? BLACK;
+}
+
+function fillsOf(theme: ResolvedTheme, solid: (text: string) => Rgba, bg: Rgba, ink: Rgba): DiagramFills {
+  const { color } = theme;
+  const hues = [color.now, color.ok, color.warn, color.err, color.step].map(solid);
+  const greys = (weights: readonly number[]): readonly Rgba[] => weights.map((weight) => mix(ink, bg, weight));
+  const tints = [...[0.6, 0.3, 0.85, 0.15, 0.45, 0.22, 0.38, 0.52, 0.08].flatMap((weight) => hues.map((hue) => mix(hue, bg, weight))), ...greys([0.4, 0.2, 0.55, 0.1, 0.3])];
+  const blocksFor = (text: Rgba): readonly Rgba[] =>
+    distinct(
+      tints.map((one) => under(one, bg, text)),
+      bg,
+      BLOCK_OFF_GROUND,
+      BLOCKS_APART,
+    );
+  // Where `ink` reads on so few tints that neighbours would share one (a dim theme), the text on a block is black or
+  // white, which leaves the tints room.
+  const inked = blocksFor(ink);
+  const text = inked.length >= FEWEST_BLOCKS ? ink : isDark(bg) ? WHITE : BLACK;
+  const blocks = text === ink ? inked : blocksFor(text);
+  const marks = distinct(
+    [...hues, ...hues.map((hue) => mix(hue, bg, 0.6)), ...hues.map((hue) => mix(hue, ink, 0.55)), ...greys([0.7, 0.4, 0.55, 0.85, 1])],
+    bg,
+    MARK_OFF_GROUND,
+    MARKS_APART,
+  );
+  const critical = solid(color.err);
+  const step = solid(color.step);
+  return {
+    blocks,
+    blockText: hex(text),
+    marks,
+    // The bar of the work going on is told apart from the critical one, also where a theme's `step` is as red as its `err`.
+    active: [step, ...marks].find((one) => apart(one, critical) >= MARKS_APART) ?? step,
+    done: mix(solid(color.past), bg, 0.45),
+    critical,
+    group: mix(ink, bg, GROUP_WEIGHT),
+  };
+}
+
+// The package's own rules are `#merman .name` and come after these in the SVG. The renderer (usvg) applies rules from
+// the least specific to the most, and of two `!important` ones the FIRST stays, unlike a browser. So:
+// - to replace a rule of the package that is not `!important`, a selector here is more specific;
+// - to replace one that is, the rule here is `!important` and no more specific than it (`#merman .name`), so that,
+//   coming first, it is the one that stays. Among these rules too, an earlier one wins.
+// A color the package writes on an element itself (`fill="…"`) gives way to any rule; one in its `style` only to an
+// `!important` one.
+const rule = (selectors: readonly string[], body: string): string => `${selectors.map((one) => `#merman ${one}`).join(",")}{${body}}`;
+const fill = (selectors: readonly string[], color: string, important = false): string => rule(selectors, `fill:${color}${important ? "!important" : ""}`);
+/** A chart drawn by the package's own renderer has no id to select under. */
+const attribute = (selectors: readonly string[], property: "fill" | "stroke", color: string): string => `${selectors.join(",")}{${property}:${color}}`;
+
+const rgbText = (color: Rgba): string => `rgb(${byte(color.r)}, ${byte(color.g)}, ${byte(color.b)})`;
+
+/** A pie's slices and legend, and the text on a slice. */
+function pieRules(colors: DiagramColors, fills: DiagramFills): string {
+  // The package leaves out a slice under one hundredth of the whole but not its color or its legend, so a slice is
+  // told by the color it was drawn with, not by its place.
+  const slices = packageBlocks(colors).flatMap((drawn, at) => {
+    const own = hex(inTurn(fills.blocks, at));
+    const swatch = `fill:${rgbText(drawn)};stroke:${rgbText(drawn)}`;
+    return [rule([`path.pieCircle[fill="${hex(drawn)}"]`], `fill:${own}`), rule([`rect[style="${swatch}"]`], `fill:${own}!important;stroke:${own}!important`)];
+  });
+  return [...slices, fill(["text.slice"], fills.blockText)].join("");
+}
+
+/** A journey's boxes, the text on them and the dots of its people. */
+function journeyRules(colors: DiagramColors, fills: DiagramFills): string {
+  const boxes = Array.from({ length: 8 }, (_, at) => {
+    const box = hex(inTurn(fills.blocks, at));
+    return fill([`rect.section-type-${at}`, `rect.task-type-${at}`], box) + fill([`circle.actor-${at}`], hex(inTurn(fills.marks, at)));
+  });
+  // The package writes the theme's `ink` on a box's text, in its `style`.
+  if (fills.blockText !== colors.fg) boxes.push(fill(["text.task", "text.journey-section"], fills.blockText, true));
+  return boxes.join("");
+}
+
+/** A gantt's bars, the text on them, and a task's label beside its bar. */
+function ganttRules(colors: DiagramColors, fills: DiagramFills, own: readonly Rgba[]): string {
+  // A task's classes are numbered by its section, from 0 to 3.
+  const numbered = (name: string): string[] => [0, 1, 2, 3].map((section) => `.${name}${section}`);
+  const bars = (name: string): string[] => numbered(name).map((one) => `rect${one}`);
+  const bar = (name: string, body: Rgba, edge: Rgba): string => rule(bars(name), `fill:${hex(body)};stroke:${hex(edge)}`);
+  return [
+    bar("active", fills.active, fills.active),
+    bar("done", fills.done, mix(fills.done, colorOf(colors.fg), 0.7)),
+    bar("crit", fills.critical, fills.critical),
+    // A critical task that is going on or done keeps that bar, edged as critical.
+    bar("activeCrit", fills.active, fills.critical),
+    bar("doneCrit", fills.done, fills.critical),
+    // The label of a bar too narrow for it stands on the ground. First, so it stays whatever the task's state.
+    fill([".taskTextOutsideLeft", ".taskTextOutsideRight"], colors.fg, true),
+    // A critical task that is active or done has both classes, so the rules of those two come before the critical ones.
+    fill([...numbered("activeText"), ...numbered("activeCritText")], textOn(fills.active, own), true),
+    fill([...numbered("doneText"), ...numbered("doneCritText")], textOn(fills.done, own), true),
+    fill(numbered("critText"), textOn(fills.critical, own), true),
+    // The package draws the dates at 80%, on which a `mid` that barely reads would not.
+    rule([".grid g.tick"], "opacity:1"),
+  ].join("");
+}
+
+/** The series of a chart: its bars (a paler fill in a stroke of the color), lines, dots and legend. */
+function chartRules(colors: DiagramColors, fills: DiagramFills): string {
   const bg = colorOf(colors.bg);
-  const fills = blockFills(colors);
-  const block = (at: number): Rgba => fills.categories[at % fills.categories.length] ?? fills.active;
-  const rules: string[] = [];
-  // The nth slice's label is the nth `text.slice` in a row; a longer row is more specific.
-  for (let at = 0; at < PIE_SLICES; at += 1) {
-    const chain = Array.from({ length: at + 1 }, () => "text.slice").join("+");
-    // A slice is drawn at 95% over the ground.
-    rules.push(rule([chain], textOn(mix(block(at), bg, 0.95), own)));
-  }
-  // The label of a bar too narrow for it stands on the ground. First, so it stays whatever the task's state.
-  rules.push(rule([".taskTextOutsideLeft", ".taskTextOutsideRight"], colors.fg, true));
-  // A task's text is numbered by its section, from 0 to 3. A critical task that is active or done has both classes,
-  // so the rules of those two come before the critical ones.
-  const bars = (name: string): string[] => [0, 1, 2, 3].map((section) => `.${name}${section}`);
-  rules.push(rule([...bars("activeText"), ...bars("activeCritText")], textOn(fills.active, own), true));
-  rules.push(rule([...bars("doneText"), ...bars("doneCritText")], textOn(fills.done, own), true));
-  rules.push(rule(bars("critText"), textOn(fills.critical, own), true));
-  // A journey task's text is in a group after its box and one dot for each of its people, however many, so no selector
-  // here can tell which box it is on. The package's color for it and for the section headings stays, the theme's `ink`,
-  // and a box `ink` does not read on is drawn paler. The theme loader has checked that `ink` reads on the ground.
-  const ink = colorOf(colors.fg);
-  for (let at = 0; at < 8; at += 1) {
-    rules.push(rule([`rect.section-type-${at}`, `rect.task-type-${at}`], hex(under(block(at), bg, ink))));
-  }
-  return rules.join("");
+  const seen = new Set<string>();
+  return packageSeries(colors)
+    .map((drawn, at) => {
+      const was = hex(drawn);
+      // Two shades of the package may be one color: the first rule for it stands.
+      if (seen.has(was)) return "";
+      seen.add(was);
+      const own = inTurn(fills.marks, at);
+      const bar = hex(mix(drawn, bg, 0.25));
+      return [
+        attribute([`path[stroke="${was}"]`, `line[stroke="${was}"]`, `rect[stroke="${was}"]`], "stroke", hex(own)),
+        attribute([`circle[fill="${was}"]`], "fill", hex(own)),
+        attribute([`path[fill="${bar}"]`, `rect[fill="${bar}"]`], "fill", hex(mix(own, bg, 0.25))),
+      ].join("");
+    })
+    .join("");
+}
+
+/**
+ * The rows of an entity, in turn the ground and the theme's `fill`: the package
+ * fills them with greys of its own. The other path of a row is its outline,
+ * which stays unfilled.
+ */
+function rowRules(colors: DiagramColors): string {
+  return fill([`g.row-rect-odd path[stroke="none"]`], colors.bg) + fill([`g.row-rect-even path[stroke="none"]`], colors.surface);
+}
+
+/**
+ * A note and a box around others stand on a grey the package makes, on which a
+ * theme's `ink` or `mid` may not read: they then stand on the ground.
+ */
+function groupRules(colors: DiagramColors, fills: DiagramFills): string {
+  const reads = [colors.fg, colors.muted].every((text) => contrastRatio(colorOf(text), fills.group) >= TEXT_CONTRAST + MARGIN);
+  if (reads) return "";
+  return fill(["rect.note", `g.statediagram-note path[stroke="none"]`, "g.cluster rect", ".statediagram-cluster rect.inner", "rect.section"], colors.bg, true);
 }
 
 /** What a picture on `ground` is drawn with. A color with alpha is laid over the sheet first. */
@@ -178,5 +349,8 @@ export function diagramStyle(theme: ResolvedTheme, ground: DiagramGround = "shee
     surface: hex(solid(theme.color.fill)),
     border: hex(solid(theme.color.past)),
   };
-  return { colors, customCss: blockText(colors, [solid(theme.color.ink), sheet]) };
+  const fills = fillsOf(theme, solid, colorOf(colors.bg), colorOf(colors.fg));
+  const own = [solid(theme.color.ink), sheet];
+  const customCss = [pieRules(colors, fills), journeyRules(colors, fills), ganttRules(colors, fills, own), chartRules(colors, fills), rowRules(colors), groupRules(colors, fills)].join("");
+  return { colors, fills, customCss };
 }
