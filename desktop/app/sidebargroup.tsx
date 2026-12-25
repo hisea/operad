@@ -141,7 +141,7 @@ export function SidebarGroup(props: {
                   accessibilityLabel={props.label}
                   selected={page.on}
                   onPress={page.onPress}
-                  class="h-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) pr-[calc(var(--u)*5)] pl-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now"
+                  class="h-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) pr-[calc(var(--u)*4)] pl-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now"
                 >
                   <Icon name={props.icon} color={token(on() ? "ink" : "weak")} />
                   <Text class={`text-(length:--fs-ui-13) ${on() ? "font-medium text-ink" : "text-weak"}`}>{props.label}</Text>
@@ -155,7 +155,7 @@ export function SidebarGroup(props: {
                   expanded={props.open()}
                   onPress={toggle}
                   style={FILL}
-                  class="h-full items-center justify-center rounded-(--radius-8) px-[calc(var(--u)*5)] hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+                  class="h-full items-center justify-center rounded-(--radius-8) px-[calc(var(--u)*6)] hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
                 >
                   <Icon name={props.open() ? "down" : "right"} color={token("weak")} size={12} />
                 </BaseButton>
