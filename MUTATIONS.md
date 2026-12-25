@@ -6547,3 +6547,14 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-794u-M21 | desktop/app/pages.tsx | No task yet said twice | desktop/app/App.test.tsx: a project with no task says so once |
 | 261224-794u-M22 | desktop/app/settings.tsx | Settings has no Pixel rooms row | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
 | 261224-794u-M23 | desktop/app/pages.tsx | the project page imports the room itself, so another app built from these pages brings its pictures (the bug) | desktop/chat-check/Chat.test.tsx: every test, the app does not build |
+| 261224-cap8-M1 | src/connection/shapes.ts | only a work step is said to wait | test/connection/checks-queue.test.ts: list_tasks, read_task and the HTTP task summaries show it and hide other working reasons |
+| 261224-cap8-M2 | src/connection/shapes.ts | the note of a check run again counts as a wait | test/connection/checks-queue.test.ts: list_tasks, read_task and the HTTP task summaries show it and hide other working reasons |
+| 261224-cap8-M3 | desktop/src/logic/pixelroom.ts | a check or merge that waits moves the machine desk | desktop/test/logic/pixelroom.test.ts: nothing runs for a task that waits for a place or for a worker node |
+| 261224-cap8-M4 | desktop/app/pixelroom.tsx | Tab does not reach a person | desktop/app/App.test.tsx: Tab reaches a person in the room, and Enter and Space open its task |
+| 261224-cap8-M5 | desktop/app/pixelroom.tsx | the screen reader does not get the line under the room | desktop/app/App.test.tsx: Tab reaches a person in the room, and Enter and Space open its task |
+| 261224-cap8-M6 | desktop/app/pixelroom.tsx | every number of the line is the queued one | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
+| 261224-cap8-M7 | desktop/app/pixelroom.tsx | the sign has no name | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
+| 261224-cap8-M8 | desktop/src/logic/motion.ts | a person turns in 1.6 s | desktop/app/App.test.tsx: the frames of the room turn, a person's in 0.8 s and the machine desk's in 1.6 s |
+| 261224-cap8-M9 | desktop/src/logic/motion.ts | the machine desk turns in 0.8 s | desktop/app/App.test.tsx: the frames of the room turn, a person's in 0.8 s and the machine desk's in 1.6 s |
+| 261224-cap8-M10 | desktop/app/pixelroom.tsx | the screen reader reads the sign a second time | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
+| 261224-cap8-M11 | desktop/app/pixelroom.tsx | the screen reader gets the things of the picture | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |

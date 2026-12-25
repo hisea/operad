@@ -11652,6 +11652,24 @@ test("a press on a person or on the machine desk in the room opens its task", as
   }
 });
 
+test("Tab reaches a person in the room, and Enter and Space open its task; the line under the room is read", async () => {
+  for (const key of ["Enter", "Space"] as const) {
+    const app = await openApp(roomed(true));
+    await app.waitFor("id:nav:project:p1");
+    await openProject(app);
+    await app.waitFor("id:room:desk-0");
+    expect(app.accessibility("id:room-count:queued")?.name).toBe("Queued 1");
+    // The person with the keyboard has the focus ring in now.
+    const reached = (): boolean => (app.viewStyle("id:room:desk-0")?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
+    expect(reached()).toBe(false);
+    for (let tabs = 0; tabs < 40 && !reached(); tabs += 1) await app.keyboard.press("Tab");
+    expect(reached()).toBe(true);
+    await app.keyboard.press(key);
+    await app.waitUntil(() => app.requests().some((request) => request.url.includes("/v1/chats/chat-t2")));
+    await app.waitFor("id:pixel-room", { state: "gone" });
+  }
+});
+
 test("the frames of the room turn, a person's in 0.8 s and the machine desk's in 1.6 s, and stand at the first one with less motion", async () => {
   for (const reducedMotion of [false, true]) {
     const app = await open("./roomframes-check.tsx", { platform: "macos", clock: {}, reducedMotion });

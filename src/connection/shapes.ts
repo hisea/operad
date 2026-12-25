@@ -7,7 +7,7 @@ import { chainProgress } from "../tasks/chain-progress.ts";
 import { offeredMessages } from "../tasks/reply.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
-import { noteLine, scheduleZone, taskReasonLineFor } from "./lines.ts";
+import { noteLine, scheduleZone, taskReasonLine, taskReasonLineFor } from "./lines.ts";
 
 type Json = Record<string, unknown>;
 
@@ -39,6 +39,14 @@ export function showsReason(task: Task): task is Task & { readonly reason: strin
   );
 }
 
+/** What a working check is started with again: a note of why, not something it waits for. */
+const CHECK_AGAIN: ReadonlySet<string> = new Set(["checks-run-again", "checks-changed-run-again"]);
+
+/** Whether a working task's step waits, for a worker node, a place or a merge, so nothing of it runs. */
+function stepWaits(task: Task): boolean {
+  return task.state === "working" && task.reason !== undefined && !CHECK_AGAIN.has(taskReasonLine(task.reason).code);
+}
+
 /** What a task's bars are drawn from: its chain's links, or the steps of a task with no chain. */
 function stepsJson(tasks: Tasks, task: Task): Json {
   const progress = chainProgress(task);
@@ -63,8 +71,8 @@ export function taskSummary(
       ? { reason: task.reason, reasonLine: taskReasonLineFor(task) }
       : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
-    // A work step with a reason waits for something, such as a worker node, so no agent runs; the line is not listed.
-    ...(task.state === "working" && task.step === "work" && task.reason !== undefined ? { agentWaits: true } : {}),
+    // The line a step waits with is listed only for a full queue; that it waits is listed for every line.
+    ...(stepWaits(task) ? { stepWaits: true } : {}),
     queue: task.rules.queue,
     ...optional("agent", agent),
     ...optional("model", model),

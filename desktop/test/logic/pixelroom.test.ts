@@ -113,7 +113,11 @@ describe("what is in the room", () => {
   test("nothing runs for a task that waits for a place or for a worker node", () => {
     const full = { reason: 'queue "default" is full', reasonLine: line("queue-full") };
     expect(room([writing("t1", "claude", full), task("t2", { state: "working", step: "check", ...full })]).things).toEqual([]);
-    expect(room([writing("t1", "claude", { agentWaits: true })]).things).toEqual([]);
+    expect(room([writing("t1", "claude", { stepWaits: true })]).things).toEqual([]);
+    // A check or a merge that waits for a worker node or a place leaves the machine desk empty.
+    for (const step of ["check", "merge"] as const) {
+      expect(room([task("t1", { state: "working", step, stepWaits: true })]).things).toEqual([]);
+    }
   });
 
   test("an agent asking stays at its desk, and its folder is on the counter with the bell", () => {

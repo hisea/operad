@@ -188,6 +188,9 @@ describe("a working task's checks queue reason over the connection", () => {
       const httpReadRerun = await httpGet("/v1/tasks/rerun");
       expect(httpReadRerun).toMatchObject({ state: "working", step: "check" });
       expect(httpReadRerun.reason).toBeUndefined();
+      // The note of a check run again is not a wait; the full queue is.
+      expect(httpList.find((task) => task.id === "waiting")?.stepWaits).toBe(true);
+      expect(httpReadRerun.stepWaits).toBeUndefined();
     } finally {
       for (const id of ["waiting", "rerun"]) {
         try {

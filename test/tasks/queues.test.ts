@@ -570,7 +570,7 @@ describe("the agent of a task", () => {
     expect([again.agentOf(read), again.modelOf(read)]).toEqual(["pi", "flash"]);
   });
 
-  test("the summary says a working task's agent waits, and no longer once it goes on", async () => {
+  test("the summary says a working task's step waits, and no longer once it goes on", async () => {
     const { tasks } = await setup({ projectSettings: settings(), agents: agentSettings() });
     openTask(tasks, "a");
     tasks.startQueued();
@@ -582,11 +582,11 @@ describe("the agent of a task", () => {
       return taskSummary(tasks, now, undefined) as Record<string, unknown>;
     };
     expect(summary()).toMatchObject({ state: "working", step: "work" });
-    expect("agentWaits" in summary()).toBe(false);
+    expect("stepWaits" in summary()).toBe(false);
     tasks.workWaits("a", 'worker node "linux" does not answer');
-    expect(summary()).toMatchObject({ state: "working", step: "work", agentWaits: true });
+    expect(summary()).toMatchObject({ state: "working", step: "work", stepWaits: true });
     tasks.workWaits("a", undefined);
-    expect("agentWaits" in summary()).toBe(false);
+    expect("stepWaits" in summary()).toBe(false);
   });
 
   test("goes out in the task's summary; a bot's task with no queue has the bot's agent", async () => {
