@@ -337,11 +337,12 @@ describe("the colors of a picture", () => {
   test.each(THEMES.flatMap((theme) => grounds.map((ground) => [theme.id, ground, theme] as const)))("%s on %s: neighbours are told apart", (_id, ground, theme) => {
     const { fills, colors } = diagramStyle(theme, ground);
     const bg = rgb(colors.bg);
-    // Between a middle tone and white there is room for fewer blocks. A theme with no color but white has two marks
-    // to tell its series with, so the third and later ones share one.
+    // Between a middle tone and white there is room for fewer blocks.
     const fewestBlocks = theme === WHITED || theme === SLATE ? 5 : 6;
-    const marked = theme === WHITED ? [] : [[fills.marks, MARKS_APART, 6] as const];
-    for (const [kept, between, fewest] of [[fills.blocks, BLOCKS_APART, fewestBlocks] as const, ...marked]) {
+    for (const [kept, between, fewest] of [
+      [fills.blocks, BLOCKS_APART, fewestBlocks],
+      [fills.marks, MARKS_APART, 6],
+    ] as const) {
       expect(kept.length).toBeGreaterThanOrEqual(fewest);
       kept.forEach((one, at) => {
         expect(apart(one, bg)).toBeGreaterThan(0.03);

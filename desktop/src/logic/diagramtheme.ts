@@ -74,6 +74,8 @@ const BLOCK_OFF_GROUND = 0.035;
 const MARK_OFF_GROUND = 0.2;
 /** Under this many tints that `ink` reads on, the text on a block is not `ink`. */
 const FEWEST_BLOCKS = 4;
+/** Under this many marks of the theme's own colors, steps of black and white join them. */
+const FEWEST_MARKS = 6;
 /** How much of the ink the package mixes into the ground behind a note or a box around others. */
 const GROUP_WEIGHT = 0.07;
 
@@ -225,12 +227,11 @@ function fillsOf(theme: ResolvedTheme, solid: (text: string) => Rgba, bg: Rgba, 
       blocks = apartOnes([...tints, ...steps], text);
     }
   }
-  const marks = distinct(
-    [...hues, ...hues.map((hue) => mix(hue, bg, 0.6)), ...hues.map((hue) => mix(hue, ink, 0.55)), ...greys([0.7, 0.4, 0.55, 0.85, 1])],
-    bg,
-    MARK_OFF_GROUND,
-    MARKS_APART,
-  );
+  const marksOf = (candidates: readonly Rgba[]): readonly Rgba[] => distinct(candidates, bg, MARK_OFF_GROUND, MARKS_APART);
+  const toned = [...hues, ...hues.map((hue) => mix(hue, bg, 0.6)), ...hues.map((hue) => mix(hue, ink, 0.55)), ...greys([0.7, 0.4, 0.55, 0.85, 1])];
+  let marks = marksOf(toned);
+  // Colors all to one side of the ground (white on a middle grey) are too few: steps to black and to white join, last.
+  if (marks.length < FEWEST_MARKS) marks = marksOf([...toned, ...[0.2, 0.4, 0.6, 0.8, 1].flatMap((weight) => [mix(BLACK, bg, weight), mix(WHITE, bg, weight)])]);
   const critical = solid(color.err);
   const step = solid(color.step);
   return {
