@@ -207,11 +207,13 @@ describe("what starts a movement", () => {
     expect(movesHeight(480)).toBe(false);
   });
 
-  test("nothing of the table is longer than 260 ms, but the pulse and the second the check stays", () => {
+  test("nothing of the table is longer than 260 ms, but the pulse, the second the check stays and the pixel room's turns", () => {
     const longer = Object.entries(MOTION_MS).filter(([, ms]) => ms > 260);
     expect(longer).toEqual([
       ["copyStays", 1000],
       ["pulse", 1600],
+      ["roomPerson", 800],
+      ["roomMachine", 1600],
     ]);
   });
 });

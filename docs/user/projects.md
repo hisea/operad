@@ -34,6 +34,16 @@ Opening a project, on either app, shows its tasks: the Tasks page of that projec
 
 To ask a bot about the project, press the button at the top that names it, or **Ask a bot** and choose one when there are several. The bot's Main chat opens with "About greeter: " (the project's name) in the message field; write the rest and send it. What was already written there is kept, after those words. With no bot, both apps offer **New bot** while the project has no task. On the iPhone it opens a page with the name, the agent, the model, the effort, the access, the folder and the skills; **Create** makes the bot and opens its page.
 
+With **Pixel rooms** on in Settings (the desktop app only; off at first), the page also shows the project as a room, above its tasks, with the project's name on a sign:
+
+- A person at a desk for each agent that runs right now, four at most; the agent that reviews sits at the whiteboard. A press on a person opens the task it works on.
+- A desk with nobody and a progress bar: a step that only runs commands, such as checks or a merge. A press opens its task.
+- A pile by the door: the tasks that are queued.
+- A folder on the counter with a bell: a task waits for you to accept it, or an agent asks you something.
+- A folder on the floor: a task is pending and its last step failed.
+
+Under the room a line says how many tasks are Queued, Working and Pending. A project with no task says "No task yet". The room is 640 by 360 points, or half that where the page is narrower. With the system's reduced motion the people sit still.
+
 ## The brief
 
 What every agent of the project is told first: `work.md` for work and `review.md` for reviews, in the project's `.operad/brief/` folder. operad writes a first version when there is none. A change counts for tasks opened after it.

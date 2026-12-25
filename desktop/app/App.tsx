@@ -60,6 +60,7 @@ import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { appIconListed, loadAppIcon } from "./appicon";
 import { botPicture } from "./botavatar";
 import { loadBotAvatar } from "./botavatarchoice";
+import { loadPixelRooms } from "./pixelroomchoice";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
@@ -1059,6 +1060,7 @@ function Main() {
   void loadFonts();
   void loadAppIcon();
   void loadBotAvatar();
+  void loadPixelRooms();
   applyTheme();
   void loadSidebar();
   void loadGroups();

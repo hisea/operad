@@ -2,7 +2,7 @@
 // system's setting as nsh tells it, so the rules follow it also when it changes while the app runs, and it hands the rules
 // to what nsh runs natively. No view writes a number of its own; none of this is a timer or a frame loop, so an idle app
 // runs nothing.
-import { computed, createAnimatedValue, effect, reduceMotion, signal, untracked, type AnimatedValue } from "nsh";
+import { Animated, computed, createAnimatedValue, Easing, effect, lifecycle, reduceMotion, signal, untracked, type AnimatedValue } from "nsh";
 import type { ViewRef } from "nsh/types";
 import {
   FILL_STYLE,
@@ -239,4 +239,27 @@ export function fadeIn(name: string, ms: number): { readonly style: { readonly o
   started.push(name);
   void opacity.timing(1, { duration: ms, easing: rules().fadeEasing });
   return { style: { opacity } };
+}
+
+/**
+ * The place of a strip of frames of the pixel room, each `width` wide: a native keyframe loop that jumps from frame to
+ * frame, while the app is seen and the rules let it move; else it stands at the first frame.
+ */
+export function frameShift(width: number, of: "person" | "machine"): AnimatedValue {
+  const x = createAnimatedValue(0);
+  effect(() => {
+    const rule = rules().sprite;
+    if (rule === undefined || lifecycle() === "background") return undefined;
+    const animation = Animated.keyframes(x, {
+      keyframes: [0, -width * rule.frames],
+      duration: of === "machine" ? rule.machineMs : rule.personMs,
+      easing: Easing.steps(rule.frames),
+      iterations: "infinite",
+      // A frame changes a few times a second; the screen's own rate is not needed.
+      frameRate: 10,
+    });
+    void animation.start();
+    return () => animation.reset();
+  });
+  return x;
 }

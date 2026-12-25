@@ -6524,3 +6524,25 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-46wr-M11 | desktop/app/botavatar.tsx | the screen reader is given the picture | desktop/app/App.test.tsx: turned on, each bot has its head in the sidebar and the chat's title its upper body |
 | 261224-46wr-M12 | desktop/app/botavatar.tsx | the head is drawn at another size than its own | desktop/app/App.test.tsx: turned on, each bot has its head in the sidebar and the chat's title its upper body |
 | 261224-46wr-M13 | desktop/app/settings.tsx | Settings has no Bot Avatar row | desktop/app/App.test.tsx: Bot Avatar is off until the person turns it on |
+| 261224-794u-M1 | src/connection/shapes.ts | the list's answer does not say a work step waits | test/tasks/queues.test.ts: the summary says a working task's agent waits, and no longer once it goes on |
+| 261224-794u-M2 | desktop/src/logic/settings.ts | any value of the key turns Pixel rooms on | desktop/test/logic/pixelroom.test.ts: a word reads as false |
+| 261224-794u-M3 | desktop/src/logic/pixelroom.ts | a person sits for an agent that waits | desktop/test/logic/pixelroom.test.ts: nothing runs for a task that waits for a place or for a worker node |
+| 261224-794u-M4 | desktop/src/logic/pixelroom.ts | a task whose review runs still has a writer | desktop/test/logic/pixelroom.test.ts: a review running: the reviewer at the whiteboard and no writer for the reviewed task |
+| 261224-794u-M5 | desktop/src/logic/pixelroom.ts | a chain has a person of its own beside its link's | desktop/test/logic/pixelroom.test.ts: a chain's link that is a task of its own is the chain's person, once, and opens the chain |
+| 261224-794u-M6 | desktop/src/logic/pixelroom.ts | nobody keeps a desk | desktop/test/logic/pixelroom.test.ts: a task keeps its desk while its agent runs |
+| 261224-794u-M7 | desktop/src/logic/pixelroom.ts | a failed task also has a folder on the counter | desktop/test/logic/pixelroom.test.ts: a failed step is the folder on the floor and not the one on the counter |
+| 261224-794u-M8 | desktop/src/logic/pixelroom.ts | checks have no machine desk | desktop/test/logic/pixelroom.test.ts: one of each |
+| 261224-794u-M9 | desktop/src/logic/pixelroom.ts | the middle pile ends at 5 tasks | desktop/test/logic/pixelroom.test.ts: 6 queued tasks are these piles |
+| 261224-794u-M10 | desktop/src/logic/pixelroom.ts | an unknown agent is drawn as claude | desktop/test/logic/pixelroom.test.ts: each agent has its strip, every other one agent-other |
+| 261224-794u-M11 | desktop/src/logic/pixelroom.ts | the bell is drawn over its folder | desktop/test/logic/pixelroom.test.ts: an agent asking stays at its desk, and its folder is on the counter with the bell |
+| 261224-794u-M12 | desktop/src/logic/pixelroom.ts | three writing desks only | desktop/test/logic/pixelroom.test.ts: five agents: four sit |
+| 261224-794u-M13 | desktop/app/pages.tsx | the room shows with the switch off | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
+| 261224-794u-M14 | desktop/app/pixelroomchoice.ts | the switch is not written to desktop.json | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
+| 261224-794u-M15 | desktop/app/App.tsx | the kept switch is not read at the start | desktop/app/App.test.tsx: a press on a person or on the machine desk in the room opens its task |
+| 261224-794u-M16 | desktop/app/pixelroom.tsx | a press opens nothing | desktop/app/App.test.tsx: a press on a person or on the machine desk in the room opens its task |
+| 261224-794u-M17 | desktop/app/pixelroom.tsx | a person has no name for the screen reader | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
+| 261224-794u-M18 | desktop/src/logic/motion.ts | the frames turn with less motion | desktop/app/App.test.tsx: the frames of the room turn, and stand at the first one with less motion |
+| 261224-794u-M19 | desktop/app/motion.ts | the frames turn while the app is not seen | desktop/app/App.test.tsx: the frames of the room stand while the app is not seen |
+| 261224-794u-M20 | desktop/app/pixelroom.tsx | always 2 times, also on a narrow page | desktop/app/App.test.tsx: a project with no task says so once |
+| 261224-794u-M21 | desktop/app/pages.tsx | No task yet said twice | desktop/app/App.test.tsx: a project with no task says so once |
+| 261224-794u-M22 | desktop/app/settings.tsx | Settings has no Pixel rooms row | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |

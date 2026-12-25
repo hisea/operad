@@ -440,6 +440,11 @@ export interface TaskSummary {
   /** The same reason as a code with its data and the English text. Absent from older servers. */
   readonly reasonLine?: ServerLine;
   readonly step?: TaskStep;
+  /**
+   * True for a working task at its work step whose agent does not run now: it waits, for a
+   * worker node or a place in its queue. Absent otherwise and from older servers.
+   */
+  readonly agentWaits?: boolean;
   readonly queue: string;
   /** The agent that has the task, had it last, or is first in line for it. */
   readonly agent?: string;
@@ -643,6 +648,11 @@ export interface TaskDetail {
   /** The same reason as a code with its data and the English text. Absent from older servers. */
   readonly reasonLine?: ServerLine;
   readonly step?: TaskStep;
+  /**
+   * True for a working task at its work step whose agent does not run now: it waits, for a
+   * worker node or a place in its queue. Absent otherwise and from older servers.
+   */
+  readonly agentWaits?: boolean;
   readonly queue: string;
   /** The agent that has the task, had it last, or is first in line for it. */
   readonly agent?: string;

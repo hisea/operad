@@ -226,6 +226,8 @@ const en = {
   transparencyLine: "How much of what is behind the window shows through the sidebar.",
   /** ADR 0002 D2: the switch of the pixel pictures of bots (owner, 2026-12-24). */
   botAvatar: "Bot Avatar",
+  /** ADR 0002 D2: the switch of the pixel rooms of projects (owner, 2026-12-24). */
+  pixelRooms: "Pixel rooms",
   /** ADR 0002 D2: Settings > App icon (owner, 2026-12-21); its choices are the theme names. */
   appIcon: "App icon",
   /** ADR 0002 D2: opening a task's folder in an editor (owner, 2026-12-23). */
@@ -683,6 +685,7 @@ const zhHans: Words = {
   transparency: "透明度",
   transparencyLine: "侧栏透出多少窗口后面的内容。",
   botAvatar: "Bot 头像",
+  pixelRooms: "像素房间",
   appIcon: "应用图标",
   openInEditor: "在编辑器中打开",
   folderElsewhere: "文件夹在另一台机器上",
