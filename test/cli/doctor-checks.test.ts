@@ -13,7 +13,9 @@ import {
   type DoctorState,
 } from "../../src/cli/doctor.ts";
 import type { ServiceHost, ServiceSpec } from "../../src/cli/service.ts";
-import { NODE_ID, NODE_TYPE, openStore } from "../../src/index.ts";
+import { NODE_ID, NODE_TYPE, openStore, writeTriggerState } from "../../src/index.ts";
+import { makeProject } from "../fixtures/runner-world.ts";
+import { sayYes, triggerSettings, writeBriefs } from "../fixtures/trigger-world.ts";
 import { KEPT_TREE_TYPE } from "../../src/projects/cleanup.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
 
@@ -61,6 +63,25 @@ function baseOptions(home: string, extra: Partial<DoctorOptions> = {}): DoctorOp
 }
 
 describe("the doctor's checks and their states", () => {
+  test("a project's trigger has its own line, read from the store with no server", async () => {
+    const home = await baseHome();
+    const repo = await tempRoot();
+    makeProject(repo, triggerSettings({ run: "true" }));
+    writeBriefs(repo);
+    writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
+    writeFileSync(join(home, "bots.json"), JSON.stringify({ bots: { ada: { agent: "pi" } } }));
+    const line = async () => (await runDoctorChecks(baseOptions(home))).find((item) => item.code === "trigger");
+    expect(await line()).toMatchObject({ state: "off", check: "project p trigger news", text: "needs your yes: answer in the inbox", project: "p", name: "news" });
+    const store = openStore({ path: join(home, "store.sqlite") });
+    try {
+      sayYes(store, "p", repo, "true");
+      writeTriggerState(store, "p", "news", { noted: true, lastRanAt: 1_000_000 - 180_000, opened: 2, openedAt: [], waiting: 3, refusedLines: 0 });
+    } finally {
+      store.close();
+    }
+    expect(await line()).toMatchObject({ state: "ok", text: "last ran 3m ago, opened 2 tasks, 3 waiting for the hourly limit" });
+  });
+
   test("the base home has every check with its stable code, state, line and values", async () => {
     const home = await baseHome();
     const checks = await runDoctorChecks(baseOptions(home));

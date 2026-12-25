@@ -9,6 +9,8 @@ import { startServe as openServe } from "../../src/cli/serve.ts";
 import type { ServiceHost } from "../../src/cli/service.ts";
 import { listen, ok, type Fixture } from "../connection/support.ts";
 import { makeProject } from "../fixtures/runner-world.ts";
+import { listing, runsOf, setEvents, triggerSettings, writeBriefs } from "../fixtures/trigger-world.ts";
+import { APPLY_CHOICE } from "../../src/connection/index.ts";
 import {
   cleanupTempRoots,
   manualClock,
@@ -206,6 +208,37 @@ describe("operad serve", () => {
       expect(await ok(client, "read_task", { task })).toMatchObject({ state: "pending", reason: "waiting for you to accept the task" });
     } finally {
       await killGroupsNaming(root);
+    }
+  });
+
+  test("serve asks about a trigger's command in the bot's chat and runs it only after the yes", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const repo = join(root, "repo");
+    const run = listing(root);
+    makeProject(repo, triggerSettings({ run }));
+    writeBriefs(repo);
+    setEvents(root, [1]);
+    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
+    await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
+    await Bun.write(join(home, "bots.json"), JSON.stringify({ bots: { ada: { agent: "fake" } } }));
+    const clock = manualClock();
+    const serve = await openServe({ home, port: 0, clock, log: () => undefined });
+    try {
+      const [question] = await serve.runner.chats.pending("bot-ada");
+      if (question === undefined) throw new Error("no question");
+      expect(question.details?.[0]).toEqual({ label: "Command", value: run });
+      await serve.runner.triggersSettled();
+      expect(runsOf(root)).toBe(0);
+      await serve.runner.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
+      await serve.runner.triggersSettled();
+      expect(runsOf(root)).toBe(1);
+      // The server's own tick runs it again when it is due.
+      clock.advance(600_000);
+      await serve.runner.triggersSettled();
+      expect(runsOf(root)).toBe(2);
+    } finally {
+      await serve.stop();
     }
   });
 

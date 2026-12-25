@@ -866,8 +866,8 @@ function taskOf(entry: Entry): Task {
  * and only those of its messages and long texts that are new or changed, each
  * in a row of its own; rows of what it no longer has are deleted.
  */
-export function saveTask(store: Store, task: Task, cause: string): Task {
-  const [saved] = saveTasks(store, [task], cause);
+export function saveTask(store: Store, task: Task, cause: string, also: readonly ObjectWrite[] = []): Task {
+  const [saved] = saveTasks(store, [task], cause, also);
   if (saved === undefined) throw new TaskRuleError(`task "${task.id}" was not stored`);
   return saved;
 }
@@ -882,7 +882,12 @@ function withStepAt(task: Task, before: Task | undefined): Task {
   return { ...task, stepAt: before.stepAt ?? before.updatedAt ?? task.createdAt };
 }
 
-export function saveTasks(store: Store, tasks: readonly Task[], cause: string): readonly Task[] {
+export function saveTasks(
+  store: Store,
+  tasks: readonly Task[],
+  cause: string,
+  also: readonly ObjectWrite[] = [],
+): readonly Task[] {
   const copy = copyOf(store);
   const timed = tasks.map((task) => withStepAt(task, copy.entry(task.id)?.task));
   const pending = timed.map((task) => taskWrites(store, task));
@@ -900,7 +905,7 @@ export function saveTasks(store: Store, tasks: readonly Task[], cause: string): 
       });
     }
   }
-  const stored = store.putMany([...pending.flatMap((item) => item.writes), ...returns], cause);
+  const stored = store.putMany([...pending.flatMap((item) => item.writes), ...returns, ...also], cause);
   let end = 0;
   return pending.map(({ task, beside, writes }) => {
     // A task's own row is the last of its writes.

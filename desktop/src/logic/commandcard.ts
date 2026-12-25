@@ -420,6 +420,7 @@ const AREA_OF: Readonly<Record<string, Area>> = {
   project: "projects",
   "project-brief": "projects",
   "project-logs": "projects",
+  trigger: "projects",
   disk: "disk",
 };
 

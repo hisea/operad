@@ -374,6 +374,57 @@
       },
       "description": "The task kinds of the project, keyed by the project's own kind names; each names its doer and optionally the kind that follows it."
     },
+    "triggers": {
+      "type": "object",
+      "description": "Commands the server runs by the clock, keyed by name (small letters, digits and -): every line a command writes is one event, and each new event opens a task. The person is asked before a command first runs. Needs kinds.",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]{1,64}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "run",
+          "kind"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The shell line, run in the project's main checkout. Each line of its output is one event, a JSON object."
+          },
+          "everyMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "default": 10,
+            "description": "How often it runs, in minutes."
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The kind of the tasks it opens. Its chain begins with a link that may change no file, and a person link stands before the first that may."
+          },
+          "queue": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The queue of its tasks, as when a task is opened; the default queue without it."
+          },
+          "mostPerHour": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "default": 5,
+            "description": "The most tasks it opens in an hour; the rest wait."
+          },
+          "off": {
+            "type": "boolean",
+            "description": "Stops it and keeps what it has seen."
+          }
+        }
+      }
+    },
     "defaultKind": {
       "type": "string",
       "minLength": 1,
@@ -444,6 +495,9 @@
       "defaultKind"
     ],
     "defaultKind": [
+      "kinds"
+    ],
+    "triggers": [
       "kinds"
     ]
   }

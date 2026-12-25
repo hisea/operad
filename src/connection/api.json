@@ -2601,7 +2601,7 @@
         "type": "object",
         "description": "One check of the server: its stable code, state, the command's check label and English detail, the whole line the command prints, and its values as fields for an app to word it in the person's language.",
         "properties": {
-          "code": { "type": "string", "description": "A stable code such as home, store, tasks, agents-settings, projects-settings, listen-settings, tailnet, bots-settings, telegram, bot, agent, project, project-brief, project-logs, port, service, server or disk." },
+          "code": { "type": "string", "description": "A stable code such as home, store, tasks, agents-settings, projects-settings, listen-settings, tailnet, bots-settings, telegram, bot, agent, project, project-brief, project-logs, trigger, port, service, server or disk." },
           "state": { "$ref": "#/components/schemas/DoctorState" },
           "check": { "type": "string", "description": "The check's label, as the command prints it." },
           "text": { "type": "string", "description": "The check's English detail, as the command prints it after the label." },

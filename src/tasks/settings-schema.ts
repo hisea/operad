@@ -1,7 +1,7 @@
 /**
  * Checks a settings value against `project.schema.json`, the keywords that file
  * uses: type, properties, additionalProperties, required, items, enum, const,
- * oneOf, $ref to its own $defs, and the size and uniqueness bounds. Pure
+ * oneOf, pattern, $ref to its own $defs, and the size and uniqueness bounds. Pure
  * apart from reading the shipped schema once.
  */
 
@@ -76,6 +76,9 @@ function check(root: Schema, schema: Schema, value: unknown, path: string, out: 
   }
   if (typeof value === "string" && typeof schema["minLength"] === "number" && value.length < schema["minLength"]) {
     out.push(`${label}: must not be empty`);
+  }
+  if (typeof value === "string" && typeof schema["pattern"] === "string" && !new RegExp(schema["pattern"], "u").test(value)) {
+    out.push(`${label}: must match ${schema["pattern"]}`);
   }
   if (typeof value === "number") {
     if (typeof schema["minimum"] === "number" && value < schema["minimum"]) {

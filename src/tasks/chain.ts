@@ -393,3 +393,23 @@ export function openingChain(
   }
   return expanded.map((link) => (isOwnExec(link) ? { ...link, inWorkTree: true } : link));
 }
+
+/**
+ * Why a chain may not carry what came from outside (a trigger's task), or
+ * undefined when it may: it begins with a link that changes no file, and a
+ * person link stands before the first link that may change one. A review link
+ * counts as one that may: it is told to change nothing and not held to it.
+ */
+export function outsideChainProblem(links: readonly ChainLink[]): string | undefined {
+  const mayChange = (link: ChainLink): boolean => link.changes || link.reviews;
+  const first = links[0];
+  if (first === undefined) return "the chain has no link";
+  if (mayChange(first)) {
+    return `"${first.kind}" may change files, and a trigger's chain begins with a kind that has "changes": false`;
+  }
+  for (const link of links) {
+    if (link.doer === "person") return undefined;
+    if (mayChange(link)) return `"${link.kind}" may change files and no person link stands before it`;
+  }
+  return undefined;
+}

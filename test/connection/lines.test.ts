@@ -1,3 +1,4 @@
+import { triggerMessage } from "../../src/tasks/trigger-events.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -1521,6 +1522,8 @@ describe("the codes and data of the server's lines in chats", () => {
       id: "t1",
       detail: "range\n\nbrief",
     });
+    const opened = triggerMessage("p", "news", { id: "1", title: "T" }, () => "m1");
+    expect(noteLine(opened)).toEqual({ code: "trigger-opened", text: opened, id: "news", detail: "<<<outside m1>>>\nTitle: T\n<<<end of outside m1>>>" });
     expect(noteLine("These are findings from the review of task t1:\nmajor a.ts:1: x Fix: y")).toEqual({
       code: "review-findings",
       text: "These are findings from the review of task t1:\nmajor a.ts:1: x Fix: y",

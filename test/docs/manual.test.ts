@@ -163,6 +163,8 @@ const NOT_SETTINGS = new Set([
   "list_tasks", "move_task_to_front", "open_review", "open_task", "pause_scheduled", "propose_settings_change", "read_project_settings",
   "queue_status", "read_task", "rename_task", "reply_to_task", "report_on_task", "resume_scheduled", "run_checks_again", "run_scheduled_now",
   "today", "zone",
+  // What an event of a trigger is made of, and the program and brief of its example.
+  "text", "url", "http", "https", "gh", "triage.md",
   "doctor", "ageMs",
 ]);
 

@@ -33,6 +33,7 @@ import { expandChain } from "../tasks/chain.ts";
 import { linkProblem } from "../tasks/link-check.ts";
 import { readTasks } from "../tasks/persistence.ts";
 import { projectSettingsPath, readProjectSettings } from "../tasks/project-settings.ts";
+import { triggerLine } from "./doctor-triggers.ts";
 import { checkListenAddresses, readListenSettings, type Interfaces } from "./listen.ts";
 import { NODE_KEY_OBJECT_TYPE } from "./node-keys.ts";
 import { sourceCommitAsync } from "./node-version.ts";
@@ -996,6 +997,20 @@ export async function runDoctorChecks(options: DoctorOptions): Promise<readonly 
         project: project.id,
       }),
     );
+    for (const [name, trigger] of Object.entries(settings.ok ? (settings.settings.triggers ?? {}) : {})) {
+      const line = triggerLine({
+        storePath: storePath(home),
+        project: project.id,
+        projectPath: project.path,
+        name,
+        trigger,
+        hasBot: bots.bots.length > 0,
+        ago: (time) => durationText(now() - time),
+      });
+      checks.push(
+        check("trigger", `project ${project.id} trigger ${name}`, line.state, line.detail, { project: project.id, name }),
+      );
+    }
     const logs = projectLogDirectory(home, project.id);
     const oldLogs = join(project.path, ".operad", "logs");
     checks.push(

@@ -12,6 +12,7 @@ import { isAbsolute, join, normalize, sep } from "node:path";
 import { DEFAULT_AGENT_NAMES } from "../agents/settings.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import type { TaskDoneRule } from "./types.ts";
+import { triggersOf, type TriggerSettings } from "./trigger-settings.ts";
 
 /** A settings file that cannot be read or breaks the schema. */
 export class ProjectSettingsError extends Error {
@@ -209,6 +210,8 @@ export interface ProjectSettings {
   readonly check?: ProjectCheckSettings | undefined;
   /** How many days the ended runs of a repeating task are kept (ADR 0002 D7). */
   readonly keepRunsDays?: number | undefined;
+  /** What happens outside that opens a task, by the trigger's name. */
+  readonly triggers?: Readonly<Record<string, TriggerSettings>> | undefined;
 }
 
 /** The full settings after reading or validating a project file. */
@@ -393,6 +396,7 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
     check: settings.check ?? defaults.check,
     ...(settings.keepRunsDays === undefined ? {} : { keepRunsDays: settings.keepRunsDays }),
+    ...(settings.triggers === undefined ? {} : { triggers: settings.triggers }),
   };
 }
 
@@ -944,6 +948,7 @@ export function validateProjectSettings(
     "timeoutSecs",
     "stallSecs",
     "keepRunsDays",
+    "triggers",
     "flakyTask",
     "flakyLoadLimit",
     "loadLimit",
@@ -1126,6 +1131,15 @@ export function validateProjectSettings(
   if (keepRunsDays !== undefined && !isKeepRunsDays(keepRunsDays)) {
     fail("keepRunsDays", `must be a whole number from ${KEEP_RUNS_DAYS.min} to ${KEEP_RUNS_DAYS.max}`);
   }
+  const triggers = triggersOf(raw["triggers"], {
+    queues,
+    defaultQueue,
+    checks,
+    ...(checksQueue === undefined ? {} : { checksQueue }),
+    ...(review === undefined ? {} : { review }),
+    ...(kinds === undefined ? {} : { kinds }),
+    ...(defaultKind === undefined ? {} : { defaultKind }),
+  });
   return {
     ...(name === undefined ? {} : { name }),
     ...(remote === undefined ? {} : { remote }),
@@ -1148,6 +1162,7 @@ export function validateProjectSettings(
     commandTimeoutSecs,
     ...(stallSecs === undefined ? {} : { stallSecs }),
     ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
+    ...(triggers === undefined ? {} : { triggers }),
     check: {
       rerun,
       flakyTask,
