@@ -256,15 +256,15 @@ describe("the running server removes old runs", () => {
       f.now.value = START + 8 * DAY;
       // The tick starts the pass by itself.
       f.runner.tick();
-      await waitUntil(() => [attached, ...mine].every((path) => !existsSync(path)));
+      await waitUntil(() => [attached, ...mine].every((path) => !kept(path)));
       expect(f.runner.tasks.get(old)).toBeUndefined();
       expect(await f.runner.chats.get(old)).toBeUndefined();
       expect(f.store.readSync({ object: { type: "chat", id: old } }).map((fact) => fact.kind)).toEqual([
         "object.remove",
       ]);
       expect(f.store.readSync({ object: { type: "task", id: old } })).toHaveLength(1);
-      expect([attached, ...mine].map((path) => existsSync(path))).toEqual([false, false, false]);
-      expect(existsSync(other)).toBe(true);
+      expect([attached, ...mine].map(kept)).toEqual([false, false, false]);
+      expect(kept(other)).toBe(true);
       expect(f.runner.tasks.get(last)).toBeDefined();
     } finally {
       await close(f);
@@ -319,6 +319,9 @@ function addTree(f: Fixture, id: string): string {
 }
 
 const branches = (f: Fixture, id: string): string => git(f.repo, "branch", "--list", `work/${id}`);
+
+/** Whether a log is there, plain or compressed. */
+const kept = (path: string): boolean => existsSync(path) || existsSync(`${path}.zst`);
 
 function logFiles(f: Fixture, names: readonly string[]): readonly string[] {
   const logs = join(f.home, "logs", "p1");
@@ -505,12 +508,12 @@ describe("everything of a removed run", () => {
       const shared = logFiles(f, [`${name}.log`, `${name}-prepare.log`]);
       f.now.value = START + 8 * DAY;
       await f.runner.expireRuns();
-      expect(own.map((path) => existsSync(path))).toEqual([false, false]);
-      expect(shared.map((path) => existsSync(path))).toEqual([true, true]);
+      expect(own.map(kept)).toEqual([false, false]);
+      expect(shared.map(kept)).toEqual([true, true]);
       closedRun();
       f.now.value = START + 30 * DAY;
       await f.runner.expireRuns();
-      expect(shared.map((path) => existsSync(path))).toEqual([false, false]);
+      expect(shared.map(kept)).toEqual([false, false]);
       expect(f.store.get(BATCH_LOG_TYPE, name)).toBeUndefined();
     } finally {
       await close(f);
@@ -549,7 +552,7 @@ describe("a removal and what happens beside it", () => {
       });
       await pass;
       expect(f.runner.tasks.get(named)).toBeDefined();
-      expect(files.map((path) => existsSync(path))).toEqual([false, true]);
+      expect(files.map(kept)).toEqual([false, true]);
     } finally {
       await close(f);
     }

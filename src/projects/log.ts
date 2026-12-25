@@ -17,10 +17,51 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { isMissingFile } from "../platform/support.ts";
+import { syncDirectory, writeFileAtomic } from "../platform/atomic-write.ts";
+import { isMissingFile, messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
+
+/** What the name of a compressed log ends with, after its own. */
+export const COMPRESSED_LOG_SUFFIX = ".zst";
+
+/**
+ * The last `bytes` of the log at `path`, whether it is still plain or
+ * compressed; undefined when there is neither. A log is compressed beside
+ * itself before the plain file goes, so one of the two is there at any time.
+ * Every reader of a kept log reads it here.
+ */
+export function readLogEnd(path: string, bytes: number): string | undefined {
+  let file: number;
+  try {
+    file = openSync(path, "r");
+  } catch (error) {
+    if (!isMissingFile(error)) throw error;
+    return compressedLogEnd(path, bytes);
+  }
+  try {
+    const size = fstatSync(file).size;
+    const buffer = Buffer.alloc(Math.min(size, bytes));
+    const read = readSync(file, buffer, 0, buffer.length, size - buffer.length);
+    return buffer.subarray(0, read).toString("utf8");
+  } finally {
+    closeSync(file);
+  }
+}
+
+function compressedLogEnd(path: string, bytes: number): string | undefined {
+  let packed: Buffer;
+  try {
+    packed = readFileSync(`${path}${COMPRESSED_LOG_SUFFIX}`);
+  } catch (error) {
+    if (isMissingFile(error)) return undefined;
+    throw error;
+  }
+  const whole = Bun.zstdDecompressSync(packed);
+  return whole.subarray(Math.max(0, whole.length - bytes)).toString("utf8");
+}
 
 export interface ProjectLogLocation {
   readonly projectPath: string;
@@ -290,8 +331,101 @@ export async function removeBatchLogs(store: Store, directory: string, taskId: s
       if (!isMissingFile(error)) throw error;
     }
     for (const file of files) {
-      if (file === `${safe}.log` || file.startsWith(`${safe}-`)) await rm(join(directory, file), { force: true });
+      if (isBatchLog(file, safe)) await rm(join(directory, file), { force: true });
     }
     store.purge([{ type: BATCH_LOG_TYPE, id: name }], "projects:expired");
+  }
+}
+
+/** Whether a file, plain or compressed, is a log of the shared merge of this safe name. */
+function isBatchLog(file: string, safe: string): boolean {
+  return file === `${safe}.log` || file === `${safe}.log${COMPRESSED_LOG_SUFFIX}` || file.startsWith(`${safe}-`);
+}
+
+/** What a task of this id is to its logs: ended long enough, not yet, or no task at all. */
+export type LogTask = "ended" | "other" | undefined;
+
+/** The shared merge logs by safe name, each with whether every task of it that is left has ended. */
+function endedBatches(store: Store, taskOf: (id: string) => LogTask): ReadonlyMap<string, boolean> {
+  const found = new Map<string, boolean>();
+  let cursor: string | undefined;
+  do {
+    const page = store.list(BATCH_LOG_TYPE, { ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
+    for (const object of page.objects) {
+      const held = object.data["tasks"];
+      if (!Array.isArray(held)) continue;
+      found.set(safeLogName(object.id), held.every((id) => typeof id === "string" && taskOf(id) !== "other"));
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return found;
+}
+
+/** Whether the task a log file is named for has ended long enough; false for a file that is no task's. */
+function taskLogEnded(file: string, taskOf: (id: string) => LogTask): boolean {
+  const rest = file.replace(/^(?:task|merge)-/, "");
+  // A task's id holds dashes itself: the longest start of the name that is a task.
+  for (let at = rest.lastIndexOf("-"); at > 0; at = rest.lastIndexOf("-", at - 1)) {
+    const state = taskOf(rest.slice(0, at));
+    if (state !== undefined) return state === "ended";
+  }
+  return false;
+}
+
+async function compressLog(path: string, stillDue: () => boolean): Promise<void> {
+  const before = await stat(path);
+  const packed = await Bun.zstdCompress(await readFile(path));
+  await writeFileAtomic(`${path}${COMPRESSED_LOG_SUFFIX}`, packed, { mode: before.mode & 0o777 });
+  await syncDirectory(dirname(path));
+  // Written to again since it was read, or its task opened again: the plain file stays, and is what is read.
+  const now = await stat(path);
+  if (now.size !== before.size || now.mtimeMs !== before.mtimeMs || !stillDue()) return;
+  await rm(path, { force: true });
+}
+
+async function namesIn(directory: string): Promise<readonly string[]> {
+  try {
+    return await readdir(directory);
+  } catch (error) {
+    if (isMissingFile(error) || (error as { code?: unknown }).code === "ENOTDIR") return [];
+    throw error;
+  }
+}
+
+/**
+ * Compresses, one by one, the logs under the home of tasks that ended long
+ * enough ago. A log of no task (the desktop updates') stays as it is.
+ */
+export async function compressEndedLogs(input: {
+  readonly store: Store;
+  readonly home: string;
+  readonly taskOf: (id: string) => LogTask;
+  readonly isClosed: () => boolean;
+  readonly log: (message: string) => void;
+}): Promise<void> {
+  const root = resolve(input.home, "logs");
+  let batches: ReadonlyMap<string, boolean> | undefined;
+  for (const folder of await namesIn(root)) {
+    const directory = join(root, folder);
+    for (const file of await namesIn(directory)) {
+      if (input.isClosed()) return;
+      // What a stopped pass left half written.
+      if (file.startsWith(".") && file.includes(`.log${COMPRESSED_LOG_SUFFIX}.`) && file.endsWith(".tmp")) {
+        await rm(join(directory, file), { force: true });
+        continue;
+      }
+      if (!file.endsWith(".log")) continue;
+      const due = (): boolean => {
+        if (!file.startsWith("merge-batch-")) return taskLogEnded(file, input.taskOf);
+        batches ??= endedBatches(input.store, input.taskOf);
+        return [...batches].some(([safe, ended]) => ended && isBatchLog(file, safe));
+      };
+      if (!due()) continue;
+      try {
+        await compressLog(join(directory, file), due);
+      } catch (error) {
+        input.log(`the log ${join(directory, file)} could not be compressed: ${messageOf(error)}`);
+      }
+    }
   }
 }

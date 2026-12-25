@@ -52,6 +52,9 @@ import { ensureSchema, SCHEMA_VERSION } from "./schema.ts";
 import type {
   AppendOptions,
   AppendResult,
+  ArchivableBatch,
+  ArchivableFact,
+  ArchivableOptions,
   Fact,
   FactCause,
   JsonObject,
@@ -792,6 +795,65 @@ class SqliteStore implements Store {
     this.listeners.clear();
     this.pending = [];
     this.database.close();
+  }
+
+  archivable({ after, before, rows, bytes, keep }: ArchivableOptions): ArchivableBatch {
+    assertPosition(after, "after");
+    this.assertOpen();
+    const sql =
+      "SELECT seq, time, payload <> 'null' AS held, EXISTS (SELECT 1 FROM facts AS later INDEXED BY facts_by_object WHERE " +
+      "later.object_type = facts.object_type AND later.object_id = facts.object_id AND later.seq > facts.seq " +
+      "AND later.kind = facts.kind) AS replaced FROM facts INDEXED BY facts_by_kind " +
+      "WHERE kind = ? AND seq > ? ORDER BY seq LIMIT ?";
+    this.onQuery?.(sql);
+    const looked = this.database
+      .query<{ readonly seq: number; readonly time: number; readonly held: number; readonly replaced: number }, [string, number, number]>(sql)
+      .all(OBJECT_PUT_FACT, after, rows);
+    const read = this.database.query<FactRow, [number]>(
+      "SELECT seq, kind, object_type, object_id, payload, cause, time FROM facts WHERE seq = ?",
+    );
+    const facts: ArchivableFact[] = [];
+    let taken = 0;
+    for (const { seq, time, held, replaced } of looked) {
+      if (time >= before || held === 0 || replaced === 0) continue;
+      const row = read.get(seq);
+      if (row === null || row.object_type === null || row.object_id === null) continue;
+      const fact: ArchivableFact = {
+        seq,
+        kind: row.kind,
+        object: { type: row.object_type, id: row.object_id },
+        payload: row.payload,
+        cause: row.cause,
+        time,
+      };
+      if (keep?.(fact) === true) continue;
+      facts.push(fact);
+      taken += Buffer.byteLength(row.payload, "utf8");
+      if (taken >= bytes) return { facts, next: seq };
+    }
+    const last = looked[looked.length - 1];
+    return { facts, ...(looked.length < rows || last === undefined ? {} : { next: last.seq }) };
+  }
+
+  emptyFacts(seqs: readonly number[], beforeCommit?: () => void): void {
+    this.assertOpen();
+    // No object changes and no fact is added, so no watch and no change stamp hears of it.
+    // The commit is not flushed by itself: the contents are safe in their file, and a
+    // power cut that loses it leaves them in both. A flush would hold the event loop.
+    this.database.run("PRAGMA synchronous = NORMAL");
+    try {
+      this.write(() => {
+        const empty = this.database.prepare("UPDATE facts SET payload = 'null' WHERE seq = ? AND kind = ?");
+        try {
+          for (const seq of seqs) empty.run(seq, OBJECT_PUT_FACT);
+        } finally {
+          empty.finalize();
+        }
+        beforeCommit?.();
+      });
+    } finally {
+      this.database.run("PRAGMA synchronous = FULL");
+    }
   }
 
   private async *readRows(options: ReadOptions): AsyncGenerator<Fact> {

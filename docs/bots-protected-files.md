@@ -122,6 +122,11 @@ operad starts takes its rule from it:
   written and the secrets are not read; the list of bots is. Nothing that was
   denied before is let go: the rule only adds to the profile.
 
+The same function names `archive/`, the compressed old versions of the store
+(ADR 0002 D1): every session above is refused a read or a write of anything in
+it. `store.sqlite` itself is not on the list: no rule of the profile keeps a
+session from it.
+
 This holds for the agents that enforce the profile (the table above). For
 codex, which is not enforced at `full`, and for agy's `invoke_subagent`,
 `swarm`, `define_subagent`, `manage_task` and `schedule`, nothing but the

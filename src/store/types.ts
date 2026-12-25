@@ -140,6 +140,38 @@ export interface StoreOptions extends SubscriptionWatchOptions {
   readonly onQuery?: ((sql: string) => void) | undefined;
 }
 
+/** An `object.put` fact whose content may be archived, with its columns as they are stored. */
+export interface ArchivableFact {
+  readonly seq: number;
+  readonly kind: string;
+  readonly object: ObjectRef;
+  /** The stored JSON text. */
+  readonly payload: string;
+  /** The stored JSON text. */
+  readonly cause: string;
+  readonly time: number;
+}
+
+/** Which part of the log to look at for contents to archive. */
+export interface ArchivableOptions {
+  /** Only facts with a greater sequence. */
+  readonly after: number;
+  /** Only facts stored before this time. */
+  readonly before: number;
+  /** How many `object.put` rows are looked at, at most. */
+  readonly rows: number;
+  /** The content bytes after which no further fact is taken. */
+  readonly bytes: number;
+  /** True for a fact whose content stays. */
+  readonly keep?: ((fact: ArchivableFact) => boolean) | undefined;
+}
+
+export interface ArchivableBatch {
+  readonly facts: readonly ArchivableFact[];
+  /** The sequence to go on after; undefined at the end of the log. */
+  readonly next?: number | undefined;
+}
+
 /** The store: the append-only fact log and object rows on one sqlite file. */
 export interface Store {
   /** Append one batch of facts atomically, with an optional idempotency key. */
@@ -185,6 +217,17 @@ export interface Store {
    * there is nothing of is passed over.
    */
   purge(objects: readonly ObjectRef[], cause: FactCause): void;
+  /**
+   * A part of the `object.put` facts that have a content, are older than
+   * `before` and have a later `object.put` of the same object.
+   */
+  archivable(options: ArchivableOptions): ArchivableBatch;
+  /**
+   * Makes the payload of these `object.put` facts null in one transaction; the
+   * rows stay. Only for contents that are archived. `beforeCommit` is for a
+   * test that stops the process inside the transaction.
+   */
+  emptyFacts(seqs: readonly number[], beforeCommit?: () => void): void;
   /**
    * Store and delete several objects in one transaction, each with its own
    * fact, in the order given. Returns each stored object, or undefined for a

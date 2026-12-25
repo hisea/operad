@@ -1,14 +1,12 @@
 /** What a task's work looks like to a reader: its check result and its diff. */
 
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
-import { isMissingFile } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { linkChainOf, type TaskLink } from "../tasks/links.ts";
 import type { Task, TaskChange } from "../tasks/types.ts";
 import { execLogName } from "./exec-link.ts";
 import { baseRef, git } from "./git.ts";
-import { projectLogDirectoryFor, safeLogName, type ProjectLogLocation } from "./log.ts";
+import { projectLogDirectoryFor, readLogEnd, safeLogName, type ProjectLogLocation } from "./log.ts";
 import { taskCommit } from "./review.ts";
 import type { ResolvedProjectSettings } from "./settings.ts";
 import { readCheckRecord, type CheckRecord } from "./state.ts";
@@ -26,22 +24,8 @@ export interface TaskCheckView {
   readonly logTail?: string | undefined;
 }
 
-function tailOf(path: string, bytes: number): string | undefined {
-  let file: number;
-  try {
-    file = openSync(path, "r");
-  } catch (error) {
-    if (isMissingFile(error)) return MISSING_CHECK_LOG;
-    throw error;
-  }
-  try {
-    const size = fstatSync(file).size;
-    const buffer = Buffer.alloc(Math.min(size, bytes));
-    const read = readSync(file, buffer, 0, buffer.length, size - buffer.length);
-    return buffer.subarray(0, read).toString("utf8");
-  } finally {
-    closeSync(file);
-  }
+function tailOf(path: string): string {
+  return readLogEnd(path, LOG_TAIL_READ_BYTES) ?? MISSING_CHECK_LOG;
 }
 
 export function latestCheck(
@@ -51,7 +35,7 @@ export function latestCheck(
 ): TaskCheckView | undefined {
   const record = readCheckRecord(store, projectPath, taskId);
   if (record === undefined) return undefined;
-  const logTail = record.log === undefined ? undefined : tailOf(record.log, LOG_TAIL_READ_BYTES);
+  const logTail = record.log === undefined ? undefined : tailOf(record.log);
   return { record, ...(logTail === undefined ? {} : { logTail }) };
 }
 
@@ -70,7 +54,7 @@ export function linkOutput(
   const directory = projectLogDirectoryFor(location);
   // Before the first command there is only what the prepare commands write.
   for (const file of [name, `${name}-prepare`]) {
-    const text = tailOf(join(directory, `${safeLogName(file)}.log`), LOG_TAIL_READ_BYTES);
+    const text = tailOf(join(directory, `${safeLogName(file)}.log`));
     if (text !== MISSING_CHECK_LOG) return text;
   }
   return link.state === "open" ? "" : MISSING_CHECK_LOG;
