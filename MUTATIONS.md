@@ -6558,3 +6558,22 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-cap8-M9 | desktop/src/logic/motion.ts | the machine desk turns in 0.8 s | desktop/app/App.test.tsx: the frames of the room turn, a person's in 0.8 s and the machine desk's in 1.6 s |
 | 261224-cap8-M10 | desktop/app/pixelroom.tsx | the screen reader reads the sign a second time | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
 | 261224-cap8-M11 | desktop/app/pixelroom.tsx | the screen reader gets the things of the picture | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
+| 261224-cap8-M12 | desktop/src/logic/rooms.ts | the rooms stand in the reverse of the sidebar's order | desktop/test/logic/rooms.test.ts: they stand in the sidebar's order of the projects |
+| 261224-cap8-M13 | desktop/src/logic/rooms.ts | the space between two columns is not counted | desktop/test/logic/rooms.test.ts: a page 1320 points wide |
+| 261224-cap8-M14 | desktop/src/logic/rooms.ts | a page just 640 wide draws at 1 time | desktop/test/logic/rooms.test.ts: a page 640 points wide |
+| 261224-cap8-M15 | desktop/src/logic/rooms.ts | a room that only touches the view is in view | desktop/test/logic/rooms.test.ts: a room 400 high that begins at -400 |
+| 261224-cap8-M16 | desktop/app/App.tsx | the word Projects opens no page with the switch on | desktop/app/App.test.tsx: switch on: the word Projects opens the page and is marked |
+| 261224-cap8-M17 | desktop/app/App.tsx | the word opens the page with the switch off | desktop/app/App.test.tsx: switch off: a press on the word Projects folds the group |
+| 261224-cap8-M18 | desktop/app/sidebargroup.tsx | the arrow opens the page and does not fold | desktop/app/App.test.tsx: switch on: the word Projects opens the page and is marked |
+| 261224-cap8-M19 | desktop/app/sidebargroup.tsx | the row is not marked while the page is open | desktop/app/App.test.tsx: switch on: the word Projects opens the page and is marked |
+| 261224-cap8-M20 | desktop/app/App.tsx | the page stays when the switch is turned off | desktop/app/App.test.tsx: the switch turned off while the page is open leads to the Inbox |
+| 261224-cap8-M21 | desktop/app/rooms.tsx | a task opened from the page has no way back | desktop/app/App.test.tsx: a person opens its task and Back returns to the page |
+| 261224-cap8-M22 | desktop/app/pixelroom.tsx | a press on a thing opens nothing | desktop/app/App.test.tsx: a person opens its task and Back returns to the page |
+| 261224-cap8-M23 | desktop/app/pixelroom.tsx | Tab stops at the things | desktop/app/App.test.tsx: the sign and each person are reached from the keyboard |
+| 261224-cap8-M24 | desktop/app/pixelroom.tsx | Tab does not reach the sign | desktop/app/App.test.tsx: the sign and each person are reached from the keyboard |
+| 261224-cap8-M25 | desktop/app/rooms.tsx | a room is no group | desktop/app/App.test.tsx: the rooms stand in the sidebar's order |
+| 261224-cap8-M26 | desktop/app/rooms.tsx | a room out of view turns its frames | desktop/app/App.test.tsx: only the rooms in view turn their frames |
+| 261224-cap8-M27 | desktop/app/rooms.tsx | the tasks are read twice | desktop/app/App.test.tsx: the rooms stand in the sidebar's order |
+| 261224-cap8-M28 | desktop/app/rooms.tsx | a page with no project is empty | desktop/app/App.test.tsx: with no project the page says what a list with nothing says |
+| 261224-cap8-M29 | desktop/app/App.tsx | the way back is not named Projects | desktop/app/App.test.tsx: a person opens its task and Back returns to the page |
+| 261224-cap8-M30 | desktop/app/rooms.tsx | one column however wide the page | desktop/app/App.test.tsx: the rooms stand in the sidebar's order |

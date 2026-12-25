@@ -241,15 +241,19 @@ export function fadeIn(name: string, ms: number): { readonly style: { readonly o
   return { style: { opacity } };
 }
 
+/** The strips of frames that turn now, for the tests to count. */
+export const turning = new Set<AnimatedValue>();
+
 /**
  * The place of a strip of frames of the pixel room, each `width` wide: a native keyframe loop that jumps from frame to
- * frame, while the app is seen and the rules let it move; else it stands at the first frame.
+ * frame, while the app is seen, the rules let it move and `moving` says so (a room out of view stands); else it stands
+ * at the first frame.
  */
-export function frameShift(width: number, of: "person" | "machine"): AnimatedValue {
+export function frameShift(width: number, of: "person" | "machine", moving: () => boolean = () => true): AnimatedValue {
   const x = createAnimatedValue(0);
   effect(() => {
     const rule = rules().sprite;
-    if (rule === undefined || lifecycle() === "background") return undefined;
+    if (rule === undefined || lifecycle() === "background" || !moving()) return undefined;
     const animation = Animated.keyframes(x, {
       keyframes: [0, -width * rule.frames],
       duration: of === "machine" ? rule.machineMs : rule.personMs,
@@ -259,7 +263,11 @@ export function frameShift(width: number, of: "person" | "machine"): AnimatedVal
       frameRate: 10,
     });
     void animation.start();
-    return () => animation.reset();
+    turning.add(x);
+    return () => {
+      turning.delete(x);
+      animation.reset();
+    };
   });
   return x;
 }

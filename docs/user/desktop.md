@@ -12,7 +12,7 @@ The sidebar has these, from the top:
 - **Tasks**: every task, under four filters: **Active**, **Done**, **Closed** and **Scheduled**. The last one, for [scheduled tasks](scheduled.md), is not there with a server too old to have them.
 - **Terminal**: a shell or a command on this computer.
 - **Wiki**: the notes of [the wiki](wiki.md), read only.
-- **Bots** and **Projects**: a bot opens its page (see A bot's page in [bots](bots.md)), its chat with a list of its chats and tasks beside it; a project opens its tasks, with a button that asks a bot about it (see [Projects](projects.md)). A dot on a bot says one of its chats waits for you. The plus beside **Bots** makes a new one.
+- **Bots** and **Projects**: a bot opens its page (see A bot's page in [bots](bots.md)), its chat with a list of its chats and tasks beside it; a project opens its tasks, with a button that asks a bot about it (see [Projects](projects.md)). A dot on a bot says one of its chats waits for you. The plus beside **Bots** makes a new one. The arrow beside a group's name folds it. With **Pixel rooms** on in Settings, pressing the word **Projects** opens [the rooms of all projects](projects.md), and only the arrow folds that group.
 - **Restart to update**, only while a downloaded [update](updates.md) waits, on every page: a press restarts the app into it.
 - **Settings**: see below.
 - The server in use, at the foot, with a dot that is green while the app is connected: **This computer**, or the server's address. It opens the page where another server is chosen.

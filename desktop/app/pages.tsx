@@ -58,6 +58,8 @@ import type { Section } from "../src/logic/settingspage";
 export type ChatOrigin =
   | { readonly page: "inbox"; readonly from?: ChatOrigin }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
+  /** The page with the rooms of all projects. */
+  | { readonly page: "projects" }
   | { readonly page: "project"; readonly project: string; readonly name: string; readonly from?: ChatOrigin }
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string; readonly from?: ChatOrigin }
   | { readonly page: "topic"; readonly bot: string; readonly name: string; readonly chat: string }
@@ -240,7 +242,7 @@ function sameInbox(before: Inbox, next: Inbox): Inbox {
 }
 
 /** The lists of tasks the pages follow: all of them, or those of one project or bot. */
-const followTasks = (owner?: { readonly project?: string | undefined; readonly bot?: string | undefined }) => ({
+export const followTasks = (owner?: { readonly project?: string | undefined; readonly bot?: string | undefined }) => ({
   relevant: (change: Change) => touchesTasks(change, owner),
   same: sameTasks,
 });
