@@ -97,10 +97,18 @@ function AddButton(props: { readonly add: GroupAdd; readonly size?: 14 | 15 }) {
   );
 }
 
+/** A page the heading's word opens; the arrow beside it then folds the group alone. */
+export interface GroupPage {
+  /** It is the open page. */
+  readonly on: boolean;
+  readonly onPress: () => void;
+}
+
 /**
  * The group: `open` says whether its items show, `onToggle` is a click, Return or Space on the heading. A closed group
  * draws no item, so none is in the Tab order, and the heading takes the current item's look while the open page is one
- * of them. `add` is the plus at the right of the heading, there also when the group is closed or has no item.
+ * of them. `add` is the plus at the right of the heading, there also when the group is closed or has no item. With a
+ * `page`, the heading is two buttons: the word opens it and the arrow folds.
  */
 export function SidebarGroup(props: {
   readonly group: GroupKey;
@@ -110,11 +118,12 @@ export function SidebarGroup(props: {
   readonly onToggle: () => void;
   readonly items: () => readonly GroupItem[];
   readonly add?: GroupAdd;
+  readonly page?: () => GroupPage | undefined;
 }): JSX.Element {
   let heading: ViewRef | undefined;
   // Whether the keyboard focus is on one of the items: closing the group takes the items away, and the focus goes to the heading.
   let inside = false;
-  const on = (): boolean => headingOn(props.open(), props.items().some((item) => item.on));
+  const on = (): boolean => props.page?.()?.on === true || headingOn(props.open(), props.items().some((item) => item.on));
   const toggle = (): void => {
     if (props.open() && inside) heading?.focus();
     props.onToggle();
@@ -122,7 +131,40 @@ export function SidebarGroup(props: {
   return (
     <View testID={`group:${props.group}`}>
       <View class="mt-[calc(var(--u)*16)] h-[calc(var(--u)*30)] flex-row items-center pr-[calc(var(--u)*4)]">
-        {() => (
+        {() => {
+          const page = props.page?.();
+          if (page !== undefined) {
+            return (
+              <View testID={`group-row:${props.group}`} style={FILL} class={`h-full min-w-0 flex-1 flex-row items-center rounded-(--radius-8) ${on() ? "bg-hov" : "hover:bg-hov"}`}>
+                <BaseButton
+                  testID={`group-heading:${props.group}`}
+                  accessibilityLabel={props.label}
+                  selected={page.on}
+                  onPress={page.onPress}
+                  class="h-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) pr-[calc(var(--u)*4)] pl-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now"
+                >
+                  <Icon name={props.icon} color={token(on() ? "ink" : "weak")} />
+                  <Text class={`text-(length:--fs-ui-13) ${on() ? "font-medium text-ink" : "text-weak"}`}>{props.label}</Text>
+                </BaseButton>
+                <BaseButton
+                  testID={`group-arrow:${props.group}`}
+                  ref={(el: ViewRef) => {
+                    heading = el;
+                  }}
+                  accessibilityLabel={props.label}
+                  expanded={props.open()}
+                  onPress={toggle}
+                  style={FILL}
+                  class="h-full items-center justify-center rounded-(--radius-8) px-[calc(var(--u)*6)] hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+                >
+                  <Icon name={props.open() ? "down" : "right"} color={token("weak")} size={12} />
+                </BaseButton>
+                {/* The rest of the row is the word's too, for the pointer alone. */}
+                <BaseButton testID={`group-rest:${props.group}`} focusable={false} importantForAccessibility="no-hide-descendants" onPress={page.onPress} class="h-full flex-1" />
+              </View>
+            );
+          }
+          return (
           <BaseButton
             testID={`group-heading:${props.group}`}
             ref={(el: ViewRef) => {
@@ -137,7 +179,8 @@ export function SidebarGroup(props: {
             <Text class={`text-(length:--fs-ui-13) ${on() ? "font-medium text-ink" : "text-weak"}`}>{props.label}</Text>
             <Icon name={props.open() ? "down" : "right"} color={token("weak")} size={12} />
           </BaseButton>
-        )}
+          );
+        }}
         {props.add === undefined ? null : <AddButton add={props.add} />}
       </View>
       {() => {

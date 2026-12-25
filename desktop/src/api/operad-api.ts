@@ -441,10 +441,11 @@ export interface TaskSummary {
   readonly reasonLine?: ServerLine;
   readonly step?: TaskStep;
   /**
-   * True for a working task at its work step whose agent does not run now: it waits, for a
-   * worker node or a place in its queue. Absent otherwise and from older servers.
+   * True for a working task whose step does not run now, neither its agent nor its commands:
+   * it waits, for a worker node or a place in a queue. Absent otherwise and from older
+   * servers.
    */
-  readonly agentWaits?: boolean;
+  readonly stepWaits?: boolean;
   readonly queue: string;
   /** The agent that has the task, had it last, or is first in line for it. */
   readonly agent?: string;
@@ -649,10 +650,11 @@ export interface TaskDetail {
   readonly reasonLine?: ServerLine;
   readonly step?: TaskStep;
   /**
-   * True for a working task at its work step whose agent does not run now: it waits, for a
-   * worker node or a place in its queue. Absent otherwise and from older servers.
+   * True for a working task whose step does not run now, neither its agent nor its commands:
+   * it waits, for a worker node or a place in a queue. Absent otherwise and from older
+   * servers.
    */
-  readonly agentWaits?: boolean;
+  readonly stepWaits?: boolean;
   readonly queue: string;
   /** The agent that has the task, had it last, or is first in line for it. */
   readonly agent?: string;

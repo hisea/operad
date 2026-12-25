@@ -44,6 +44,8 @@ With **Pixel rooms** on in Settings (the desktop app only; off at first), the pa
 
 Under the room a line says how many tasks are Queued, Working and Pending. A project with no task says "No task yet". The room is 640 by 360 points, or half that where the page is narrower. With the system's reduced motion the people sit still.
 
+With the switch on, pressing the word **Projects** in the sidebar opens a page with the room of every project, in the sidebar's order, side by side where the page is wide enough. A press on a person opens its task. A press on a sign, a pile, or the folders and the bell opens that project's page. From the keyboard, Tab reaches each sign and each person. With no project the page says "Nothing here". The sidebar narrowed to icons has no word **Projects**, so widen it first.
+
 ## The brief
 
 What every agent of the project is told first: `work.md` for work and `review.md` for reviews, in the project's `.operad/brief/` folder. operad writes a first version when there is none. A change counts for tasks opened after it.

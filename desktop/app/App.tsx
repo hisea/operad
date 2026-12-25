@@ -62,6 +62,7 @@ import { botPicture } from "./botavatar";
 import { loadBotAvatar } from "./botavatarchoice";
 import { loadPixelRooms } from "./pixelroomchoice";
 import { PixelRoom, pixelRooms, type ProjectRoom } from "./pixelroom";
+import { RoomsPage } from "./rooms";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
@@ -425,6 +426,7 @@ function ownerName(owner: Owner): string {
 function originLabel(origin: ChatOrigin): string {
   if (origin.page === "inbox") return WORDS.inbox;
   if (origin.page === "tasks") return WORDS.tasks;
+  if (origin.page === "projects") return WORDS.projects;
   if (origin.page === "task") return origin.title;
   return origin.name;
 }
@@ -771,7 +773,9 @@ function Sidebar() {
                   open={() => groups().open[group]}
                   onToggle={() => onToggleGroup(group)}
                   items={items}
-                  {...(bot ? { add: { testID: "new-bot", label: WORDS.newBot, onPress: openNewBot } } : {})}
+                  {...(bot
+                    ? { add: { testID: "new-bot", label: WORDS.newBot, onPress: openNewBot } }
+                    : { page: () => (pixelRooms() ? { on: at("projects"), onPress: () => openPage({ page: "projects" }) } : undefined) })}
                 />
               );
             })}
@@ -848,6 +852,10 @@ function Page(props: { readonly client: OperadClient }) {
     const list = agentList();
     if (list === undefined || !firstRun() || route().page !== "inbox" || lifecycle() === "background") return undefined;
     return untracked(() => list.follow());
+  });
+  // The rooms of all projects are there only while the switch is on.
+  effect(() => {
+    if (route().page === "projects" && !pixelRooms()) untracked(() => route.set({ page: "inbox" }));
   });
   // The route whose rename was ended: a later draw of the same page does not open the field again.
   const go = (next: Route): void => {
@@ -942,7 +950,18 @@ function Page(props: { readonly client: OperadClient }) {
           );
         }
         if (now.page === "project") return <TasksPage {...common} {...linkBack} room={ROOM} {...(now.from === undefined ? {} : { backTo: now.from })} project={now.project} bots={askedBots} onNewBot={openNewBot} />;
-        if (now.page === "tasks" || now.page === "projects" || now.page === "bots") {
+        if (now.page === "projects") {
+          return (
+            <RoomsPage
+              client={props.client}
+              go={go}
+              projects={() => (projectCount() === undefined ? undefined : projects())}
+              inbox={() => inboxView()}
+              reset={pageReset}
+            />
+          );
+        }
+        if (now.page === "tasks" || now.page === "bots") {
           const scope: { readonly project?: string; readonly bot?: string } = now.page === "tasks" ? now : {};
           return (
             <TasksPage {...common} room={ROOM} {...(scope.project === undefined ? {} : { project: scope.project })} {...(scope.bot === undefined ? {} : { bot: scope.bot })} />

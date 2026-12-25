@@ -1,7 +1,8 @@
 // The pixel room of a project (boards PixelGameProject and PixelGameRooms; desktop/design/pixel/README.md): the
 // Pixel rooms switch as a signal, and one view of a room that a page uses with a project's tasks. What is in the room
 // is decided by ../src/logic/pixelroom.ts; this only draws its list, at 2 times or, where there is no room for that,
-// at 1 time, never smoothed. The pictures are copies of those of desktop/design/pixel, as an app ships only files of
+// at 1 time, never smoothed. The page Projects (rooms.tsx) draws the same view for each project, with a press on the
+// things and the sign that opens the project. The pictures are copies of those of desktop/design/pixel, as an app ships only files of
 // its own folder; the choice is kept by pixelroomchoice.ts. The frames are a native keyframe loop, not a timer.
 import { computed, Image, signal, Text, View } from "nsh";
 import type { ImageAsset } from "nsh";
@@ -9,6 +10,7 @@ import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { TaskSummary } from "../src/api/operad-api";
 import { NO_SEATS, pixelRoom, ROOM_SIZE, ROOM_SLOTS, type RoomPicture, type RoomSeats, type RoomThing } from "../src/logic/pixelroom";
+import { roomScale } from "../src/logic/rooms";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { frameShift } from "./motion";
 import claude from "./room/agent-claude.png";
@@ -52,6 +54,15 @@ export interface PixelRoomProps {
   readonly templates: () => ReadonlySet<string>;
   readonly asking: (task: TaskSummary) => boolean;
   readonly onOpen: (task: TaskSummary) => void;
+  /**
+   * Where the room stands away from its project's page: a press on the sign or on a thing that is no task's opens that
+   * page. The sign is then the button the keyboard and the screen reader get for it.
+   */
+  readonly onProject?: () => void;
+  /** Whether the frames may turn; absent, they may. A room out of view stands. */
+  readonly moving?: () => boolean;
+  /** The caller places it, so it has no space above. */
+  readonly flush?: boolean;
 }
 
 const PICTURE_STYLE = { imageRendering: "pixelated" } as const;
@@ -62,10 +73,10 @@ const sameThing = (a: RoomThing | undefined, b: RoomThing | undefined): boolean 
   (a !== undefined && b !== undefined && a.picture === b.picture && a.left === b.left && a.top === b.top && a.task?.id === b.task?.id && a.task?.title === b.task?.title && a.task?.chat === b.task?.chat);
 
 /** Four frames side by side that turn while the app is seen; with less motion the first one stands. */
-function Frames(props: { readonly thing: RoomThing; readonly scale: number }) {
+function Frames(props: { readonly thing: RoomThing; readonly scale: number; readonly moving?: (() => boolean) | undefined }) {
   const { thing, scale } = props;
   const cell = thing.width * scale;
-  const x = frameShift(cell, thing.moves === "machine" ? "machine" : "person");
+  const x = frameShift(cell, thing.moves === "machine" ? "machine" : "person", props.moving);
   return (
     <View testID={`room-frames:${thing.slot}`} style={{ width: cell * 4, height: thing.height * scale, transform: [{ translateX: x }] }}>
       <Image testID={`room-picture:${thing.slot}`} src={PICTURES[thing.picture]} style={{ ...PICTURE_STYLE, width: cell * 4, height: thing.height * scale }} />
@@ -73,15 +84,27 @@ function Frames(props: { readonly thing: RoomThing; readonly scale: number }) {
   );
 }
 
-function Thing(props: { readonly thing: RoomThing; readonly scale: number; readonly onOpen: (task: TaskSummary) => void }) {
-  const { thing, scale } = props;
+function Thing(props: {
+  readonly thing: RoomThing;
+  readonly scale: number;
+  readonly onOpen: (task: TaskSummary) => void;
+  readonly onProject?: (() => void) | undefined;
+  readonly moving?: (() => boolean) | undefined;
+}) {
+  const { thing, scale, onProject } = props;
   const at = { position: "absolute", left: thing.left * scale, top: thing.top * scale, width: thing.width * scale, height: thing.height * scale } as const;
   const task = thing.task;
   if (task === undefined) {
-    return (
+    const picture = <Image testID={`room-picture:${thing.slot}`} src={PICTURES[thing.picture]} style={{ ...PICTURE_STYLE, width: at.width, height: at.height }} />;
+    // By the pointer alone: the keyboard and the screen reader have the sign's button.
+    return onProject === undefined ? (
       <View testID={`room:${thing.slot}`} importantForAccessibility={HIDDEN} style={at}>
-        <Image testID={`room-picture:${thing.slot}`} src={PICTURES[thing.picture]} style={{ ...PICTURE_STYLE, width: at.width, height: at.height }} />
+        {picture}
       </View>
+    ) : (
+      <Button testID={`room:${thing.slot}`} focusable={false} importantForAccessibility={HIDDEN} onPress={onProject} style={at}>
+        {picture}
+      </Button>
     );
   }
   // A person is a button named by its task; the machine desk is pressed by the pointer alone.
@@ -96,26 +119,21 @@ function Thing(props: { readonly thing: RoomThing; readonly scale: number; reado
       style={at}
       class="overflow-hidden focus-visible:ring-2 focus-visible:ring-now"
     >
-      <Frames thing={thing} scale={scale} />
+      <Frames thing={thing} scale={scale} moving={props.moving} />
     </Button>
   );
 }
 
 // The sign's colours belong to the picture and do not follow the theme.
-function Sign(props: { readonly name: () => string; readonly scale: number }) {
-  const { scale } = props;
-  return (
+function Sign(props: { readonly name: () => string; readonly scale: number; readonly onPress?: (() => void) | undefined }) {
+  const { scale, onPress } = props;
+  // The place is apart from the board, so the keyboard's focus ring is not under the board's own shadow.
+  const place = { position: "absolute", left: 19 * scale, top: 12 * scale, height: 15 * scale, maxWidth: 72 * scale } as const;
+  const board = (
     <View
-      testID="room-sign"
-      importantForAccessibility={HIDDEN}
+      class="h-full justify-center"
       style={{
-        position: "absolute",
-        left: 19 * scale,
-        top: 12 * scale,
-        height: 15 * scale,
-        maxWidth: 72 * scale,
         paddingHorizontal: scale === 2 ? 10 : 4,
-        justifyContent: "center",
         backgroundColor: "#EBD3A2",
         borderWidth: scale,
         borderColor: "#3E2A2E",
@@ -126,6 +144,16 @@ function Sign(props: { readonly name: () => string; readonly scale: number }) {
         {props.name()}
       </Text>
     </View>
+  );
+  // On its project's page the title has said the name already.
+  return onPress === undefined ? (
+    <View testID="room-sign" importantForAccessibility={HIDDEN} style={place}>
+      {board}
+    </View>
+  ) : (
+    <Button testID="room-sign" accessibilityLabel={props.name()} onPress={onPress} style={place} class="focus-visible:ring-2 focus-visible:ring-now">
+      {board}
+    </Button>
   );
 }
 
@@ -139,7 +167,7 @@ export interface ProjectRoom {
 export function PixelRoom(props: PixelRoomProps): JSX.Element {
   const width = signal(0);
   // Never another size than these two.
-  const scale = computed((): number => (width() === 0 ? 0 : width() >= ROOM_SIZE.width * 2 ? 2 : 1));
+  const scale = computed((): number => (width() === 0 ? 0 : roomScale(width())));
   const room = computed(() => {
     const now = pixelRoom(props.tasks(), { asking: props.asking, templates: props.templates() }, seats.get(props.project) ?? NO_SEATS);
     seats.set(props.project, now.seats);
@@ -150,7 +178,7 @@ export function PixelRoom(props: PixelRoomProps): JSX.Element {
     equals: (a, b) => a?.queued === b?.queued && a?.working === b?.working && a?.pending === b?.pending && (a === undefined) === (b === undefined),
   });
   return (
-    <View testID="pixel-room" class="mt-[calc(var(--u)*16)] w-full" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View testID="pixel-room" class={`w-full ${props.flush === true ? "" : "mt-[calc(var(--u)*16)]"}`} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       {() => {
         const times = scale();
         if (times === 0) return null;
@@ -159,10 +187,10 @@ export function PixelRoom(props: PixelRoomProps): JSX.Element {
             <View importantForAccessibility={HIDDEN} style={{ position: "absolute", left: 0, top: 0 }}>
               <Image testID="room-empty" src={empty} style={{ ...PICTURE_STYLE, width: ROOM_SIZE.width * times, height: ROOM_SIZE.height * times }} />
             </View>
-            <Sign name={props.name} scale={times} />
+            <Sign name={props.name} scale={times} onPress={props.onProject} />
             {slots.map((slot) => () => {
               const thing = slot();
-              return thing === undefined ? null : <Thing thing={thing} scale={times} onOpen={props.onOpen} />;
+              return thing === undefined ? null : <Thing thing={thing} scale={times} onOpen={props.onOpen} onProject={props.onProject} moving={props.moving} />;
             })}
           </View>
         );

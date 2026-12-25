@@ -69,7 +69,11 @@ export const PENDING: readonly Allowed[] = [
   allow("ui.tsx", "mb-px", "board SidebarUpdateOutlined: 1 below the update row before Settings"),
   allow("wiki.tsx", "gap-px", "board Wiki and WikiSearch: 1 between the rows of the tree and of the notes found", 3),
   allow("App.tsx", "gap-[3px]", "board InboxRail: 3 between items of the closed sidebar", 2),
-  allow("commandcard.tsx", u("gap", 3), "board CommandQueues: 3 between the squares of a queue's places"),
+  allow("rooms.tsx", u("px", 40), "board PixelGameRooms: 40 beside the page of rooms"),
+  allow("rooms.tsx", u("pt", 28), "board PixelGameRooms: 28 above the title"),
+  allow("rooms.tsx", "columnGap: 40", "board PixelGameRooms: 40 between two rooms side by side"),
+  allow("rooms.tsx", "rowGap: 28", "board PixelGameRooms: 28 between two rows of rooms"),
+  allow("commandcard.tsx", u("gap", 3),"board CommandQueues: 3 between the squares of a queue's places"),
   allow("chat.tsx", u("ml", 102), "board TaskReview: a failed call's reason starts under its summary (92 and 10)"),
   allow("chat.tsx", u("mb", -2), "boards Chat, TaskReview: the speaker line pulls its words 2 toward it"),
 

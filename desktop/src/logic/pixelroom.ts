@@ -117,14 +117,14 @@ function lastStepFailed(task: TaskSummary): boolean {
   return chainFailed(task) || (task.reasonLine !== undefined && FAILED_CODES.has(task.reasonLine.code));
 }
 
-/** Whether a working task's reason says it waits for a place in its queue: nothing of it runs. */
-function waitsForPlace(task: TaskSummary): boolean {
-  return task.reasonLine?.code === "queue-full" || /^queue ".*" is full$/.test(task.reason ?? "");
+/** Whether a working task's step waits, so nothing of it runs. An older server says so only by a full queue's line. */
+function stepStalled(task: TaskSummary): boolean {
+  return task.stepWaits === true || task.reasonLine?.code === "queue-full" || /^queue ".*" is full$/.test(task.reason ?? "");
 }
 
 /** Whether an agent runs for the task now. */
 function agentRuns(task: TaskSummary): boolean {
-  return task.state === "working" && task.step === "work" && task.agentWaits !== true && !waitsForPlace(task);
+  return task.state === "working" && task.step === "work" && !stepStalled(task);
 }
 
 function stripOf(agent: string | undefined): AgentStrip {
@@ -225,7 +225,7 @@ export function pixelRoom(tasks: readonly TaskSummary[], sources: RoomSources, b
   const reviewer = oneOf(reviewers, before.reviewer);
   const commands = new Map<string, Running>(
     chainRows(all)
-      .filter((task) => task.reviewOf === undefined && task.state === "working" && (task.step === "prepare" || task.step === "check" || task.step === "merge") && !waitsForPlace(task))
+      .filter((task) => task.reviewOf === undefined && task.state === "working" && (task.step === "prepare" || task.step === "check" || task.step === "merge") && !stepStalled(task))
       .map((task) => [task.id, { task, agent: undefined }]),
   );
   const machine = oneOf(commands, before.machine);
