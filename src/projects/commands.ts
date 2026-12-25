@@ -98,6 +98,7 @@ export function failedNames(failed: FailedRerun, text: string): string[] {
   return [...names];
 }
 
+// Every direct read of `logger.path` here is of a run going on, never compressed (only logs of tasks ended three days are).
 /** Reads the log from `offset` on; a log that was capped is read whole. */
 export function readSince(path: string | undefined, offset: number): string {
   if (path === undefined) return "";

@@ -93,8 +93,17 @@ async function writeBatch(options: ArchiveOptions, facts: readonly ArchivableFac
   });
   await syncDirectory(options.folder);
   options.onStep?.("moved");
-  const back = await Bun.zstdDecompress(await readFile(path));
-  if (!text.equals(back)) throw new Error(`${path} does not read back as it was written; nothing was emptied`);
+  // Only files that were compared stay: one that cannot be read back, or reads back otherwise, goes.
+  let same = false;
+  try {
+    same = text.equals(await Bun.zstdDecompress(await readFile(path)));
+  } finally {
+    if (!same) {
+      await rm(path, { force: true });
+      await syncDirectory(options.folder);
+    }
+  }
+  if (!same) throw new Error(`${path} does not read back as it was written; nothing was emptied`);
   options.onStep?.("checked");
 }
 
