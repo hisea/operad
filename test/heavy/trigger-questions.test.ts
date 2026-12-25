@@ -1,6 +1,6 @@
 /** The question before a trigger's command runs, and the doctor's line for each trigger. */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { APPLY_CHOICE, DECLINE_CHOICE, openTriggerQuestions, shownCommand } from "../../src/connection/index.ts";
@@ -9,9 +9,10 @@ import type { Bot } from "../../src/index.ts";
 import { manualClock } from "../manual-clock.ts";
 import { makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { listing, runsOf, setEvents, triggerSettings, writeBriefs } from "../fixtures/trigger-world.ts";
-import { tempRoot } from "../support.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 const closers: (() => Promise<void>)[] = [];
+afterAll(cleanupTempRoots);
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });

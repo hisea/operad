@@ -1,6 +1,6 @@
 /** A project's triggers in a running server's runner: a command by the clock opens tasks. */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,10 +8,11 @@ import { manualClock } from "../manual-clock.ts";
 import { makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { listing, runsOf, sayYes, setEvents, triggerSettings, writeBriefs } from "../fixtures/trigger-world.ts";
 import { readTriggerState, type Task } from "../../src/index.ts";
-import { tempRoot } from "../support.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 const MINUTE = 60_000;
 const closers: (() => Promise<void>)[] = [];
+afterAll(cleanupTempRoots);
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
