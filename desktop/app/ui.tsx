@@ -101,6 +101,8 @@ export function IconButton(props: {
   readonly color?: string;
   /** It takes no press and is drawn dimmed. */
   readonly disabled?: boolean;
+  /** Shows the label where the pointer rests. */
+  readonly tooltip?: boolean;
 }) {
   const size = props.sm === true ? "size-(--size-control-sm)" : props.big === true ? "size-8" : "size-(--size-control)";
   const look = props.kind === undefined ? undefined : BUTTON[props.kind];
@@ -110,6 +112,7 @@ export function IconButton(props: {
     <BaseButton
       testID={props.testID}
       accessibilityLabel={props.label}
+      {...(props.tooltip === true ? { tooltip: <Text class="text-xs text-ink">{props.label}</Text> } : {})}
       onPress={props.onPress}
       disabled={props.disabled === true}
       style={[FILL, look === undefined ? undefined : shadowOf(look)]}

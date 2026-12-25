@@ -64,10 +64,12 @@ One room is one project. A task is a thing, an agent is a person.
 - Four desks at most. With more agents running, four sit, and the line below the room says the number.
 - The project's name is real text on a drawn sign above the door: left 19, top 12, height 15, at most 72 wide, cut
   with an ellipsis. Fill `#EBD3A2`, edge and text `#3E2A2E`, one pixel of `#F6E6C2` inside the top and of `#C9A66E`
-  inside the bottom. These colours belong to the picture and do not follow the theme.
+  inside the bottom. These colours belong to the picture and do not follow the theme. The sign grows with the room:
+  its text is 13 pt at 2 times and never under 12 pt, and neither follows the interface scale of Settings.
 - Below the room one line in the words of the task list: Queued, Working, Pending, each with its number; a project
   with no task says "No task yet".
-- A person opens the task it works on. A pile, the counter or the sign opens the project and its tasks.
+- A person or the machine desk opens its task. A pile, the folders, the bell or the sign opens, on the page Projects,
+  that project's room page, and on a room page the project's page.
 
 Places in native pixels, x the middle of the thing and y its lower edge:
 
@@ -83,9 +85,25 @@ Places in native pixels, x the middle of the thing and y its lower edge:
 
 Things lower on the floor are drawn over things higher up.
 
-The room is drawn at 2 times, 640 by 360 pt: on a page Projects as a grid of rooms, and at the top of a project's
-page above its tasks. A press on the word Projects in the sidebar opens the page Projects; the arrow beside it still
-folds the group (owner, 2026-12-24). The board's note that says this is not decided is older.
+## Where a room is, and how large
+
+A room is on two pages (owner, 2026-12-24, after seeing the rooms on a real screen; where this differs from the boards,
+this holds).
+
+- **A room page**, one project's: the way back, the project's name as the title, the room and its line. The room is in
+  the middle of the space that is left and as large as fits both its width and its height, so that the room and its line
+  are seen without scrolling; below 1 time the page scrolls instead. It follows the window, and a task keeps its desk.
+  It is opened by a small button in the title row of the project's page, named "Pixel rooms", which is there only with
+  the switch on. The project's page has no room of its own.
+- **The page Projects**: a grid of rooms with each project's room. A press on the word Projects in the sidebar opens it;
+  the arrow beside it still folds the group (owner, 2026-12-24). The board's note that says this is not decided is older.
+
+The size goes in halves of the room's own size (1, 1.5, 2, 2.5, 3 and so on), the largest that fits, never below 1. A
+half step is sharp only where one point is an even number of screen pixels; on any other screen the steps are whole. A
+room is never smoothed and never at a size between the steps, and every place and size in it is on a whole screen pixel.
+The page Projects never goes above 2 times: where 2 fits, it takes the one of 2 and 1.5 whose columns (no more than
+there are projects) fill more of the width, and 2 when both fill the same; 1 time only where 1.5 does not fit. With
+whole steps it is 2 where that fits, else 1. The line under a room follows the interface scale; the room does not.
 
 ## Bot pictures
 

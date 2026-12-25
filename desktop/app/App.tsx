@@ -61,7 +61,8 @@ import { appIconListed, loadAppIcon } from "./appicon";
 import { botPicture } from "./botavatar";
 import { loadBotAvatar } from "./botavatarchoice";
 import { loadPixelRooms } from "./pixelroomchoice";
-import { PixelRoom, pixelRooms, type ProjectRoom } from "./pixelroom";
+import { pixelRooms } from "./pixelroom";
+import { RoomPage } from "./roompage";
 import { RoomsPage } from "./rooms";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
@@ -72,8 +73,6 @@ const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
 const client = signal<OperadClient | undefined>(undefined);
 const route = signal<Route>({ page: "inbox" });
-// What a project's page is given of its pixel room.
-const ROOM: ProjectRoom = { on: () => pixelRooms(), view: PixelRoom };
 /** Incremented when the user clicks the current sidebar item to return to that page's start. */
 const pageReset = signal(0);
 /** The list of commands, open over whatever page is shown. */
@@ -327,7 +326,10 @@ const topicAnswers = new Answers();
 function effectiveRoute(): Route {
   const now = route();
   if (now.page === "botsettings") return { page: "bot", bot: now.bot, name: now.name, chat: now.chat };
-  return now.page === "chat" && now.from !== undefined ? originPage(now.from) : now;
+  let page = now.page === "chat" && now.from !== undefined ? originPage(now.from) : now;
+  // A room page is marked as where it was opened from: the page Projects or its project.
+  while (page.page === "room") page = originPage(page.from);
+  return page;
 }
 
 /** The bot a route stands on: its own chat, a topic, All topics, a scheduled task of its, or a chat opened from one of those. */
@@ -409,7 +411,7 @@ knowPages(targetOfPage);
 
 /** The way back of a page that a link in a message opened; a chat has its own, from its `from`. */
 function backOf(now: Route, go: (route: Route) => void): Back | undefined {
-  if (now.page !== "inbox" && now.page !== "project" && now.page !== "bot" && now.page !== "wiki" && now.page !== "settings") return undefined;
+  if (now.page !== "inbox" && now.page !== "project" && now.page !== "bot" && now.page !== "wiki" && now.page !== "settings" && now.page !== "room") return undefined;
   const from = now.from;
   return from === undefined ? undefined : { label: originLabel(from), onPress: () => go(originRoute(from)) };
 }
@@ -615,7 +617,7 @@ function sameOrigin(a: ChatOrigin | undefined, b: ChatOrigin | undefined): boole
 
 function sameRoute(a: Route, b: Route): boolean {
   if (a.page !== b.page) return false;
-  if (a.page === "project" && b.page === "project") return a.project === b.project;
+  if ((a.page === "project" && b.page === "project") || (a.page === "room" && b.page === "room")) return a.project === b.project;
   if (a.page === "bot" && b.page === "bot") return a.bot === b.bot;
   if (a.page === "botsettings" && b.page === "botsettings") return a.bot === b.bot;
   if (a.page === "topic" && b.page === "topic") return a.chat === b.chat && a.rename === b.rename;
@@ -853,9 +855,13 @@ function Page(props: { readonly client: OperadClient }) {
     if (list === undefined || !firstRun() || route().page !== "inbox" || lifecycle() === "background") return undefined;
     return untracked(() => list.follow());
   });
-  // The rooms of all projects are there only while the switch is on.
+  // The pages with rooms are there only while the switch is on: without it, the rooms of all projects lead to the
+  // Inbox and a project's room to the project's page.
   effect(() => {
-    if (route().page === "projects" && !pixelRooms()) untracked(() => route.set({ page: "inbox" }));
+    const now = route();
+    if (pixelRooms()) return;
+    if (now.page === "projects") untracked(() => route.set({ page: "inbox" }));
+    if (now.page === "room") untracked(() => route.set({ page: "project", project: now.project, name: now.name }));
   });
   // The route whose rename was ended: a later draw of the same page does not open the field again.
   const go = (next: Route): void => {
@@ -864,6 +870,15 @@ function Page(props: { readonly client: OperadClient }) {
     if (next.page === "tasks" && next.project !== undefined && next.bot === undefined) {
       route.set({ page: "project", project: next.project, name: ownerName({ type: "project", id: next.project }) });
       return;
+    }
+    // Between a project's page and its room page, a press that leads to the one just left goes back to it, so that
+    // the ways back do not pile up.
+    if ((next.page === "room" || next.page === "project") && (next.from?.page === "room" || next.from?.page === "project")) {
+      const before = next.from.from;
+      if (before !== undefined && before.page === next.page && before.project === next.project) {
+        route.set(originRoute(before));
+        return;
+      }
     }
     // A topic's message field names its own chat; a bot's settings go back to the bot's.
     route.set(next.page === "botsettings" ? { ...next, chat: botChatOf(next.bot) } : next);
@@ -949,7 +964,21 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
-        if (now.page === "project") return <TasksPage {...common} {...linkBack} room={ROOM} {...(now.from === undefined ? {} : { backTo: now.from })} project={now.project} bots={askedBots} onNewBot={openNewBot} />;
+        if (now.page === "project") return <TasksPage {...common} {...linkBack} pixelRooms={() => pixelRooms()} {...(now.from === undefined ? {} : { backTo: now.from })} project={now.project} bots={askedBots} onNewBot={openNewBot} />;
+        if (now.page === "room") {
+          const opened = now;
+          return (
+            <RoomPage
+              client={props.client}
+              go={go}
+              project={opened.project}
+              name={() => projects().find((one) => one.id === opened.project)?.name ?? opened.name}
+              from={opened.from}
+              back={back}
+              inbox={() => inboxView()}
+            />
+          );
+        }
         if (now.page === "projects") {
           return (
             <RoomsPage
@@ -964,7 +993,7 @@ function Page(props: { readonly client: OperadClient }) {
         if (now.page === "tasks" || now.page === "bots") {
           const scope: { readonly project?: string; readonly bot?: string } = now.page === "tasks" ? now : {};
           return (
-            <TasksPage {...common} room={ROOM} {...(scope.project === undefined ? {} : { project: scope.project })} {...(scope.bot === undefined ? {} : { bot: scope.bot })} />
+            <TasksPage {...common} pixelRooms={() => pixelRooms()} {...(scope.project === undefined ? {} : { project: scope.project })} {...(scope.bot === undefined ? {} : { bot: scope.bot })} />
           );
         }
         if (now.page === "scheduled") {

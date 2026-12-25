@@ -482,6 +482,8 @@ async function openApp(
   options: {
     readonly width?: number;
     readonly height?: number;
+    /** Screen pixels per point; the window keeps its size in points. */
+    readonly pixels?: number;
     readonly colorScheme?: "light" | "dark";
     readonly time?: number;
     readonly platform?: "macos" | "linux" | "windows";
@@ -499,8 +501,9 @@ async function openApp(
   const app = await open(options.entry ?? "./App.tsx", {
     platform: options.platform ?? "macos",
     // The window as the design draws it (1280 × 800); narrower than 900 is the narrow window.
-    width: options.width ?? 1280,
-    height: options.height ?? 800,
+    width: (options.width ?? 1280) * (options.pixels ?? 1),
+    height: (options.height ?? 800) * (options.pixels ?? 1),
+    ...(options.pixels === undefined ? {} : { uiScale: options.pixels }),
     colorScheme: options.colorScheme ?? "light",
     ...(options.reducedMotion === undefined ? {} : { reducedMotion: options.reducedMotion }),
     clock: options.time === undefined ? {} : { time: options.time },
@@ -11606,17 +11609,30 @@ function roomed(kept?: unknown, tasks?: TaskSummary[]): World {
 }
 
 async function openProject(app: Opened): Promise<void> {
+  await app.waitFor("id:nav:project:p1");
   await app.press("id:nav:project:p1");
-  await app.waitFor("id:tasks-filter");
+  await app.waitFor("id:title");
 }
 
-test("Pixel rooms is off until the person turns it on: the project's page has no room; on, the room comes above the list", async () => {
+/** A project's page, then its button to the room page. */
+async function openRoom(app: Opened): Promise<void> {
+  await openProject(app);
+  await app.press("id:open-room");
+  await app.waitFor("id:room-picture");
+}
+
+const ringed = (app: Opened, id: string): boolean => (app.viewStyle(id)?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
+const size = (app: Opened, id: string): number[] => {
+  const found = frame(app, id);
+  return [found.width, found.height];
+};
+
+test("Pixel rooms is off until the person turns it on: no button on the project's page; on, one, and the page has no room", async () => {
   const w = roomed();
   const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
   await openProject(app);
   await app.waitFor("id:task:t2");
-  expect(app.shows("id:pixel-room")).toBe(false);
+  expect(app.shows("id:open-room")).toBe(false);
   const list = app.layout("id:task:t2");
 
   await app.press("id:nav:settings");
@@ -11627,49 +11643,198 @@ test("Pixel rooms is off until the person turns it on: the project's page has no
   await app.waitUntil(() => (JSON.parse(w.files.get(SETTINGS) ?? "{}") as { pixelRooms?: unknown }).pixelRooms === true);
 
   await openProject(app);
-  await app.waitFor("id:room:desk-0");
-  const picture = frame(app, "id:room-picture");
-  expect([picture.width, picture.height]).toEqual([640, 360]);
-  expect(app.layout("id:task:t2")?.y).toBeGreaterThan(list?.y ?? 0);
-  expect(app.shows("id:room-sign >> text:Alpha")).toBe(true);
-  for (const line of ["Queued 1", "Working 2", "Pending 1"]) expect(app.texts()).toContain(line);
-  for (const thing of ["bell", "folder-0", "pile-0", "machine", "desk-0"]) expect(app.shows(`id:room:${thing}`)).toBe(true);
-  const person = frame(app, "id:room:desk-0");
-  expect([person.x - picture.x, person.y - picture.y, person.width]).toEqual([120, 142, 128]);
-  // The person is a button named by the task; the rest of the picture says nothing.
-  expect(app.accessibility("id:room:desk-0")?.label).toBe("Make the icons");
-  for (const thing of ["bell", "machine", "pile-0"]) expect(app.accessibility(`id:room:${thing}`)).toBeNull();
-  expect(app.accessibility("id:room-sign")).toBeNull();
+  await app.waitFor("id:task:t2");
+  expect(app.accessibility("id:open-room")?.label).toBe("Pixel rooms");
+  expect(app.shows("id:pixel-room")).toBe(false);
+  // The page is as with the switch off.
+  expect(app.layout("id:task:t2")).toEqual(list);
+  expect(app.texts()).not.toContain("Pixel rooms");
+  await app.hover("id:open-room");
+  await app.clock?.runFor(1_000);
+  expect(app.texts()).toContain("Pixel rooms");
 });
 
-test("a press on a person or on the machine desk in the room opens its task", async () => {
+test("the button opens the project's room page: its name, the room and its line; Back returns to the project's page", async () => {
+  const app = await openApp(roomed(true));
+  await openRoom(app);
+  await app.waitFor("id:room:desk-0");
+  expect(app.texts("id:title")).toContain("Alpha");
+  expect(app.shows("id:tasks-filter")).toBe(false);
+  // The sidebar still marks the project the page was opened from.
+  expect(app.accessibility("id:nav:project:p1")?.selected).toBe(true);
+  expect(app.shows("id:room-sign >> text:Alpha")).toBe(true);
+  for (const line of ["Queued 1", "Working 2", "Pending 1"]) expect(app.texts()).toContain(line);
+  expect(app.accessibility("id:room-count:queued")?.name).toBe("Queued 1");
+  for (const thing of ["bell", "folder-0", "pile-0", "machine", "desk-0"]) expect(app.shows(`id:room:${thing}`)).toBe(true);
+  // One pixel per point: whole steps, here 3 times, and a person 60 and 71 of the room's pixels from its corner.
+  const picture = frame(app, "id:room-picture");
+  expect([picture.width, picture.height]).toEqual([960, 540]);
+  const person = frame(app, "id:room:desk-0");
+  expect([person.x - picture.x, person.y - picture.y, person.width]).toEqual([180, 213, 192]);
+  // In the middle of the space that is left, with its line.
+  const space = frame(app, "id:room-space");
+  const line = frame(app, "id:room-line");
+  expect(Math.abs(picture.x - space.x - (space.x + space.width - picture.x - picture.width)) <= 1).toBe(true);
+  expect(Math.abs(picture.y - space.y - (space.y + space.height - line.y - line.height)) <= 1).toBe(true);
+  expect(line.y + line.height <= 800).toBe(true);
+  // The person is a button named by the task; the rest of the picture says nothing, and the sign is a button.
+  expect(app.accessibility("id:room:desk-0")?.label).toBe("Make the icons");
+  for (const thing of ["bell", "machine", "pile-0"]) expect(app.accessibility(`id:room:${thing}`)).toBeNull();
+  expect(app.accessibility("id:room-sign")?.label).toBe("Alpha");
+  expect(app.accessibility("id:back")?.label).toBe("Back: Alpha");
+  await app.press("id:back");
+  await app.waitFor("id:tasks-filter");
+  expect(app.shows("id:pixel-room")).toBe(false);
+  // Back, not one more page on top of the room: the project's page has no way back.
+  expect(app.shows("id:back")).toBe(false);
+});
+
+test("a press on a person or on the machine desk opens its task, and Back returns to the room", async () => {
   for (const [thing, id] of [["desk-0", "t2"], ["machine", "t3"]] as const) {
     const app = await openApp(roomed(true));
-    await app.waitFor("id:nav:project:p1");
-    await openProject(app);
+    await openRoom(app);
     await app.waitFor(`id:room:${thing}`);
     await app.press(`id:room:${thing}`);
     await app.waitUntil(() => app.requests().some((request) => request.url.includes(`/v1/chats/chat-${id}`)));
     await app.waitFor("id:pixel-room", { state: "gone" });
+    expect(app.accessibility("id:back")?.label).toBe("Back: Alpha");
+    await app.press("id:back");
+    await app.waitFor("id:room-picture");
   }
 });
 
-test("Tab reaches a person in the room, and Enter and Space open its task; the line under the room is read", async () => {
+test("the sign and the things that are no task's open the project's page, and the way back and the button lead to the room again", async () => {
+  const things = [
+    task("t1", "working", { step: "work", agent: "codex" }),
+    task("t2", "queued"),
+    task("t3", "pending"),
+    task("t4", "pending", { reasonLine: { code: "step-failed", text: "step failed" }, reason: "step failed" }),
+  ];
+  const app = await openApp(roomed(true, things));
+  await openRoom(app);
+  for (const thing of ["id:room-sign", "id:room:pile-0", "id:room:folder-0", "id:room:bell", "id:room:failed"]) {
+    await app.press(thing);
+    await app.waitFor("id:tasks-filter");
+    expect(app.texts("id:title")).toContain("Alpha");
+    // The page the room was opened from, not one more on top of it.
+    expect(app.shows("id:back")).toBe(false);
+    await app.press("id:open-room");
+    await app.waitFor("id:room-picture");
+  }
+});
+
+test("from the page Projects the sign opens the room page, whose sign opens the project's page; each Back goes one page", async () => {
+  const app = await openApp(roomed(true));
+  await openRooms(app);
+  await app.press("id:room-sign");
+  await app.waitFor("id:room-space");
+  expect(app.accessibility("id:back")?.label).toBe("Back: Projects");
+  expect(app.accessibility("id:group-heading:projects")?.selected).toBe(true);
+  await app.press("id:room-sign");
+  await app.waitFor("id:tasks-filter");
+  await app.press("id:back");
+  await app.waitFor("id:room-space");
+  await app.press("id:back");
+  await app.waitFor("id:rooms-grid");
+});
+
+test("Tab reaches the sign and each person in the room, and Enter and Space open them; the things are not reached", async () => {
   for (const key of ["Enter", "Space"] as const) {
     const app = await openApp(roomed(true));
-    await app.waitFor("id:nav:project:p1");
-    await openProject(app);
+    await openRoom(app);
     await app.waitFor("id:room:desk-0");
-    expect(app.accessibility("id:room-count:queued")?.name).toBe("Queued 1");
-    // The person with the keyboard has the focus ring in now.
-    const reached = (): boolean => (app.viewStyle("id:room:desk-0")?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
-    expect(reached()).toBe(false);
-    for (let tabs = 0; tabs < 40 && !reached(); tabs += 1) await app.keyboard.press("Tab");
-    expect(reached()).toBe(true);
+    expect(ringed(app, "id:room-sign")).toBe(false);
+    for (let tabs = 0; tabs < 40 && !ringed(app, "id:room-sign"); tabs += 1) await app.keyboard.press("Tab");
+    expect(ringed(app, "id:room-sign")).toBe(true);
+    // The next stop is the person: the bell, the folder, the pile and the machine desk drawn between them are none.
+    await app.keyboard.press("Tab");
+    expect(ringed(app, "id:room:desk-0")).toBe(true);
     await app.keyboard.press(key);
     await app.waitUntil(() => app.requests().some((request) => request.url.includes("/v1/chats/chat-t2")));
     await app.waitFor("id:pixel-room", { state: "gone" });
   }
+});
+
+/** A view's place and size in points: with several screen pixels per point, `layout` answers in pixels. */
+const inPoints = (app: Opened, id: string, pixels: number) => {
+  const found = frame(app, id);
+  return { x: found.x / pixels, y: found.y / pixels, width: found.width / pixels, height: found.height / pixels };
+};
+
+test("the room follows the window in half steps on a screen with 2 pixels per point, and a task keeps its desk", async () => {
+  const w = roomed(true, [
+    task("t1", "working", { step: "work", agent: "claude", title: "older", createdAt: 1 }),
+    task("t2", "working", { step: "work", agent: "claude", title: "newer", createdAt: 2 }),
+  ]);
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w, { pixels: 2 });
+  await openRoom(app);
+  await app.waitFor("id:room:desk-1");
+  w.tasks = [task("t2", "working", { step: "work", agent: "claude", title: "newer", createdAt: 2 })];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:room:desk-0", { state: "gone" });
+  const at = (): number[] => {
+    const picture = inPoints(app, "id:room-picture", 2);
+    const person = inPoints(app, "id:room:desk-1", 2);
+    return [picture.width, picture.height, person.x - picture.x, person.y - picture.y];
+  };
+  expect(at()).toEqual([960, 540, 288, 267]);
+  // Narrow in height first, then in width: the height and the width each decide.
+  for (const [width, height, times] of [[1280, 650, 2.5], [1280, 600, 2], [1280, 500, 1.5], [900, 800, 1.5], [1700, 1000, 4]] as const) {
+    await app.setViewport(width * 2, height * 2);
+    await app.waitUntil(() => inPoints(app, "id:room-picture", 2).width === 320 * times);
+    expect(at()).toEqual([320 * times, 180 * times, 96 * times, 89 * times]);
+    const picture = frame(app, "id:room-picture");
+    const line = inPoints(app, "id:room-line", 2);
+    expect(line.y + line.height <= height).toBe(true);
+    // The room, and so each thing in it, is on whole screen pixels.
+    expect([picture.x, picture.y].every(Number.isInteger)).toBe(true);
+    expect(app.accessibility("id:room:desk-1")?.label).toBe("newer");
+    expect(app.shows("id:room:desk-0")).toBe(false);
+  }
+});
+
+test("a screen with 1 pixel per point has whole steps only, and a window too small scrolls at 1 time", async () => {
+  const app = await openApp(roomed(true));
+  await openRoom(app);
+  await app.waitFor("id:room:desk-0");
+  await app.setViewport(1280, 600);
+  await app.waitUntil(() => frame(app, "id:room-picture").width === 640);
+  await app.setViewport(1280, 500);
+  await app.waitUntil(() => frame(app, "id:room-picture").width === 320);
+  await app.setViewport(1280, 240);
+  await app.waitUntil(() => frame(app, "id:room-line").y + frame(app, "id:room-line").height > 240);
+  expect(size(app, "id:room-picture")).toEqual([320, 180]);
+  const before = frame(app, "id:room-picture").y;
+  await app.scroll("id:room-scroll", 200);
+  expect(frame(app, "id:room-picture").y).toBeLessThan(before);
+});
+
+test("the sign grows with the room, its text 13 at 2 times and never under 12, and neither follows the interface scale", async () => {
+  for (const [height, times, font] of [[500, 1.5, 12], [600, 2, 13], [650, 2.5, 16]] as const) {
+    const drawn: unknown[] = [];
+    for (const scale of [100, 125]) {
+      const w = roomed(true);
+      w.files.set(SETTINGS, JSON.stringify({ askedService: true, pixelRooms: true, scale }));
+      // Wide enough that the height alone decides, at either scale.
+      const app = await openApp(w, { width: 1600, height: scale === 100 ? height : height + 30, pixels: 2 });
+      await openRoom(app);
+      await app.waitUntil(() => inPoints(app, "id:room-picture", 2).width === 320 * times);
+      expect(app.spanStyle("id:room-sign >> text:Alpha").fontSize / 2).toBe(font);
+      drawn.push([size(app, "id:room-picture"), size(app, "id:room-sign >> id:room-board")[1], size(app, "id:room-name")[1]]);
+    }
+    expect(drawn[1]).toEqual(drawn[0]);
+  }
+});
+
+test("the switch turned off while the room page is open leads to the project's page", async () => {
+  const app = await openApp(roomed(true), { entry: "./roomsoff-check.tsx", time: 10_000 });
+  await openRoom(app);
+  await app.clock?.runFor(60_000);
+  await app.waitFor("id:room-scroll", { state: "gone" });
+  expect(app.shows("id:tasks-filter")).toBe(true);
+  expect(app.texts("id:title")).toContain("Alpha");
+  expect(app.shows("id:open-room")).toBe(false);
 });
 
 test("the frames of the room turn, a person's in 0.8 s and the machine desk's in 1.6 s, and stand at the first one with less motion", async () => {
@@ -11705,15 +11870,15 @@ test("the frames of the room stand while the app is not seen, and turn again whe
   expect(await places()).toBe("-128 0");
 });
 
-test("a project with no task says so once, under the room; a narrow page draws the room at 1 time", async () => {
+test("a project with no task keeps its page's words, and its room page says so under the room", async () => {
   const app = await openApp(roomed(true, []), { width: 760 });
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  await openProject(app);
+  await app.waitFor("id:no-task");
+  expect(app.shows("id:no-task >> text:No task yet")).toBe(true);
+  await app.press("id:open-room");
   await app.waitFor("id:room-picture");
-  const picture = frame(app, "id:room-picture");
-  expect([picture.width, picture.height]).toEqual([320, 180]);
+  expect(size(app, "id:room-picture")).toEqual([320, 180]);
   expect(app.shows("id:room-line >> text:No task yet")).toBe(true);
-  expect(app.shows("id:no-task >> text:No task yet")).toBe(false);
 });
 
 // The page Projects (board PixelGameRooms): the rooms of all projects, opened by the word Projects in the sidebar
@@ -11777,9 +11942,10 @@ test("switch on: the word Projects opens the page and is marked; the arrow still
 });
 
 test("the rooms stand in the sidebar's order, as many columns as fit, each a group named by its project; one read of the tasks fills them all", async () => {
-  for (const [width, columns, roomWidth] of [[1700, 2, 640], [1280, 1, 640], [760, 1, 320]] as const) {
+  // One pixel per point: 2 times or 1. Two: 1.5 where its columns fill more of the width.
+  for (const [width, pixels, columns, roomWidth] of [[1700, 1, 2, 640], [1280, 1, 1, 640], [760, 1, 1, 320], [1400, 2, 2, 480]] as const) {
     const w = manyRooms(10, 4);
-    const app = await openApp(w, { width });
+    const app = await openApp(w, { width, pixels });
     await app.waitFor("id:nav:inbox");
     if (width < 900) await app.press("id:sidebar-toggle");
     await app.waitFor("id:group-arrow:projects");
@@ -11788,13 +11954,13 @@ test("the rooms stand in the sidebar's order, as many columns as fit, each a gro
     await openRooms(app);
     await app.waitFor("id:rooms:p10 >> id:room-picture");
     expect(reads() - before).toBe(1);
-    const first = frame(app, "id:rooms:p1");
-    const second = frame(app, "id:rooms:p2");
+    const first = inPoints(app, "id:rooms:p1", pixels);
+    const second = inPoints(app, "id:rooms:p2", pixels);
     expect(first.width).toBe(roomWidth);
-    expect(frame(app, "id:rooms:p1 >> id:room-picture").width).toBe(roomWidth);
-    if (columns === 2) expect([second.y, second.x - first.x]).toEqual([first.y, 680]);
+    expect(inPoints(app, "id:rooms:p1 >> id:room-picture", pixels).width).toBe(roomWidth);
+    if (columns === 2) expect([second.y, second.x - first.x]).toEqual([first.y, roomWidth + 40]);
     else expect([second.x, second.y > first.y]).toEqual([first.x, true]);
-    expect(frame(app, "id:rooms:p3").y).toBeGreaterThan(first.y);
+    expect(inPoints(app, "id:rooms:p3", pixels).y).toBeGreaterThan(first.y);
     const group = app.accessibility("id:rooms:p1");
     expect([group?.role, group?.label]).toEqual(["group", "Zeta"]);
     expect(app.shows("id:rooms:p1 >> id:room-sign >> text:Zeta")).toBe(true);
@@ -11804,7 +11970,7 @@ test("the rooms stand in the sidebar's order, as many columns as fit, each a gro
   }
 });
 
-test("a person opens its task and Back returns to the page; the sign and a thing open the project's page", async () => {
+test("a person opens its task and Back returns to the page; the sign and a thing open that project's room page", async () => {
   const things = [
     task("t1", "working", { step: "work", agent: "codex", title: "Make the icons" }),
     task("t2", "queued"),
@@ -11824,26 +11990,40 @@ test("a person opens its task and Back returns to the page; the sign and a thing
 
   for (const thing of ["id:room-sign", "id:room:pile-0", "id:room:folder-0", "id:room:bell", "id:room:failed"]) {
     await app.press(thing);
-    await app.waitFor("id:tasks-filter");
-    expect(app.shows("id:title >> text:Alpha") || app.texts("id:title").includes("Alpha")).toBe(true);
-    await app.press("id:group-heading:projects");
-    await app.waitFor("id:room-picture");
+    await app.waitFor("id:room-space");
+    expect(app.texts("id:title")).toContain("Alpha");
+    expect(app.shows("id:tasks-filter")).toBe(false);
+    await app.press("id:back");
+    await app.waitFor("id:rooms-grid");
   }
 });
 
-test("the sign and each person are reached from the keyboard, and the things are not", async () => {
+test("Back from a room page comes to Projects scrolled where it was", async () => {
+  const app = await openApp(manyRooms(10, 1));
+  await openRooms(app);
+  await app.waitFor("id:rooms:p10 >> id:room-picture");
+  await app.scroll("id:rooms-scroll", 700);
+  const at = frame(app, "id:rooms:p3").y;
+  await app.press("id:rooms:p3 >> id:room-sign");
+  await app.waitFor("id:room-space");
+  expect(app.texts("id:title")).toContain("Room 3");
+  await app.press("id:back");
+  await app.waitFor("id:rooms:p3 >> id:room-picture");
+  await app.waitUntil(() => frame(app, "id:rooms:p3").y === at);
+});
+
+test("the sign and each person of the page Projects are reached from the keyboard, and the things are not", async () => {
   const app = await openApp(roomed(true));
   await openRooms(app);
-  const ringed = (id: string): boolean => (app.viewStyle(id)?.boxShadow ?? []).some((layer) => layer.color === "#35569eff");
   for (const thing of ["pile-0", "bell", "machine", "folder-0"]) expect(app.accessibility(`id:room:${thing}`)).toBeNull();
-  for (let tabs = 0; tabs < 40 && !ringed("id:room-sign"); tabs += 1) await app.keyboard.press("Tab");
-  expect(ringed("id:room-sign")).toBe(true);
+  for (let tabs = 0; tabs < 40 && !ringed(app, "id:room-sign"); tabs += 1) await app.keyboard.press("Tab");
+  expect(ringed(app, "id:room-sign")).toBe(true);
   // The next stop is the person: the bell, the folder, the pile and the machine desk drawn between them are none.
   await app.keyboard.press("Tab");
-  expect(ringed("id:room:desk-0")).toBe(true);
+  expect(ringed(app, "id:room:desk-0")).toBe(true);
   await app.keyboard.press("shift+Tab");
   await app.keyboard.press("Enter");
-  await app.waitFor("id:tasks-filter");
+  await app.waitFor("id:room-space");
 });
 
 test("only the rooms in view turn their frames, and none while the app is not seen", async () => {
@@ -11865,6 +12045,19 @@ test("only the rooms in view turn their frames, and none while the app is not se
   expect(await counted()).toBe(top * 4);
   await app.scroll("id:rooms-scroll", 1_000);
   expect(await counted()).toBe(seen() * 4);
+  await app.setLifecycle("background");
+  expect(await counted()).toBe(0);
+});
+
+test("the four people of a room page turn their frames, and none while the app is not seen", async () => {
+  const app = await open("./roompage-check.tsx", { platform: "macos", width: 1280, height: 800, clock: {} });
+  await app.waitFor("id:room:desk-3");
+  const counted = async (): Promise<number> => {
+    await app.press("id:count");
+    await app.waitFor("id:counted");
+    return Number(app.texts("id:counted")[0]);
+  };
+  expect(await counted()).toBe(4);
   await app.setLifecycle("background");
   expect(await counted()).toBe(0);
 });

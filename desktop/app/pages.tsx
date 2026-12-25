@@ -47,10 +47,9 @@ import { MENU_ITEM } from "../src/logic/menurow";
 import { EditorButton, openInEditor } from "./editor";
 import { folderButton } from "../src/logic/editor";
 import { tasksQuery } from "../src/logic/projecttasks";
-import type { ProjectRoom } from "./pixelroom";
 import { AskButton, type AskedBot } from "./askbutton";
 import { putAbout } from "./askbot";
-import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge, closeOnReset } from "./ui";
+import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, IconButton, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge, closeOnReset } from "./ui";
 import { itemTime } from "../src/logic/phoneinbox";
 import type { Section } from "../src/logic/settingspage";
 
@@ -60,6 +59,8 @@ export type ChatOrigin =
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   /** The page with the rooms of all projects. */
   | { readonly page: "projects" }
+  /** A project's room page. */
+  | { readonly page: "room"; readonly project: string; readonly name: string; readonly from: ChatOrigin }
   | { readonly page: "project"; readonly project: string; readonly name: string; readonly from?: ChatOrigin }
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string; readonly from?: ChatOrigin }
   | { readonly page: "topic"; readonly bot: string; readonly name: string; readonly chat: string }
@@ -76,6 +77,7 @@ export interface Back {
 export type Route =
   | { readonly page: "inbox"; readonly from?: ChatOrigin }
   | { readonly page: "projects" }
+  | { readonly page: "room"; readonly project: string; readonly name: string; readonly from: ChatOrigin }
   | { readonly page: "bots" }
   | { readonly page: "project"; readonly project: string; readonly name: string; readonly from?: ChatOrigin }
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string; readonly from?: ChatOrigin }
@@ -1817,10 +1819,10 @@ export function TasksPage(
     readonly bots?: () => readonly AskedBot[] | undefined;
     readonly onNewBot?: () => void;
     /**
-     * A project's pixel room. The app gives it: this file is part of other apps too (chat-check), which may not bring
-     * the room's pictures along.
+     * Whether the Pixel rooms switch is on, and so a project's page has the button to its room page. The app gives
+     * it: this file is part of other apps too (chat-check), which may not bring the room's pictures along.
      */
-    readonly room?: ProjectRoom;
+    readonly pixelRooms?: () => boolean;
   },
 ) {
   const scopeKey = props.project !== undefined ? `project:${props.project}` : props.bot !== undefined ? `bot:${props.bot}` : "all";
@@ -2014,12 +2016,6 @@ export function TasksPage(
   };
   const newBot = (): void => props.onNewBot?.();
   const shownTasks = (): readonly TaskSummary[] => rows();
-  const projectTasks = (): readonly TaskSummary[] | undefined => {
-    const now = all?.loaded();
-    return now?.state === "loaded" ? now.value.tasks : undefined;
-  };
-  // Memoized, so that the room stays while the tasks in it change.
-  const roomShown = computed((): boolean => props.room?.on() === true && projectTasks() !== undefined);
   const tasksChangeIn = (at: number): number | undefined => tableTasksChangeIn(shownTasks(), at);
   const liveNow = liveClock(
     () => tasksChangeIn(Date.now()) !== undefined,
@@ -2047,6 +2043,17 @@ export function TasksPage(
             <View class="flex-1" />
             {/* The button stands nearer the pills than the title does (board ProjectTasks). */}
             <View class="flex-row items-center gap-[calc(var(--u)*12)]">
+              {() =>
+                project !== undefined && props.pixelRooms?.() === true ? (
+                  <IconButton
+                    testID="open-room"
+                    icon="stack"
+                    label={WORDS.pixelRooms}
+                    tooltip
+                    onPress={() => props.go({ page: "room", project, name: projectName(), from: from() })}
+                  />
+                ) : null
+              }
               {() => {
                 if (noTask()) return null;
                 const bots = project === undefined ? undefined : props.bots?.();
@@ -2070,23 +2077,9 @@ export function TasksPage(
               }}
             </View>
           </View>
-          {() => {
-            const Room = props.room?.view;
-            return Room !== undefined && roomShown() && project !== undefined ? (
-              <Room
-                project={project}
-                name={projectName}
-                tasks={() => projectTasks() ?? []}
-                templates={() => scheduled.ids()}
-                asking={askingOf}
-                onOpen={(task) => props.go({ page: "chat", chat: task.chat, from: from() })}
-              />
-            ) : null;
-          }}
           {() =>
             noTask() ? (
-              // With the room, its line has said that there is no task.
-              <NoTask bots={props.bots} onAsk={ask} onNewBot={newBot} said={roomShown()} />
+              <NoTask bots={props.bots} onAsk={ask} onNewBot={newBot} />
             ) : showScheduled() ? (
               <ScheduledTasks source={scheduled} client={props.client} go={props.go} scope={{ project: props.project, bot: props.bot }} />
             ) : (
@@ -2171,10 +2164,10 @@ export function TasksPage(
 }
 
 /** The page of a project that has no task: what opens tasks, and the one button to it. */
-function NoTask(props: { readonly bots?: () => readonly AskedBot[] | undefined; readonly onAsk: (bot: AskedBot) => void; readonly onNewBot: () => void; readonly said: boolean }) {
+function NoTask(props: { readonly bots?: () => readonly AskedBot[] | undefined; readonly onAsk: (bot: AskedBot) => void; readonly onNewBot: () => void }) {
   return (
     <View testID="no-task" class="mt-[calc(var(--u)*8)] items-start">
-      {props.said ? null : <Text class="text-(length:--fs-ui-15) leading-[calc(var(--u)*24)] text-mid">{WORDS.noTaskYet}</Text>}
+      <Text class="text-(length:--fs-ui-15) leading-[calc(var(--u)*24)] text-mid">{WORDS.noTaskYet}</Text>
       {() => {
         // Until the bots are read, neither line can be said.
         const bots = props.bots?.();
