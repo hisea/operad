@@ -313,7 +313,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     });
 
     // Before this server has the store open and before it answers: it holds the thread.
-    time("store space", () => reclaimStoreSpace({ path: storePath(home), log }));
+    time("free space", () => reclaimStoreSpace({ path: storePath(home), log }));
     const store = time("chats and tasks", () => openStore({ path: storePath(home) }));
     undo.push(() => store.close());
     const bots = time("bots", () => {
