@@ -429,6 +429,8 @@ describe("what starting reads", () => {
           return page;
         },
         purge: (objects, cause) => store.purge(objects, cause),
+        archivable: (options) => store.archivable(options),
+        emptyFacts: (seqs, beforeCommit) => store.emptyFacts(seqs, beforeCommit),
         remove: (type, id, cause) => {
           objectsRead += 1;
           store.remove(type, id, cause);
@@ -497,6 +499,8 @@ describe("what starting reads", () => {
           return page;
         },
         purge: (objects, cause) => store.purge(objects, cause),
+        archivable: (options) => store.archivable(options),
+        emptyFacts: (seqs, beforeCommit) => store.emptyFacts(seqs, beforeCommit),
         remove: (type, id, cause) => store.remove(type, id, cause),
         putMany: (writes, cause) => store.putMany(writes, cause),
         versions: (type) => store.versions(type),

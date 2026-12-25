@@ -52,7 +52,7 @@ import { saidVersion } from "../platform/packaged.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
 import type { FileWatchOptions } from "../platform/watch.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
-import { openStore } from "../store/index.ts";
+import { openStore, reclaimStoreSpace } from "../store/index.ts";
 import { openRunner, type Runner } from "../tasks/runner.ts";
 import { SecretMask, type Chats } from "../chats/index.ts";
 import type { Tasks } from "../tasks/types.ts";
@@ -312,6 +312,8 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       ensureBriefs(projects.projects.map((project) => project.path));
     });
 
+    // Before this server has the store open and before it answers: it holds the thread.
+    time("free space", () => reclaimStoreSpace({ path: storePath(home), log }));
     const store = time("chats and tasks", () => openStore({ path: storePath(home) }));
     undo.push(() => store.close());
     const bots = time("bots", () => {

@@ -57,6 +57,8 @@ export function portOf(env: Env = process.env): number {
 
 export const storePath = (home: string): string => join(home, "store.sqlite");
 export const lockPath = (home: string): string => join(home, "serve.lock");
+/** Where what the server keeps only for looking back is compressed to. No session reads or writes it. */
+export const archivePath = (home: string): string => join(home, "archive");
 /** Written while a serve runs: its pid and port. */
 export const runFilePath = (home: string): string => join(home, "serve.json");
 

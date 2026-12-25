@@ -31,6 +31,14 @@ Everything is in one folder, the home: `~/.operad`, and the server answers on po
 - `logs/<project>/`: the output of prepare, checks and merges.
 - `secrets/`: the Telegram token and the updater key. Only the person's account may read it.
 - `serve.log`: what the installed server says.
+- `archive/store/`: old versions of what is in the store, compressed.
+
+What is kept only for looking back is compressed once it is three days old, by the running server, about once an hour. Nothing is lost:
+
+- In the store, each earlier version of a task, a chat's settings and the like that a later one replaced. It is written to a file in `archive/store/`, then taken out of `store.sqlite`; chats and their messages stay. The runs of repeating tasks are left out, since they are removed whole. To look into a file: `zstd -dc <file> | less`, one line for each version. The names sort by the time they were written.
+- The logs of a task that was done or closed three days ago become `<name>.zst` beside where they were. operad reads them as before; by hand, `zstd -dc <file>`.
+
+The server's next start after that makes `store.sqlite` smaller, when at least 30% and 100 MB of it are free and the disk has room for about twice what remains; it takes some seconds, and `serve.log` says the size before and after.
 
 A backup is a copy of the whole folder, made while the server is stopped. A `~/.operad` left by the earlier operad is refused: move it aside first.
 

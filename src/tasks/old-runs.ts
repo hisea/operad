@@ -6,18 +6,29 @@
  * only writer of `task-expired`, the note of files still to go.
  */
 
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { CHAT_OBJECT_TYPE } from "../chats/types.ts";
 import type { Chats } from "../chats/types.ts";
+import { archivePath } from "../platform/home.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { KEPT_TREE_TYPE } from "../projects/cleanup.ts";
-import { projectLogDirectory, removeBatchLogs, removeTaskLogs } from "../projects/log.ts";
-import { taskRecordRefs } from "../projects/state.ts";
-import { expiredFamily, KEEP_RUNS_DAYS } from "./retention.ts";
+import { EXEC_RUN_TYPE } from "../projects/exec-record.ts";
+import { BATCH_LOG_TYPE, compressEndedLogs, projectLogDirectory, removeBatchLogs, removeTaskLogs } from "../projects/log.ts";
+import { CHECK_RECORD_TYPE, CHECK_RUN_TYPE, taskRecordRefs } from "../projects/state.ts";
+import { expiredFamily, KEEP_RUNS_DAYS, runTaskIds } from "./retention.ts";
 import { CHECK_WAIT_TYPE } from "./check-wait.ts";
 import { existsSync } from "node:fs";
-import type { Store } from "../store/index.ts";
-import { taskRowRefs } from "./persistence.ts";
+import {
+  ARCHIVE_AFTER_MS,
+  archiveFacts,
+  TASK_MESSAGE_OBJECT_TYPE,
+  TASK_RETURN_OBJECT_TYPE,
+  TASK_TEXT_OBJECT_TYPE,
+  TOLD_OBJECT_TYPE,
+  type ArchivableFact,
+  type Store,
+} from "../store/index.ts";
+import { TASK_OBJECT_TYPE, taskRowRefs } from "./persistence.ts";
 import { toldRefs } from "./told.ts";
 import type { Task, Tasks } from "./types.ts";
 import { RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE } from "./run-record.ts";
@@ -30,6 +41,29 @@ const EXPIRED_TYPE = "task-expired";
 
 /** How often old runs are looked for. */
 const EXPIRY_EVERY_MS = 3_600_000;
+
+/** What is stored for a task under its own id, beside its row, messages and texts. */
+const TASK_KEYED_TYPES = [CHAT_OBJECT_TYPE, RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE, CHECK_WAIT_TYPE, TREE_CLEANUP_TYPE, KEPT_TREE_TYPE];
+
+/** Whether a stored content is of one of these tasks, by what an expired run takes with it. */
+function ofRun(fact: ArchivableFact, runs: ReadonlySet<string>): boolean {
+  const { type, id } = fact.object;
+  if (TASK_KEYED_TYPES.includes(type)) return runs.has(id);
+  // `<task>` or `<task>/<which>`.
+  if ([TASK_OBJECT_TYPE, TASK_TEXT_OBJECT_TYPE, TASK_MESSAGE_OBJECT_TYPE, TASK_RETURN_OBJECT_TYPE].includes(type)) {
+    return runs.has(id.split("/", 1)[0] ?? id);
+  }
+  // `<folder or session>/<task>`.
+  if ([TOLD_OBJECT_TYPE, CHECK_RECORD_TYPE, CHECK_RUN_TYPE, EXEC_RUN_TYPE].includes(type)) {
+    return runs.has(id.slice(id.lastIndexOf("/") + 1));
+  }
+  if (type !== BATCH_LOG_TYPE) return false;
+  // A shared merge log's record names its tasks.
+  const payload: unknown = JSON.parse(fact.payload);
+  const data = isRecord(payload) ? payload["data"] : undefined;
+  const tasks = isRecord(data) ? data["tasks"] : undefined;
+  return Array.isArray(tasks) && tasks.some((task) => typeof task === "string" && runs.has(task));
+}
 
 export class OldRuns {
   expiry: Promise<void> | undefined;
@@ -56,10 +90,50 @@ export class OldRuns {
     this.nextExpiry = this.nowMs() + EXPIRY_EVERY_MS;
     this.expiry = this.removeExpired()
       .catch((error: unknown) => this.log(`removing old runs failed: ${messageOf(error)}`))
+      // After the removal, so that nothing of a run that just expired is archived or compressed.
+      .then(() => this.putAway())
       .finally(() => {
         this.expiry = undefined;
       });
     return this.expiry;
+  }
+
+  /**
+   * Puts away what is only kept for looking back: the store's replaced contents
+   * that are three days old, but for those of repeating tasks' runs, and the
+   * logs of tasks that ended that long ago.
+   */
+  private async putAway(): Promise<void> {
+    if (this.isClosed()) return;
+    try {
+      const view = this.tasks.view();
+      const runs = runTaskIds(view, view.keys());
+      await archiveFacts({
+        store: this.store,
+        folder: join(archivePath(this.home), "store"),
+        now: () => this.nowMs(),
+        keep: (fact) => ofRun(fact, runs),
+        isClosed: () => this.isClosed(),
+      });
+    } catch (error) {
+      this.log(`archiving the store failed: ${messageOf(error)}`);
+    }
+    try {
+      await compressEndedLogs({
+        store: this.store,
+        home: this.home,
+        taskOf: (id) => {
+          const task = this.tasks.view().get(id);
+          if (task === undefined) return undefined;
+          const ended = task.state === "done" || task.state === "closed";
+          return ended && this.nowMs() - task.updatedAt >= ARCHIVE_AFTER_MS ? "ended" : "other";
+        },
+        isClosed: () => this.isClosed(),
+        log: this.log,
+      });
+    } catch (error) {
+      this.log(`compressing logs failed: ${messageOf(error)}`);
+    }
   }
 
   /** How long an ended run is kept: the default once its project is not served or its bot is removed. */
@@ -120,8 +194,7 @@ export class OldRuns {
     );
     const objects = family.flatMap((task) => [
       ...taskRowRefs(task),
-      ...[CHAT_OBJECT_TYPE, RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE, CHECK_WAIT_TYPE, TREE_CLEANUP_TYPE, KEPT_TREE_TYPE]
-          .map((type) => ({ type, id: task.id })),
+      ...TASK_KEYED_TYPES.map((type) => ({ type, id: task.id })),
     ]);
     const ids = new Set(family.map((task) => task.id));
     this.store.purge([...objects, ...taskRecordRefs(this.store, ids), ...toldRefs(this.store, ids)], "tasks:expired");

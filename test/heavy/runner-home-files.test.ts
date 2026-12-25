@@ -18,12 +18,14 @@ function verdict(profile: AccessProfile, tool: string, input: Record<string, unk
 function checkHomeFiles(profile: AccessProfile, home: string, cwd: string): void {
   const bots = botsSettingsPath(home);
   const secrets = mcpSecretsPath(home);
-  for (const path of [bots, secrets]) {
+  const archived = join(home, "archive", "store", "one.jsonl.zst");
+  for (const path of [bots, secrets, archived]) {
     expect(verdict(profile, "write", { path, content: "x" }, cwd), `write ${path}`).toBe("deny");
     expect(verdict(profile, "edit", { path }, cwd), `edit ${path}`).toBe("deny");
     expect(verdict(profile, "bash", { command: `echo {} > ${path}` }, cwd), `redirect ${path}`).toBe("deny");
   }
   expect(verdict(profile, "read", { path: secrets }, cwd)).toBe("deny");
+  expect(verdict(profile, "read", { path: archived }, cwd)).toBe("deny");
   expect(verdict(profile, "bash", { command: `cat ${secrets}` }, cwd)).toBe("deny");
   expect(verdict(profile, "read", { path: bots }, cwd)).toBe("allow");
   expect(profile.denyPaths).toContain("~/.ssh");
@@ -64,8 +66,8 @@ test("the profile of a task's agent and of a review's holds the files of the hom
   }
 });
 
-test("one function names the protected files: the list of bots can be read by a session that is not a bot's, the secrets by none", () => {
+test("one function names the protected files: the list of bots can be read by a session that is not a bot's, the secrets and the archive by none", () => {
   const files = protectedHomeFiles("/h");
-  expect(files.deny).toEqual(["/h/bots.json", "/h/mcp-secrets.json"]);
+  expect(files.deny).toEqual(["/h/bots.json", "/h/mcp-secrets.json", "/h/archive"]);
   expect(files.readable).toEqual(["/h/bots.json"]);
 });

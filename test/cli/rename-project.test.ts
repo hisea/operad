@@ -9,7 +9,7 @@ import { readExecRun } from "../../src/projects/exec-record.ts";
 import { listFlakyTests, trackFlakyTests } from "../../src/projects/flaky.ts";
 import { claimCheckRun, isLatestCheckRun, readCheckRecord, saveCheckRecord } from "../../src/projects/state.ts";
 import { createSessionToken, verifySessionToken } from "../../src/connection/tokens.ts";
-import { openStore, type JsonObject, type Store } from "../../src/store/index.ts";
+import { archiveFacts, openStore, type JsonObject, type Store } from "../../src/store/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -209,6 +209,30 @@ function readJson(path: string): unknown {
 function data(store: Store, type: string, id: string): JsonObject | undefined {
   return store.get(type, id)?.data;
 }
+
+test("serve rename-project moves a store whose old contents are archived, emptied rows and all", async () => {
+  const home = await makeHome();
+  const path = join(home.home, "store.sqlite");
+  const made = openStore({ path, clock: () => 5 });
+  for (const [type, id] of [["chat", "project-alpha"], ["task", "t1"]] as const) {
+    const object = made.get(type, id);
+    if (object !== undefined) made.put(type, id, { ...object.data, updatedAt: 2 }, "test");
+  }
+  await archiveFacts({ store: made, folder: join(home.home, "archive", "store"), now: () => NOW });
+  const emptied = made.readSync({ object: { type: "chat", id: "project-alpha" } }).filter((fact) => fact.payload === null);
+  made.close();
+  expect(emptied).toHaveLength(1);
+
+  const io = collector();
+  const code = await main(["serve", "rename-project", "alpha", "gamma", "--path", home.fresh], {}, { home: home.home, io: io.io, now: () => NOW });
+  expect([code, io.err.join("")]).toEqual([0, ""]);
+  const store = openStore({ path });
+  const moved = store.readSync({ object: { type: "chat", id: "project-gamma" } });
+  expect(moved.filter((fact) => fact.payload === null).map((fact) => fact.seq)).toEqual(emptied.map((fact) => fact.seq));
+  expect(store.readSync({ object: { type: "chat", id: "project-alpha" } })).toEqual([]);
+  expect(store.get("task", "t1")?.data).toMatchObject({ ownerId: "gamma", updatedAt: 2 });
+  store.close();
+});
 
 describe("serve rename-project moves a project's id and folder in the home", () => {
   let home: Home;

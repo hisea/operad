@@ -41,6 +41,20 @@ function familyOf(tasks: Relations, run: Task): readonly Task[] {
 }
 
 /**
+ * The ids of every run of a repeating task with the tasks it ran: what leaves
+ * the store when the run expires, and so is to be kept nowhere else.
+ */
+export function runTaskIds(tasks: Relations, ids: Iterable<string>): ReadonlySet<string> {
+  const found = new Set<string>();
+  for (const id of ids) {
+    const run = tasks.get(id);
+    if (run?.seriesId === undefined || found.has(id)) continue;
+    for (const member of familyOf(tasks, run)) found.add(member.id);
+  }
+  return found;
+}
+
+/**
  * The run of this id with what goes with it, what it ran first and the run
  * last, when it may be removed now; otherwise `undefined`. It reads that run,
  * what it ran and who names them, and no other task.
