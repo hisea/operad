@@ -11925,6 +11925,17 @@ test("switch on: the word Projects opens the page and is marked; the arrow still
   expect(app.shows("id:nav:project:p1")).toBe(true);
   expect(app.shows("id:title >> text:Projects") || app.texts("id:title").includes("Projects")).toBe(true);
   expect(app.accessibility("id:group-heading:projects")?.selected).toBe(true);
+  // What is seen of the chosen row, with the pointer elsewhere: its fill and its label.
+  const seenRow = () => {
+    const label = app.spanStyle("id:group-heading:projects >> text:Projects");
+    return [app.viewStyle("id:group-row:projects")?.backgroundColor, label.color, label.fontWeight];
+  };
+  await app.hover("id:nav:inbox");
+  expect(seenRow()).toEqual(["#dadae1ff", "#1a1a1eff", 500]);
+  await app.press("id:nav:inbox");
+  const [fill, color, weight] = seenRow();
+  expect([fill === "#dadae1ff", color, weight]).toEqual([false, "#5b5b65ff", 400]);
+  await openRooms(app);
 
   await app.press("id:group-arrow:projects");
   expect(app.shows("id:nav:project:p1")).toBe(false);
