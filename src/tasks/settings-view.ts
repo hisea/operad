@@ -14,6 +14,7 @@ import {
   type ProjectKind,
   type ProjectSettings,
 } from "./project-settings.ts";
+import type { TriggerSettings } from "./trigger-settings.ts";
 
 /** One link of a chain as it is shown. */
 export interface ChainLinkView {
@@ -71,6 +72,7 @@ export interface SettingsView {
     readonly links: readonly ChainLinkView[];
     readonly sources: readonly { readonly part: string; readonly from: string }[];
   };
+  readonly triggers?: readonly (TriggerSettings & { readonly trigger: string })[];
   readonly queues: readonly QueueView[];
 }
 
@@ -143,6 +145,9 @@ export function projectSettingsView(settings: ProjectSettings): SettingsView {
             sources: generated.sources,
           },
         }),
+    ...(settings.triggers === undefined
+      ? {}
+      : { triggers: Object.entries(settings.triggers).map(([trigger, config]) => ({ trigger, ...config })) }),
     queues: Object.entries(settings.queues).map(([queue, config]) => ({
       queue,
       agents: queueAgentEntries(config).map((entry) => ({

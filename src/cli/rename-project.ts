@@ -68,6 +68,7 @@ export const RENAME_KINDS = [
   "check runs",
   "command runs",
   "flaky test records",
+  "triggers",
   "expired task logs",
   "log paths",
   "bots",
@@ -215,7 +216,8 @@ function changeObject(context: Context, type: string, id: string, data: Record<s
         set("ownerId", context.to);
         add(counts, "task owners");
       }
-      const opener = sessionOf(context, data["openerId"]);
+      // A trigger's name is no session, whatever it looks like.
+      const opener = data["openerType"] === "trigger" ? undefined : sessionOf(context, data["openerId"]);
       if (opener !== undefined) {
         set("openerId", opener);
         add(counts, "task openers");
@@ -319,6 +321,16 @@ function changeObject(context: Context, type: string, id: string, data: Record<s
                 ? "command runs"
                 : "flaky test records",
         );
+      }
+      break;
+    }
+    // Filed as `<project>/<name>`: what a trigger has seen and was allowed goes with the project.
+    case "trigger-state":
+    case "trigger-consent":
+    case "trigger-seen": {
+      if (context.from !== context.to && id.startsWith(`${context.from}/`)) {
+        nextId = `${context.to}${id.slice(context.from.length)}`;
+        add(counts, "triggers");
       }
       break;
     }

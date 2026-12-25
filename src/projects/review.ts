@@ -101,7 +101,7 @@ export function reviewRangeText(
 /** The most text of a reviewed task's instructions the review carries. */
 export const MAX_REVIEW_INSTRUCTIONS_CHARS = 12_000;
 
-type ReviewInstructionSender = "person" | "opener";
+type ReviewInstructionSender = "person" | "opener" | "trigger";
 
 interface ReviewInstruction {
   readonly sender: ReviewInstructionSender;
@@ -110,6 +110,8 @@ interface ReviewInstruction {
 
 function instructionSender(task: Task, message: TaskMessage): ReviewInstructionSender | undefined {
   if (message.note === true) return undefined;
+  // What a trigger's task was opened with is all that says what it is about.
+  if (task.opener?.type === "trigger" && message === task.messages[0]) return "trigger";
   const sender = message.sender;
   if (sender === undefined || sender.type === "person") return "person";
   if (sender.type === "session") {

@@ -108,6 +108,8 @@ export function hasReviewLink(task: Task): boolean {
 
 /** Whether the chain's end merges with nobody accepting it: its done rule, or a clean review in a project that has reviews. */
 export function endsByItself(task: Task, settings: ProjectSettings): boolean {
+  // A trigger's task: only a person approves its merge.
+  if (task.opener?.type === "trigger") return false;
   if (task.rules.doneBy === "checks") return true;
   return hasReviewLink(task) && settings.review !== undefined;
 }

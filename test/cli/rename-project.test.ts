@@ -152,6 +152,9 @@ async function makeHome(): Promise<Home> {
     store.put("task-expired", "n1", { tasks: [{ id: "t8", logs: "alpha" }, { id: "t9", logs: "beta" }] }, "test");
     store.put("bot", "ada", { name: "ada", agent: "claude", folder: join(old, "notes"), ownFolder: join(old, "notes") }, "test");
     store.put("bot", "bo", { name: "bo", agent: "claude", folder: join(other, "notes"), ownFolder: join(other, "notes") }, "test");
+    store.put("trigger-state", "alpha/news", { noted: true }, "test");
+    store.put("trigger-consent", "alpha/news", { approved: ["h"], asks: [] }, "test");
+    store.put("trigger-seen", "beta/news/aa", { id: "1", at: 1 }, "test");
     store.put("project-request", "r1", { kind: "add", project: "alpha", path: old, state: "applied" }, "test");
   } finally {
     store.close();
@@ -401,6 +404,8 @@ describe("serve rename-project moves a project's id and folder in the home", () 
       ["mcp-token alpha-lead", "mcp-token gamma-lead"],
       ["mcp-token project-alpha", "mcp-token project-gamma"],
       ["mcp-told alpha-lead/t1", "mcp-told gamma-lead/t1"],
+      ["trigger-consent alpha/news", "trigger-consent gamma/news"],
+      ["trigger-state alpha/news", "trigger-state gamma/news"],
       [`project-check ${home.old}/t1`, `project-check ${home.fresh}/t1`],
       [`project-check-run ${home.old}/t1`, `project-check-run ${home.fresh}/t1`],
       [`project-exec-run ${home.old}/t1`, `project-exec-run ${home.fresh}/t1`],
@@ -430,7 +435,7 @@ describe("serve rename-project moves a project's id and folder in the home", () 
         expect(now?.key).toBe(fact.key.replace("project-alpha", "project-gamma"));
         continue;
       }
-      if (fact.key.includes(" mcp-token ") || fact.key.includes(" mcp-told ") || fact.key.includes(home.old)) continue;
+      if (fact.key.includes(" mcp-token ") || fact.key.includes(" mcp-told ") || fact.key.includes(" trigger-") || fact.key.includes(home.old)) continue;
       expect(now).toEqual(fact);
     }
     // Files: only the four the command names.

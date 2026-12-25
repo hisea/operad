@@ -45,6 +45,7 @@ const PLACEHOLDERS: Readonly<Record<string, string>> = {
   projects: "<project>",
   queues: "<queue>",
   kinds: "<kind>",
+  triggers: "<trigger>",
   mcpServers: "<server>",
   tools: "<tool>",
   addedTools: "<tool>",
@@ -87,6 +88,7 @@ const FORMAT_KEYS: Readonly<Record<string, string>> = {
 
 /** The patterns the schemas use, in words. A new pattern gets its words here. */
 const PATTERN_WORDS: Readonly<Record<string, string>> = {
+  "^[a-z0-9-]{1,64}$": "small letters, digits and `-`, at most 64",
   "^[a-z0-9][a-z0-9_-]*$": "small letters, digits, `-` and `_`",
   "^[a-z0-9][a-z0-9-]*$": "small letters, digits and `-`",
   "^[A-Za-z0-9][A-Za-z0-9._-]*$": "letters, digits, `.`, `-` and `_`",

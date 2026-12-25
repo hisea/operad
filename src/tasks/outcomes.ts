@@ -5,7 +5,7 @@
  */
 
 import type { TaskView } from "./task-index.ts";
-import { chainMayBeAccepted, checksFailedOn, mergeCheckDecides, replyReturn } from "./chain-run.ts";
+import { chainInput, chainMayBeAccepted, checksFailedOn, mergeCheckDecides, replyReturn } from "./chain-run.ts";
 import { MergeCancelledError, TaskAuthorisationError, TaskClosedError, TaskStateError } from "./errors.ts";
 import { replyLinks } from "./links.ts";
 import { changeTask } from "./task-record.ts";
@@ -327,6 +327,8 @@ export function followUp(task: Task, message: string, sender: ReplyOptions["send
     message,
     ...(sender === undefined ? {} : { sender }),
     ...(task.model === undefined ? {} : { model: task.model }),
+    // A trigger's task keeps the chain that lets a person in before files change.
+    ...(task.opener.type === "trigger" ? chainInput(task) : {}),
     rules: {
       after: [task.id],
       queue: task.rules.queue,

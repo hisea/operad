@@ -73,6 +73,7 @@ import { NodeFolders } from "./node-folders.ts";
 import { ReviewRounds } from "./review-rounds.ts";
 import { EndedTrees } from "./ended-trees.ts";
 import { OldRuns } from "./old-runs.ts";
+import { TriggerRuns } from "./trigger-runs.ts";
 import {
   addedWords,
   answeredAsTheyAre,
@@ -129,6 +130,7 @@ class TaskRunner implements Runner {
   readonly botEffects: BotEffects;
   private readonly settings: HomeSettings;
   private readonly oldRuns: OldRuns;
+  private readonly triggers: TriggerRuns;
   private readonly trees: EndedTrees;
   private readonly reviews: ReviewRounds;
   private readonly nodeFolders: NodeFolders;
@@ -315,6 +317,16 @@ class TaskRunner implements Runner {
       () => this.closed,
       (id) => this.drivers.has(id),
     );
+    this.triggers = new TriggerRuns({
+      store: this.store,
+      home: this.home,
+      served: () => this.served,
+      env: this.env,
+      clock: this.clock,
+      timerClock: this.timerClock,
+      mask: options.mask,
+      log: this.log,
+    });
     this.oldRuns = new OldRuns(
       this.store,
       this.tasks,
@@ -413,12 +425,17 @@ class TaskRunner implements Runner {
   tick(): void {
     if (this.closed) return;
     this.tasks.fireRepeats();
+    this.triggers.tick();
     this.schedule();
     if (this.nowMs() >= this.oldRuns.nextExpiry) void this.oldRuns.expireRuns();
   }
 
   settled(): Promise<void> {
     return this.settings.settled();
+  }
+
+  triggersSettled(): Promise<void> {
+    return this.triggers.settled();
   }
 
   stop(): Promise<void> {
@@ -444,6 +461,7 @@ class TaskRunner implements Runner {
         clearStopMarker(this.store, id);
       }
     }
+    await this.triggers.stop();
     await this.projects.mergeAttempts.wait();
     await this.trees.cleanupSweep;
     await this.oldRuns.expiry;

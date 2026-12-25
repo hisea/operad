@@ -21,6 +21,7 @@ import {
   openProposalQuestions,
   openProjectQuestions,
   openSettingsQuestions,
+  openTriggerQuestions,
   readListenSettings,
   readTailnetSettings,
   realProbe,
@@ -463,9 +464,21 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     });
     undo.push(() => dreaming.stop());
     undo.push(() => reviews.stop());
+    // A trigger's command runs only after the person said yes to it, so the question comes first.
+    const triggers = openTriggerQuestions({
+      store,
+      chats: runner.chats,
+      served: () => runner.served,
+      bots: () => bots.list(),
+      home,
+      log,
+      approved: () => runner.tick(),
+    });
+    await time("triggers", () => triggers.check());
     undo.push(
       time("repeating tasks", () =>
         tickTimer(options.clock, () => {
+          void triggers.check();
           runner.tick();
           // The reviews first: Dreaming waits for one that starts now.
           void reviews.check().finally(() => dreaming.check());

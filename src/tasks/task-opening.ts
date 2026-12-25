@@ -7,10 +7,11 @@
  */
 
 import { isRecord } from "../platform/support.ts";
-import type { Store } from "../store/index.ts";
+import type { ObjectWrite, Store } from "../store/index.ts";
 import { TaskRuleError } from "./errors.ts";
 import { chainForNewTask } from "./links.ts";
 import { openingChainRun } from "./chain-run.ts";
+import { outsideChainProblem } from "./chain.ts";
 import { WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import { saveTask, taskMap } from "./persistence.ts";
 import {
@@ -105,6 +106,19 @@ export interface OpeningOptions {
   readonly proposed?: boolean | undefined;
   readonly localOnly?: true | undefined;
   readonly confirmed?: true | undefined;
+  /** Stored in the task's own write. */
+  readonly also?: readonly ObjectWrite[] | undefined;
+}
+
+/**
+ * The rules of a task a trigger opened, whatever the settings and the caller
+ * say: nobody accepts it as its opener, and only a person accepts its work. A
+ * review or a link of it ends by itself as any does.
+ */
+function outsideRules(rules: NormalizedRules, input: OpenTaskInput): NormalizedRules {
+  if (input.opener.type !== "trigger") return rules;
+  const link = input.review !== undefined || input.treeOf !== undefined;
+  return { ...rules, openerAuthorised: false, ...(link ? {} : { doneBy: "accept" as const }) };
 }
 
 export class TaskOpening {
@@ -137,7 +151,7 @@ export class TaskOpening {
     seededMessages?: readonly TaskMessage[],
     internal: OpeningOptions = {},
   ): Task {
-    return saveTask(this.store, this.openingTask(input, at, seededMessages, internal), "tasks:open");
+    return saveTask(this.store, this.openingTask(input, at, seededMessages, internal), "tasks:open", internal.also);
   }
 
   /** The task an opening makes, not yet saved. */
@@ -153,7 +167,7 @@ export class TaskOpening {
     const message = requireText(input.message, "message");
     const settings = this.places.settingsForOwner(input.owner);
     const defaultQueue = settings?.defaultQueue ?? DEFAULT_PROJECT_QUEUE;
-    const rules = normalizeRules(input.rules, defaultQueue);
+    const rules = outsideRules(normalizeRules(input.rules, defaultQueue), input);
     const noQueues =
       settings !== undefined && Object.keys(settings.queues).length === 0;
     const defaultFallback =
@@ -200,6 +214,14 @@ export class TaskOpening {
     const repeating = isRepeatingStart(rules.start) && internal.seriesId === undefined;
     const chain = chainForNewTask(input, settings, rules);
     const chainRun = chain === undefined ? undefined : openingChainRun(input, settings);
+    // Checked again here: the kinds may have changed since the settings were read.
+    if (input.opener.type === "trigger" && input.review === undefined && input.treeOf === undefined) {
+      const problem =
+        chain === undefined || settings?.kinds === undefined
+          ? "a project with no kinds can have no trigger"
+          : outsideChainProblem(chain);
+      if (problem !== undefined) throw new TaskRuleError(problem);
+    }
     const task: Task = {
       id,
       ...(input.title === undefined ? {} : { title: normalizeTitle(input.title) }),

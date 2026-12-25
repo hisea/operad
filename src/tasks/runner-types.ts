@@ -91,6 +91,8 @@ export interface Runner {
   expireRuns(): Promise<void>;
   /** Resolves when every settings reload queued or running now has finished. */
   settled(): Promise<void>;
+  /** Resolves when every trigger's run that is going has ended. */
+  triggersSettled(): Promise<void>;
   /** Stops running commands and sessions without recording them as failed. */
   stop(): Promise<void>;
 }

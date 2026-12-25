@@ -20,7 +20,7 @@ An agent's proposal that loosens a limit is refused. Only the person, in the fil
 
 `<check command>` stands for an entry of `checks`, of `mergedCheck.commands` or of a kind's `run`. It is a command line, or a group with the fields under that name.
 
-More: [Agents and queues](queues.md), [Checks](checks.md), [Review](review.md), [Acceptance](acceptance.md), [Kinds and chains](chains.md), [What an agent may do](access.md), [Worker nodes](worker-nodes.md).
+More: [Agents and queues](queues.md), [Checks](checks.md), [Review](review.md), [Acceptance](acceptance.md), [Kinds and chains](chains.md), [What an agent may do](access.md), [Worker nodes](worker-nodes.md), [Triggers](triggers.md).
 
 <!-- settings: src/tasks/project.schema.json -->
 
@@ -64,6 +64,13 @@ More: [Agents and queues](queues.md), [Checks](checks.md), [Review](review.md), 
 - `kinds.<kind>.queue` (text; required; not empty): A queue with no agents, where the server runs these commands.
 - `kinds.<kind>.run` (list of check commands; required; at least 1): The commands the server runs; each may name how a failed test is found and run again alone.
 - `kinds.<kind>.person` (true or false; required; only `true`): This kind waits for the person.
+- `triggers` (group; no default; names of small letters, digits and `-`, at most 64): Commands the server runs by the clock, keyed by name (small letters, digits and -): every line a command writes is one event, and each new event opens a task. The person is asked before a command first runs. Needs kinds.
+- `triggers.<trigger>.run` (text; required; not empty): The shell line, run in the project's main checkout. Each line of its output is one event, a JSON object.
+- `triggers.<trigger>.everyMinutes` (whole number; default `10`; 1 to 1440): How often it runs, in minutes.
+- `triggers.<trigger>.kind` (text; required; not empty): The kind of the tasks it opens. Its chain begins with a link that may change no file, and a person link stands before the first that may.
+- `triggers.<trigger>.queue` (text; no default; not empty): The queue of its tasks, as when a task is opened; the default queue without it.
+- `triggers.<trigger>.mostPerHour` (whole number; default `5`; 1 to 60): The most tasks it opens in an hour; the rest wait.
+- `triggers.<trigger>.off` (true or false; no default): Stops it and keeps what it has seen.
 - `defaultKind` (text; no default; not empty): The kind a task starts with when it names none.
 - `doneBy` (text; default `accept`; `checks`, `accept`): Whether a task becomes done by itself once its checks pass (checks) or waits to be accepted (accept).
 - `keepRunsDays` (whole number; default `14`; 7 to 14): How many days the ended runs of a repeating task are kept; then each is removed with its chat and logs. The last run is always kept.

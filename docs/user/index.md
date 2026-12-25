@@ -32,6 +32,7 @@ Answers: which page holds what. Bots, and sessions that lead tasks, find pages w
 - [Review](review.md): turn on automatic reviews, and what each result leads to.
 - [Acceptance](acceptance.md): who may say that a task is done, and how it is merged.
 - [Kinds and chains](chains.md): tasks that go through steps the project names.
+- [Triggers](triggers.md): a command run by the clock opens a task for each new thing it lists, such as a new issue.
 - [Worker nodes](worker-nodes.md): run checks and the agents claude and pi on another machine.
 - [Lead tasks from an agent session](lead.md): connect one, and its tools.
 

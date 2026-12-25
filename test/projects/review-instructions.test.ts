@@ -44,4 +44,18 @@ describe("the instructions block of a review", () => {
     const afterOpen = text.slice(text.indexOf(`${fence}text`) + fence.length + 5);
     expect(afterOpen.indexOf(`\n${fence}\n`)).toBeGreaterThan(afterOpen.indexOf(inner));
   });
+
+  test("what a trigger's task was opened with is among them, named as the trigger's", () => {
+    const task = {
+      opener: { type: "trigger", id: "news" },
+      messages: [
+        { text: "listed", time: 0, sender: { type: "server" } },
+        { text: "check failed", time: 1, sender: { type: "server" } },
+      ],
+    } as unknown as Task;
+    const text = reviewInstructionsText(task);
+    expect(text).toContain("[trigger]");
+    expect(text).toContain("listed");
+    expect(text).not.toContain("check failed");
+  });
 });

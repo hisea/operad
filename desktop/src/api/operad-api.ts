@@ -1812,7 +1812,7 @@ export interface DoctorCheck {
   /**
    * A stable code such as home, store, tasks, agents-settings, projects-settings,
    * listen-settings, tailnet, bots-settings, telegram, bot, agent, project, project-brief,
-   * project-logs, port, service, server or disk.
+   * project-logs, trigger, port, service, server or disk.
    */
   readonly code: string;
   readonly state: DoctorState;

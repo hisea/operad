@@ -2,7 +2,7 @@
 
 import type { TaskView } from "./task-index.ts";
 import type { AgentState, AgentsSettings, SessionClaim } from "../agents/index.ts";
-import type { Store } from "../store/index.ts";
+import type { ObjectWrite, Store } from "../store/index.ts";
 import type { ChainLink } from "./chain.ts";
 import type { TaskLink } from "./links.ts";
 import type { ProjectSettings } from "./project-settings.ts";
@@ -23,9 +23,10 @@ export interface TaskOwner {
   readonly id: string;
 }
 
-export type OpenerKind = "chat" | "session";
+/** A trigger is neither: nobody stands behind it, so nobody accepts as it. */
+export type OpenerKind = "chat" | "session" | "trigger";
 
-/** The chat or session that opened a task, its opener (ADR 0002 D4). */
+/** The chat, session or trigger that opened a task, its opener (ADR 0002 D4). */
 export interface TaskOpener {
   readonly type: OpenerKind;
   readonly id: string;
@@ -331,6 +332,8 @@ export interface OpenTaskOptions {
   readonly confirmed?: true | undefined;
   /** Internal: the task stays in the inbox and is not sent to outside channels. */
   readonly localOnly?: true | undefined;
+  /** Internal: other objects stored in the same write as the task: both are stored, or neither. */
+  readonly also?: readonly ObjectWrite[] | undefined;
 }
 
 /** Filters for listing tasks. */

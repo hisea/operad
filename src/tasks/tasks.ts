@@ -190,6 +190,7 @@ class TaskService implements Tasks {
     return this.opening.openAt(input, undefined, undefined, {
       ...(options.localOnly === true ? { localOnly: true } : {}),
       ...(options.confirmed === true ? { confirmed: true } : {}),
+      ...(options.also === undefined ? {} : { also: options.also }),
     });
   }
 

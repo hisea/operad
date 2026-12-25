@@ -4,7 +4,7 @@ import { isRecord } from "../platform/support.ts";
 import type { ChainLink } from "./chain.ts";
 import { assertCalendarRule, latestCalendarTime, nextCalendarTime } from "./schedule.ts";
 import { TaskCycleError, TaskRuleError, UnknownAfterTaskError } from "./errors.ts";
-import type { Task, TaskDoneRule, TaskOwner, TaskStart } from "./types.ts";
+import type { Task, TaskDoneRule, TaskOpener, TaskOwner, TaskStart } from "./types.ts";
 
 export const DEFAULT_MAX_CHECK_FAILURES = 2;
 
@@ -57,11 +57,11 @@ export function assertOwner(value: unknown): asserts value is TaskOwner {
   assertName(value.id, "owner.id");
 }
 
-export function assertOpener(value: unknown): asserts value is { type: "chat" | "session"; id: string } {
+export function assertOpener(value: unknown): asserts value is TaskOpener {
   if (!isRecord(value)) throw new TaskRuleError("opener must be an object");
   const type = value.type;
-  if (type !== "chat" && type !== "session") {
-    throw new TaskRuleError('opener.type must be "chat" or "session"');
+  if (type !== "chat" && type !== "session" && type !== "trigger") {
+    throw new TaskRuleError('opener.type must be "chat", "session" or "trigger"');
   }
   assertName(value.id, "opener.id");
 }

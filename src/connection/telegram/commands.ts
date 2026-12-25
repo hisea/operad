@@ -196,6 +196,7 @@ const AREA_OF: Readonly<Record<string, Area>> = {
   project: "Projects",
   "project-brief": "Projects",
   "project-logs": "Projects",
+  trigger: "Projects",
   disk: "Disk",
 };
 
