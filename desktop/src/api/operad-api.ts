@@ -442,8 +442,8 @@ export interface TaskSummary {
   readonly step?: TaskStep;
   /**
    * True for a working task whose step does not run now, neither its agent nor its commands:
-   * it waits, for a worker node, a place in a queue or the merge before it. Absent otherwise
-   * and from older servers.
+   * it waits, for a worker node or a place in a queue. Absent otherwise and from older
+   * servers.
    */
   readonly stepWaits?: boolean;
   readonly queue: string;
@@ -651,8 +651,8 @@ export interface TaskDetail {
   readonly step?: TaskStep;
   /**
    * True for a working task whose step does not run now, neither its agent nor its commands:
-   * it waits, for a worker node, a place in a queue or the merge before it. Absent otherwise
-   * and from older servers.
+   * it waits, for a worker node or a place in a queue. Absent otherwise and from older
+   * servers.
    */
   readonly stepWaits?: boolean;
   readonly queue: string;

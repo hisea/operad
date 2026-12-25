@@ -6577,3 +6577,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-cap8-M28 | desktop/app/rooms.tsx | a page with no project is empty | desktop/app/App.test.tsx: with no project the page says what a list with nothing says |
 | 261224-cap8-M29 | desktop/app/App.tsx | the way back is not named Projects | desktop/app/App.test.tsx: a person opens its task and Back returns to the page |
 | 261224-cap8-M30 | desktop/app/rooms.tsx | one column however wide the page | desktop/app/App.test.tsx: the rooms stand in the sidebar's order |
+| 261224-cap8-M31 | src/connection/shapes.ts | a merge, or a check, that waits is not said to | test/tasks/queues.test.ts: the summary says a working merge (or check) waits while it says so |

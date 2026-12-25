@@ -12,6 +12,7 @@ import {
   readProjectSettings,
   type AgentState,
   type AgentsSettings,
+  type CheckWaitHooks,
   type ProjectSettings,
   type Task,
   type Tasks,
@@ -587,6 +588,49 @@ describe("the agent of a task", () => {
     expect(summary()).toMatchObject({ state: "working", step: "work", stepWaits: true });
     tasks.workWaits("a", undefined);
     expect("stepWaits" in summary()).toBe(false);
+  });
+
+  test.each([
+    ["check", 'queue "default" is full'],
+    ["check", 'worker node "linux" does not answer'],
+    ["merge", 'queue "default" is full'],
+    ["merge", 'worker node "linux" does not answer'],
+  ] as const)("the summary says a working %s waits while it says %s, and no longer once it starts", async (step, reason) => {
+    // The run stays under way, so that the test says when it waits and when it starts.
+    let hooks: CheckWaitHooks | undefined;
+    const ended = Promise.withResolvers<{ readonly passed: true } & { readonly ok: true }>();
+    const run = (wait: CheckWaitHooks | undefined) => {
+      hooks = wait;
+      return ended.promise;
+    };
+    const { tasks } = await setup({
+      projectSettings: settings(),
+      agents: agentSettings(),
+      checks: { run: (_task, _signal, wait) => run(wait) },
+      merge: { merge: (_task, _signal, _commit, wait) => run(wait) },
+    });
+    openTask(tasks, "a");
+    tasks.startQueued();
+    const task = tasks.get("a");
+    if (task?.step === "prepare") tasks.finishPrepare("a", task.prepareRun);
+    tasks.finishWork("a");
+    if (step === "merge") tasks.checkPassed("a");
+    const summary = () => {
+      const now = tasks.get("a");
+      if (now === undefined) throw new Error("no task a");
+      return taskSummary(tasks, now, undefined) as Record<string, unknown>;
+    };
+    const running = step === "check" ? tasks.runChecks("a") : tasks.runMerge("a");
+
+    expect(summary()).toMatchObject({ state: "working", step });
+    expect("stepWaits" in summary()).toBe(false);
+    hooks?.onWait?.(reason);
+    expect(summary()).toMatchObject({ state: "working", step, stepWaits: true });
+    hooks?.onStart?.();
+    expect("stepWaits" in summary()).toBe(false);
+
+    ended.resolve({ passed: true, ok: true });
+    await running;
   });
 
   test("goes out in the task's summary; a bot's task with no queue has the bot's agent", async () => {

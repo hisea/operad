@@ -42,7 +42,7 @@ export function showsReason(task: Task): task is Task & { readonly reason: strin
 /** What a working check is started with again: a note of why, not something it waits for. */
 const CHECK_AGAIN: ReadonlySet<string> = new Set(["checks-run-again", "checks-changed-run-again"]);
 
-/** Whether a working task's step waits, for a worker node, a place or a merge, so nothing of it runs. */
+/** Whether a working task's step waits, for a worker node or a place, so nothing of it runs. */
 function stepWaits(task: Task): boolean {
   return task.state === "working" && task.reason !== undefined && !CHECK_AGAIN.has(taskReasonLine(task.reason).code);
 }
