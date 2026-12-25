@@ -109,9 +109,13 @@ asked).
   package [nsh-mermaid](https://github.com/2fa0/nsh-mermaid) (Apache-2.0),
   once the message is whole, in the theme's colors
   (`src/logic/diagramtheme.ts`), at its own size and at most as wide as the
-  column, and stays code while it is drawn or when it cannot be. `nsh.json`
-  pins one commit of a fork's `nsh-0.11` branch until the package's own
-  release builds with nsh 0.11. Links
+  column, and stays code while it is drawn or when it cannot be. The colors of
+  pie slices, journey boxes, gantt bars and a chart's series are steps of the
+  theme's `now`, `ok`, `warn`, `err` and `step`, set by custom CSS over the
+  package's own; a gantt's critical bar is `err`. Other kinds (timeline,
+  mindmap, git graph, kanban, treemap, radar, venn) keep the package's colors,
+  turned from `now`. `nsh.json` asks for the package's release 0.9.0, and
+  `nsh.lock` pins its commit. Links
   in an agent's message only report a press: nothing opens. The list opens at
   its end and keeps its place while a reply grows. The page reads the newest
   40 messages (`?limit=`) and the ones before them as the person scrolls up

@@ -3,10 +3,10 @@
   "packages": [
     {
       "name": "nsh-mermaid",
-      "version": "0.8.0",
-      "source": "git+https://github.com/hisea/nsh-mermaid-2fa0?rev=68a7d903ec8b539c15cb810fad928c7e388b7fe4",
-      "commit": "68a7d903ec8b539c15cb810fad928c7e388b7fe4",
-      "dir": "github.com/hisea/nsh-mermaid-2fa0/68a7d903ec8b",
+      "version": "0.9.0",
+      "source": "git+https://github.com/2fa0/nsh-mermaid",
+      "commit": "0a57c0865bdf5bf0a6e2ece52477cfae466e1593",
+      "dir": "github.com/2fa0/nsh-mermaid/0.9.0",
       "module": "nsh-mermaid",
       "exports": {
         "nsh-mermaid/tsx": "tsx/index.tsx"

@@ -89,7 +89,7 @@ describe("the packages of a release", () => {
     const repo = join(import.meta.dir, "..", "..");
     const module = mermaidModule(readFileSync(join(repo, "desktop", "app", "nsh.lock"), "utf8"), readFileSync(join(repo, "scripts", "notices", "nsh-mermaid-LICENSE"), "utf8"));
     const notices = noticesText(server, "", [], [module]);
-    for (const part of ["# nsh-mermaid 0.8.0 (Apache-2.0), built into the app", "https://github.com/hisea/nsh-mermaid-2fa0 at 68a7d903ec8b539c15cb810fad928c7e388b7fe4", "Apache License", "TERMS AND CONDITIONS FOR USE"]) {
+    for (const part of ["# nsh-mermaid 0.9.0 (Apache-2.0), built into the app", "https://github.com/2fa0/nsh-mermaid at 0a57c0865bdf5bf0a6e2ece52477cfae466e1593", "Apache License", "TERMS AND CONDITIONS FOR USE"]) {
       expect(notices).toContain(part);
     }
     expect(() => mermaidModule(JSON.stringify({ packages: [] }), "")).toThrow("pins no nsh-mermaid commit");

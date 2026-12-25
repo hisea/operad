@@ -6,8 +6,7 @@ import { MOTION_MS } from "../src/logic/motion";
 import { chat as fixtureChat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
 import type { ChainLink, Chat, ChatSkill, ChatTools, LinkProgress, Message, MessageToolItem, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { toTop } from "../test/to-top";
-import { blockFills, type DiagramColors } from "../src/logic/diagramtheme";
-import { contrastRatio, parseColor } from "../src/logic/theme";
+import { inTurn, packageBlocks, packageSeries, type DiagramColors, type DiagramFills } from "../src/logic/diagramtheme";
 
 interface Call {
   readonly name: string;
@@ -47,7 +46,7 @@ interface World {
   /** The pictures drawn and refused, each time the test asks. */
   readonly pictures: { readonly ground?: string; readonly ink?: string; readonly refused?: string }[][];
   /** The package's SVGs the test asked for, with the colors they were drawn with. */
-  readonly svgs: { readonly svg: string; readonly colors: DiagramColors }[];
+  readonly svgs: { readonly svg: string; readonly colors: DiagramColors; readonly fills: DiagramFills }[];
   /** Answers by request name; a request with none gets `{}`. */
   readonly answers: Record<string, (args: readonly unknown[]) => Answer | Promise<Answer>>;
 }
@@ -583,47 +582,110 @@ test("the fills the text colors are chosen for are the package's own", async () 
   const w = world();
   const { app } = await openChat(w);
   await app.waitFor("id:message:m1");
+  // The package's SVG of a source drawn as the page draws it, in lower case, and what the app chose for it.
   const svgOf = async (source: string) => {
     const before = w.svgs.length;
     await app.host.send("ask-svg", source);
     await app.waitUntil(() => w.svgs.length > before);
     const got = w.svgs.at(-1);
     if (got === undefined) throw new Error("no svg");
-    return { svg: got.svg.toLowerCase(), fills: blockFills(got.colors), fg: got.colors.fg };
+    return { ...got, svg: got.svg.toLowerCase() };
   };
-  const rgb = (value: string) => {
-    const color = parseColor(value);
-    if (color === undefined) throw new Error(`not a color: ${value}`);
-    return color;
-  };
-  const hexOfFill = (fill: { r: number; g: number; b: number }): string => `#${[fill.r, fill.g, fill.b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`;
+  type Fill = DiagramFills["blocks"][number];
+  const bytes = (fill: Fill): number[] => [fill.r, fill.g, fill.b].map((part) => Math.round(part * 255));
+  const hexOfFill = (fill: Fill): string => `#${bytes(fill).map((part) => part.toString(16).padStart(2, "0")).join("")}`;
+  const found = (svg: string, pattern: RegExp): string[] => [...svg.matchAll(pattern)].map((one) => one[1] ?? "");
   for (const scheme of ["light", "dark"] as const) {
     await app.setColorScheme(scheme);
-    const pie = await svgOf(["pie", ...Array.from({ length: 13 }, (_, at) => `  "n${at}" : 10`)].join("\n"));
-    const slices = [...pie.svg.matchAll(/<path[^>]*fill="(#[0-9a-f]{6})"[^>]*class="piecircle"/g)].map((found) => found[1]);
-    expect(slices).toEqual(Array.from({ length: 13 }, (_, at) => hexOfFill(pie.fills.categories[at % 12] ?? pie.fills.active)));
-    // Each label is one `text.slice` after another, which the CSS counts on, and the fullest pie has 100 of them.
-    const full = await svgOf(["pie", ...Array.from({ length: 100 }, (_, at) => `  "n${at}" : 1`)].join("\n"));
-    expect(full.svg).toMatch(new RegExp(`(<text[^>]*class="slice"[^>]*>[^<]*</text>){100}`));
-    expect(full.svg.match(/class="slice"/g)?.length).toBe(100);
+    // Fourteen slices, the second too small to draw: the CSS tells the others by the color the package gives each.
+    const values = Array.from({ length: 14 }, (_, at) => (at === 1 ? 0.1 : 100));
+    const pie = await svgOf(["pie", ...values.map((value, at) => `  "n${at}" : ${value}`)].join("\n"));
+    const own = packageBlocks(pie.colors);
+    const drawn = values.map((_, at) => own[at % 12] ?? pie.fills.active);
+    expect(found(pie.svg, /<path[^>]*fill="(#[0-9a-f]{6})"[^>]*class="piecircle"/g)).toEqual(drawn.filter((_, at) => at !== 1).map(hexOfFill));
+    expect(found(pie.svg, /<g class="legend"[^>]*><rect[^>]*style="(fill:rgb\([^)]*\);stroke:rgb\([^)]*\))"/g)).toEqual(
+      drawn.map((fill) => `fill:rgb(${bytes(fill).join(", ")});stroke:rgb(${bytes(fill).join(", ")})`),
+    );
+    expect(found(pie.svg, /<text[^>]*class="(slice)"/g).length).toBe(13);
+    own.forEach((fill, at) => expect(pie.svg).toContain(`#merman path.piecircle[fill="${hexOfFill(fill)}"]{fill:${hexOfFill(inTurn(pie.fills.blocks, at))}}`));
 
-    const gantt = await svgOf("gantt\n  dateFormat YYYY-MM-DD\n  section A\n  one :done, 2026-01-01, 10d\n  two :active, 2026-01-11, 10d\n  three :crit, 2026-01-21, 10d");
-    const barOf = (name: string): string | undefined => new RegExp(`\\.${name}0,[^{}]*\\{[^}]*?fill:(#[0-9a-f]{6})`).exec(gantt.svg)?.[1];
-    expect([barOf("done"), barOf("active"), barOf("crit")]).toEqual([hexOfFill(gantt.fills.done), hexOfFill(gantt.fills.active), hexOfFill(gantt.fills.critical)]);
+    // Past the twelfth slice the package's colors come round again. The export keeps them and the CSS apart, so the
+    // colors seen are worked out here as the renderer applies the two selectors that go by place: to a path after a
+    // path, and to a legend after a legend. The second wins over the plain one both times.
+    const pieOf = async (sizes: readonly number[]) => {
+      const got = await svgOf(["pie", ...sizes.map((size, at) => `  "n${at}" : ${size}`)].join("\n"));
+      const set = (selector: string): string | undefined => {
+        const at = got.svg.indexOf(`${selector}{fill:`);
+        return at < 0 ? undefined : got.svg.slice(at + selector.length + 6, at + selector.length + 13);
+      };
+      // Each kind stands in one run, so each but the first has one of its kind before it.
+      expect(found(got.svg, /((?:<path[^>]*class="piecircle"\/>)+)/g).length).toBe(1);
+      expect(found(got.svg, /((?:<g class="legend"[^>]*><rect[^>]*\/><text[^>]*>[^<]*<\/text><\/g>)+)/g).length).toBe(1);
+      const slices = found(got.svg, /<path[^>]*fill="(#[0-9a-f]{6})"[^>]*class="piecircle"/g).map(
+        (drawn, at) => (at > 0 ? set(`#merman path.piecircle+path.piecircle[fill="${drawn}"]`) : undefined) ?? set(`#merman path.piecircle[fill="${drawn}"]`),
+      );
+      // The legend's selector by place begins its rule, without `#merman`: so it comes before the plain one and stays.
+      const legend = found(got.svg, /<g class="legend"[^>]*><rect[^>]*style="([^"]*)"/g).map(
+        (style, at) => (at > 0 ? set(`}g.legend+g.legend rect[style="${style}"]`) : undefined) ?? set(`#merman rect[style="${style}"]`),
+      );
+      // The package's edge between two slices, 2px of the ground, which holds apart what no selector can.
+      expect(got.svg).toContain(`#merman .piecircle{stroke:${got.colors.bg};stroke-width:2px;`);
+      return { slices, legend, blocks: got.fills.blocks };
+    };
+    const twins = (slices: readonly (string | undefined)[]): number[] => slices.flatMap((fill, at) => (fill === slices[(at + 1) % slices.length] ? [at] : []));
+    for (const count of [13, 25]) {
+      const round = await pieOf(Array.from({ length: count }, () => 100));
+      expect(round.slices.length).toBe(count);
+      expect(round.legend).toEqual(round.slices);
+      expect(twins(round.slices)).toEqual([]);
+      expect(round.slices.slice(0, 12)).toEqual(Array.from({ length: 12 }, (_, at) => hexOfFill(inTurn(round.blocks, at))));
+    }
+    const gap = await pieOf(Array.from({ length: 14 }, (_, at) => (at === 5 ? 0.1 : 100)));
+    expect(gap.slices).toEqual(gap.legend.filter((_, at) => at !== 5));
+    expect(twins(gap.slices)).toEqual([]);
+    // Without the first, the second and the fourteenth meet at the top in one color, with the edge between them.
+    const headless = await pieOf(Array.from({ length: 14 }, (_, at) => (at === 0 ? 0.1 : 100)));
+    expect(headless.slices).toEqual(headless.legend.slice(1));
+    expect(twins(headless.slices)).toEqual([12]);
+
+    // Each state of a bar is a class of its own, and each date stands in a tick of the grid.
+    const gantt = await svgOf(
+      "gantt\n  dateFormat YYYY-MM-DD\n  section A\n  one :done, 2026-01-01, 10d\n  two :active, 2026-01-11, 10d\n  three :crit, 2026-01-21, 10d\n  four :crit, done, 2026-02-01, 10d\n  five :crit, active, 2026-02-11, 10d",
+    );
+    expect(found(gantt.svg, /<rect[^>]*class="task ([a-z]+0)"/g)).toEqual(["done0", "active0", "crit0", "donecrit0", "activecrit0"]);
+    expect(gantt.svg).toMatch(/<g class="grid"[^>]*>(.|\n)*<g class="tick"/);
+    expect(gantt.svg).toContain(`#merman rect.crit0,#merman rect.crit1,#merman rect.crit2,#merman rect.crit3{fill:${hexOfFill(gantt.fills.critical)};`);
 
     // A task of twenty people: a dot for each of them stands between its box and its text.
     const crew = Array.from({ length: 20 }, (_, at) => `p${at}`).join(", ");
     const journey = await svgOf(["journey", ...Array.from({ length: 8 }, (_, at) => `  section S${at}\n    Task ${at}: 3: ${crew}`)].join("\n"));
-    expect(journey.svg).toMatch(/<rect[^>]*class="task task-type-0"\/>(<circle[^>]*><title>p\d+<\/title><\/circle>){20}<g><text[^>]*class="task"/);
+    expect(journey.svg).toMatch(/<rect[^>]*class="task task-type-0"\/>(<circle[^>]*class="actor-\d+"[^>]*><title>p\d+<\/title><\/circle>){20}<g><text[^>]*class="task"/);
+    expect(found(journey.svg, /<rect[^>]*class="journey-section section-type-(\d)"/g)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7"]);
     // The package writes the theme's text color on both kinds of text, in a `style` attribute, and the app leaves it.
-    const texts = [...journey.svg.matchAll(/<text[^>]*class="(?:journey-section section-type-\d|task)" style="[^"]*?fill:(#[0-9a-f]{6})/g)].map((found) => found[1]);
-    expect(texts).toEqual(Array.from({ length: 16 }, () => journey.fg));
-    for (let at = 0; at < 8; at += 1) {
-      const found = new RegExp(`\\.section-type-${at}\\{fill:(#[0-9a-f]{6})`).exec(journey.svg)?.[1];
-      expect(found).toBe(hexOfFill(journey.fills.categories[at] ?? journey.fills.active));
-      const box = new RegExp(`#merman rect\\.section-type-${at},#merman rect\\.task-type-${at}\\{fill:(#[0-9a-f]{6})\\}`).exec(journey.svg)?.[1] ?? "no box color";
-      expect(contrastRatio(rgb(journey.fg), rgb(box))).toBeGreaterThanOrEqual(4.5);
-    }
+    const texts = found(journey.svg, /<text[^>]*class="(?:journey-section section-type-\d|task)" style="[^"]*?fill:(#[0-9a-f]{6})/g);
+    expect(texts).toEqual(Array.from({ length: 16 }, () => journey.fills.blockText));
+
+    // A chart's series are drawn in the package's shades of the accent, a bar's inside in a paler one.
+    const chart = await svgOf("xychart-beta\n  x-axis [a, b]\n  bar [1, 2]\n  bar [2, 3]\n  bar [3, 4]\n  line [1, 2]\n  line [2, 1]");
+    const series = packageSeries(chart.colors).slice(0, 5);
+    const bg = [1, 3, 5].map((at) => parseInt(chart.colors.bg.slice(at, at + 2), 16));
+    const paler = (fill: Fill): string => `#${bytes(fill).map((part, at) => Math.round(part * 0.25 + (bg[at] ?? 0) * 0.75).toString(16).padStart(2, "0")).join("")}`;
+    const bars = new Set(found(chart.svg, /<path d="[^"]*" (fill="#[0-9a-f]{6}" stroke="#[0-9a-f]{6}")/g));
+    expect([...bars]).toEqual(series.slice(0, 3).map((fill) => `fill="${paler(fill)}" stroke="${hexOfFill(fill)}"`));
+    expect([...new Set(found(chart.svg, /<path d="[^"]*" fill="none" stroke="(#[0-9a-f]{6})"/g))]).toEqual(series.slice(3).map(hexOfFill));
+    expect([...new Set(found(chart.svg, /<circle[^>]*r="[^"]*" fill="(#[0-9a-f]{6})" stroke=/g))]).toEqual(series.slice(3).map(hexOfFill));
+
+    // What the other rules select.
+    const er = await svgOf("erDiagram\n  A {\n    string id\n    string name\n  }");
+    expect(er.svg).toMatch(/<g[^>]*class="row-rect-odd"[^>]*><path d="[^"]*" stroke="none"/);
+    expect(er.svg).toMatch(/<g[^>]*class="row-rect-even"[^>]*><path d="[^"]*" stroke="none"/);
+    const state = await svgOf("stateDiagram-v2\n  state Working {\n    a --> b\n  }\n  note right of Working : n");
+    expect(state.svg).toMatch(/<g class="node statediagram-note"[^>]*><g[^>]*><path d="[^"]*" stroke="none"/);
+    expect(state.svg).toMatch(/class="[^"]*statediagram-cluster[^"]*"(.|\n)*<rect[^>]*class="inner"/);
+    const sequence = await svgOf("sequenceDiagram\n  A->>B: hi\n  Note over A: n");
+    expect(sequence.svg).toMatch(/<rect[^>]*class="note"/);
+    const flow = await svgOf("flowchart TD\n  subgraph S\n    A\n  end");
+    expect(flow.svg).toMatch(/<g class="cluster[^"]*"[^>]*><rect/);
   }
 });
 
