@@ -6601,3 +6601,28 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-2hgt-M21 | desktop/app/rooms.tsx | the page Projects takes no half steps | desktop/app/App.test.tsx: the rooms stand in the sidebar's order, as many columns as fit, each a group named by its project; one read of the tasks fills them all |
 | 261224-2hgt-M22 | desktop/app/roompage.tsx | the sign on the room page opens nothing | desktop/app/App.test.tsx: the sign and the things that are no task's open the project's page, and the way back and the button lead to the room again |
 | 261224-2hgt-M23 | desktop/app/roompage.tsx | Back from a task skips the room page | desktop/app/App.test.tsx: a press on a person or on the machine desk opens its task, and Back returns to the room |
+| 261225-dn5a-M1 | src/tasks/trigger-intake.ts | note the id after the task's write, not in it | a trigger's runs > a server killed after the write that opens a task neither loses nor doubles it |
+| 261225-dn5a-M2 | src/tasks/trigger-intake.ts | the first run opens what is there | a trigger's runs > the first run notes what is there; later each new id opens one task, ever |
+| 261225-dn5a-M3 | src/tasks/trigger-intake.ts | no hourly limit | a trigger's runs > over mostPerHour the rest waits, unnoted, and opens in the hours after, in order |
+| 261225-dn5a-M4 | src/tasks/trigger-settings.ts | read a trigger whose chain may change files with no person | trigger settings > what a trigger may not say refuses the file, naming it |
+| 261225-dn5a-M5 | src/tasks/task-opening.ts | do not check the chain again when the task is opened | a trigger's runs > the chain is checked again when a task is opened |
+| 261225-dn5a-M6 | src/tasks/task-opening.ts | a trigger's task takes the project's doneBy and openerMayAccept | a trigger's runs > the task says it comes from outside and only a person accepts it |
+| 261225-dn5a-M7 | src/tasks/chain-run.ts | a clean review merges a trigger's task | trigger settings > a trigger's task never ends by itself, and a follow-up keeps its chain |
+| 261225-dn5a-M8 | src/tasks/trigger-runs.ts | run a command nobody said yes to | a trigger's runs > nothing runs before the person's yes, and a changed command needs a new one |
+| 261225-dn5a-M9 | src/tasks/trigger-consent.ts | a yes holds for any command | a trigger's runs > nothing runs before the person's yes, and a changed command needs a new one |
+| 261225-dn5a-M10 | src/connection/trigger-questions.ts | any answer is a yes | the question about a trigger's command > a no is kept until the command changes |
+| 261225-dn5a-M11 | src/connection/trigger-questions.ts | ask again although the question is open | the question about a trigger's command > it shows the command and folder, is asked once, and a yes runs it |
+| 261225-dn5a-M12 | src/connection/trigger-questions.ts | show a command's hidden characters as they are | the question about a trigger's command > a character that would not show is written as its number |
+| 261225-dn5a-M13 | src/tasks/trigger-events.ts | keep the first mark although the text holds it | a trigger's events > the text cannot forge or close the mark |
+| 261225-dn5a-M14 | src/tasks/trigger-events.ts | keep control characters in a title | a trigger's events > a title is one line without control characters, cut at 200 |
+| 261225-dn5a-M15 | src/tasks/trigger-command.ts | take the output of a command that failed | a trigger's runs > an exit code other than 0 opens nothing and keeps why |
+| 261225-dn5a-M16 | src/tasks/trigger-command.ts | read standard error as events | a trigger's runs > an exit code other than 0 opens nothing and keeps why |
+| 261225-dn5a-M17 | src/tasks/trigger-command.ts | no most output | a trigger's runs > more than 1 MB of output opens nothing |
+| 261225-dn5a-M18 | src/tasks/trigger-runs.ts | start a run while one is going | a trigger's runs > one run of a trigger at a time |
+| 261225-dn5a-M19 | src/tasks/trigger-runs.ts | take a run of a trigger turned off meanwhile | a trigger's runs > a run whose trigger was turned off while it ran opens and notes nothing |
+| 261225-dn5a-M20 | src/tasks/outcomes.ts | a follow-up takes the default chain | trigger settings > a trigger's task never ends by itself, and a follow-up keeps its chain |
+| 261225-dn5a-M21 | src/projects/review.ts | a review is not told what a trigger's task was opened with | the instructions block of a review > what a trigger's task was opened with is among them, named as the trigger's |
+| 261225-dn5a-M22 | src/cli/rename-project.ts | leave what a trigger has seen under the old project id | serve rename-project moves a project's id and folder in the home > nothing else changed |
+| 261225-dn5a-M23 | src/connection/doctor.ts | no line for a trigger | the doctor's checks and their states > a project's trigger has its own line, read from the store with no server |
+| 261225-dn5a-M24 | src/connection/lines.ts | no code for a trigger task's first message | the codes and data of the server's lines in chats > every server line has a code with its data and the same English text |
+| 261225-dn5a-M25 | src/cli/serve.ts | the server asks nothing at its start | operad serve > serve asks about a trigger's command in the bot's chat and runs it only after the yes |
