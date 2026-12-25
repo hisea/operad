@@ -46,6 +46,8 @@ export const EXCEPTIONS: readonly Allowed[] = [
   allow("pages.tsx", u("pl", 22), `${ICON}: a check's log starts under its reason, after the 14 icon and the 8 gap`),
 
   allow("terminal.tsx", "fontSize: font().size", "the Code size the person chose"),
+  allow("pixelroom.tsx", "paddingHorizontal: side", "the sign grows with its pixel room: 10 at 2 times, as on board PixelGameRooms"),
+  allow("pixelroom.tsx", "fontSize: size", "the sign grows with its pixel room: 13 at 2 times, never under 12"),
   allow("fonts-check.tsx", "fontSize: 20", "a test page that measures fonts, not a page of the app", 2),
   allow("fonts-check.tsx", "text-xl", "a test page that measures fonts, not a page of the app"),
   allow("fonts-check.tsx", "fontSize: size()", "a test page that measures fonts, not a page of the app"),

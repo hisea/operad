@@ -1,12 +1,12 @@
 // The page Projects (boards PixelGameRooms and PixelGameRoomsDark), there while the Pixel rooms switch is on: a room
-// for each project in the sidebar's order, each the view of pixelroom.tsx with its sign and its line. One read of the
-// tasks of all projects fills them all. Only the rooms in view turn their frames. Sizes and which room is where are
+// for each project in the sidebar's order, each the view of pixelroom.tsx with its sign and its line, which open that
+// project's room page (roompage.tsx). One read of the tasks of all projects fills them all. Only the rooms in view turn their frames. Sizes and which room is where are
 // decided in ../src/logic/rooms.ts.
-import { computed, effect, Scroll, signal, untracked, View } from "nsh";
+import { computed, effect, pixelRatio, Scroll, signal, untracked, View } from "nsh";
 import type { JSX, ScrollRef } from "nsh/types";
 import type { Inbox, OperadClient, Project, TaskSummary } from "../src/api/operad-api";
 import { ROOM_SIZE } from "../src/logic/pixelroom";
-import { inView, ROOM_GAP, roomColumns, roomScale, roomsOf } from "../src/logic/rooms";
+import { inView, ROOM_GAP, roomColumns, roomsOf, roomsStep } from "../src/logic/rooms";
 import { taskIsAsking } from "../src/logic/tasks";
 import { WORDS } from "../src/logic/words";
 import { followTasks, load, type ChatOrigin, type Route } from "./pages";
@@ -53,7 +53,8 @@ export function RoomsPage(props: RoomsPageProps): JSX.Element {
   const viewport = signal(0);
   const gridTop = signal(0);
   const width = signal(0);
-  const scale = computed((): number => (width() === 0 ? 0 : roomScale(width())));
+  const scale = computed((): number => (width() === 0 ? 0 : roomsStep(width(), pixelRatio(), listed().length)));
+  const sized = computed((): boolean => scale() !== 0);
   let scroll: ScrollRef | undefined;
   let restored = false;
   effect(() => {
@@ -71,8 +72,8 @@ export function RoomsPage(props: RoomsPageProps): JSX.Element {
     scroll?.scrollTo({ y: 0, animated: false });
   });
 
-  function Room(room: { readonly project: Project; readonly times: number }): JSX.Element {
-    const { project, times } = room;
+  function Room(room: { readonly project: Project }): JSX.Element {
+    const { project } = room;
     const name = project.name ?? project.id;
     const top = signal(0);
     const height = signal(0);
@@ -83,14 +84,14 @@ export function RoomsPage(props: RoomsPageProps): JSX.Element {
         testID={`rooms:${project.id}`}
         role="group"
         accessibilityLabel={name}
-        style={{ width: ROOM_SIZE.width * times }}
+        style={{ width: ROOM_SIZE.width * scale() }}
         onLayout={({ bounds }) => {
           top.set(bounds.origin.y);
           height.set(bounds.size.height);
         }}
       >
         <PixelRoom
-          flush
+          times={scale}
           project={project.id}
           name={() => name}
           tasks={own}
@@ -98,7 +99,7 @@ export function RoomsPage(props: RoomsPageProps): JSX.Element {
           asking={askingOf}
           moving={moving}
           onOpen={(task) => props.go({ page: "chat", chat: task.chat, from: FROM })}
-          onProject={() => props.go({ page: "project", project: project.id, name, from: FROM })}
+          onSign={() => props.go({ page: "room", project: project.id, name, from: FROM })}
         />
       </View>
     );
@@ -131,16 +132,16 @@ export function RoomsPage(props: RoomsPageProps): JSX.Element {
             const message = failed();
             if (message !== undefined) return <LoadFailed text={message} onRetry={tasks.reload} />;
             if (props.projects() !== undefined && listed().length === 0) return <Weak text={WORDS.empty} />;
-            const times = scale();
-            if (!ready() || times === 0) return <Weak text="…" />;
-            const columns = computed(() => roomColumns(width()));
+            // The rooms stay while their size changes.
+            if (!ready() || !sized()) return <Weak text="…" />;
+            const columns = computed(() => roomColumns(width(), scale()));
             return (
               <View
                 testID="rooms-grid"
                 class="flex-row flex-wrap items-start"
-                style={{ columnGap: ROOM_GAP.column, rowGap: ROOM_GAP.row, width: columns() * ROOM_SIZE.width * times + (columns() - 1) * ROOM_GAP.column }}
+                style={{ columnGap: ROOM_GAP.column, rowGap: ROOM_GAP.row, width: columns() * ROOM_SIZE.width * scale() + (columns() - 1) * ROOM_GAP.column }}
               >
-                {listed().map((project) => untracked(() => <Room project={project} times={times} />))}
+                {listed().map((project) => untracked(() => <Room project={project} />))}
               </View>
             );
           }}
