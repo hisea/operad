@@ -105,6 +105,8 @@ interface Element {
   readonly classes: readonly string[];
   readonly attributes: Readonly<Record<string, string>>;
   readonly parent?: Element;
+  /** The element before this one, where that is the same kind of element. */
+  readonly previous?: Element;
 }
 const element = (tag: string, classes = "", attributes: Readonly<Record<string, string>> = {}, parent?: Element): Element => ({
   tag,
@@ -116,8 +118,10 @@ const element = (tag: string, classes = "", attributes: Readonly<Record<string, 
 /** `text` cut at `separator`, but not inside an attribute's quotes. */
 const cut = (text: string, separator: "," | " "): string[] => text.split(separator === "," ? /,(?=(?:[^"]*"[^"]*")*[^"]*$)/ : / (?=(?:[^"]*"[^"]*")*[^"]*$)/);
 
-/** Whether the compound `part` (a type, classes, attributes) names `target`. */
+/** Whether `part` (a type, classes, attributes, or two such with `+` between) names `target`. */
 function is(part: string, target: Element): boolean {
+  const beside = part.indexOf("+");
+  if (beside >= 0) return target.previous !== undefined && is(part.slice(0, beside), target.previous) && is(part.slice(beside + 1), target);
   const attributes = [...part.matchAll(/\[([a-z]+)="([^"]*)"\]/g)];
   const [tag, ...classes] = part.replace(/\[[^\]]*\]/g, "").split(".");
   return (tag === "" || tag === target.tag) && classes.every((one) => target.classes.includes(one)) && attributes.every((one) => target.attributes[one[1] ?? ""] === one[2]);
@@ -151,7 +155,7 @@ function styleOf(css: string, target: Element, property = "fill", style?: string
   const weight = (selector: string): number => {
     const bare = selector.replace(/"[^"]*"/g, "");
     const count = (pattern: RegExp): number => bare.match(pattern)?.length ?? 0;
-    return 10_000 * count(/#/g) + 100 * count(/[.[]/g) + count(/(^|[\s])[a-z]/g);
+    return 10_000 * count(/#/g) + 100 * count(/[.[]/g) + count(/(^|[\s+])[a-z]/g);
   };
   let kept: { readonly value: string; readonly important: boolean } | undefined;
   for (const one of found.sort((x, y) => weight(x.selector) - weight(y.selector))) {
@@ -392,6 +396,37 @@ describe("the colors of a picture", () => {
       for (const tag of ["path", "rect"]) expect(shown(style, element(tag, "", { fill: paler(drawn) }))).toBe(paler(own));
       expect(at).toBeLessThan(CATEGORIES);
     });
+  });
+
+  // A pie's slices and legend as the package draws them, one after the other.
+  const pie = (style: DiagramStyle, count: number): { readonly slices: string[]; readonly legend: string[] } => {
+    const drawn = packageBlocks(style.colors);
+    const slices: string[] = [];
+    const legend: string[] = [];
+    let path: Element | undefined;
+    let group: Element | undefined;
+    for (let at = 0; at < count; at += 1) {
+      const color = drawn[at % CATEGORIES] ?? rgb("#000000");
+      const rgbText = `rgb(${[color.r, color.g, color.b].map((part) => Math.round(part * 255)).join(", ")})`;
+      path = { ...element("path", "pieCircle", { fill: hex(color) }), ...(path === undefined ? {} : { previous: path }) };
+      group = { ...element("g", "legend"), ...(group === undefined ? {} : { previous: group }) };
+      slices.push(shown(style, path));
+      legend.push(shown(style, element("rect", "", { style: `fill:${rgbText};stroke:${rgbText}` }, group), "fill", rgbText));
+    }
+    return { slices, legend };
+  };
+
+  test.each(THEMES.flatMap((theme) => grounds.map((ground) => [theme.id, ground, theme] as const)))("%s on %s: a pie past its twelfth slice keeps neighbours apart", (_id, ground, theme) => {
+    const style = diagramStyle(theme, ground);
+    for (const count of [12, 13, 14, 24, 25, 36, 37]) {
+      const { slices, legend } = pie(style, count);
+      expect(legend).toEqual(slices);
+      expect(slices.flatMap((fill, at) => (fill === slices[(at + 1) % count] ? [`${at} of ${count}`] : []))).toEqual([]);
+      // Only the slices drawn in the first color of the package, past the first, have a color of their own.
+      slices.forEach((fill, at) => {
+        if (at === 0 || at % CATEGORIES !== 0) expect(fill).toBe(hex(inTurn(style.fills.blocks, at % CATEGORIES)));
+      });
+    }
   });
 
   test("a journey's boxes are the blocks, and the dots of its people the marks", () => {

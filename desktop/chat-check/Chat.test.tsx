@@ -609,6 +609,45 @@ test("the fills the text colors are chosen for are the package's own", async () 
     expect(found(pie.svg, /<text[^>]*class="(slice)"/g).length).toBe(13);
     own.forEach((fill, at) => expect(pie.svg).toContain(`#merman path.piecircle[fill="${hexOfFill(fill)}"]{fill:${hexOfFill(inTurn(pie.fills.blocks, at))}}`));
 
+    // Past the twelfth slice the package's colors come round again. The export keeps them and the CSS apart, so the
+    // colors seen are worked out here as the renderer applies the two selectors that go by place: to a path after a
+    // path, and to a legend after a legend. The second wins over the plain one both times.
+    const pieOf = async (sizes: readonly number[]) => {
+      const got = await svgOf(["pie", ...sizes.map((size, at) => `  "n${at}" : ${size}`)].join("\n"));
+      const set = (selector: string): string | undefined => {
+        const at = got.svg.indexOf(`${selector}{fill:`);
+        return at < 0 ? undefined : got.svg.slice(at + selector.length + 6, at + selector.length + 13);
+      };
+      // Each kind stands in one run, so each but the first has one of its kind before it.
+      expect(found(got.svg, /((?:<path[^>]*class="piecircle"\/>)+)/g).length).toBe(1);
+      expect(found(got.svg, /((?:<g class="legend"[^>]*><rect[^>]*\/><text[^>]*>[^<]*<\/text><\/g>)+)/g).length).toBe(1);
+      const slices = found(got.svg, /<path[^>]*fill="(#[0-9a-f]{6})"[^>]*class="piecircle"/g).map(
+        (drawn, at) => (at > 0 ? set(`#merman path.piecircle+path.piecircle[fill="${drawn}"]`) : undefined) ?? set(`#merman path.piecircle[fill="${drawn}"]`),
+      );
+      // The legend's selector by place begins its rule, without `#merman`: so it comes before the plain one and stays.
+      const legend = found(got.svg, /<g class="legend"[^>]*><rect[^>]*style="([^"]*)"/g).map(
+        (style, at) => (at > 0 ? set(`}g.legend+g.legend rect[style="${style}"]`) : undefined) ?? set(`#merman rect[style="${style}"]`),
+      );
+      // The package's edge between two slices, 2px of the ground, which holds apart what no selector can.
+      expect(got.svg).toContain(`#merman .piecircle{stroke:${got.colors.bg};stroke-width:2px;`);
+      return { slices, legend, blocks: got.fills.blocks };
+    };
+    const twins = (slices: readonly (string | undefined)[]): number[] => slices.flatMap((fill, at) => (fill === slices[(at + 1) % slices.length] ? [at] : []));
+    for (const count of [13, 25]) {
+      const round = await pieOf(Array.from({ length: count }, () => 100));
+      expect(round.slices.length).toBe(count);
+      expect(round.legend).toEqual(round.slices);
+      expect(twins(round.slices)).toEqual([]);
+      expect(round.slices.slice(0, 12)).toEqual(Array.from({ length: 12 }, (_, at) => hexOfFill(inTurn(round.blocks, at))));
+    }
+    const gap = await pieOf(Array.from({ length: 14 }, (_, at) => (at === 5 ? 0.1 : 100)));
+    expect(gap.slices).toEqual(gap.legend.filter((_, at) => at !== 5));
+    expect(twins(gap.slices)).toEqual([]);
+    // Without the first, the second and the fourteenth meet at the top in one color, with the edge between them.
+    const headless = await pieOf(Array.from({ length: 14 }, (_, at) => (at === 0 ? 0.1 : 100)));
+    expect(headless.slices).toEqual(headless.legend.slice(1));
+    expect(twins(headless.slices)).toEqual([12]);
+
     // Each state of a bar is a class of its own, and each date stands in a tick of the grid.
     const gantt = await svgOf(
       "gantt\n  dateFormat YYYY-MM-DD\n  section A\n  one :done, 2026-01-01, 10d\n  two :active, 2026-01-11, 10d\n  three :crit, 2026-01-21, 10d\n  four :crit, done, 2026-02-01, 10d\n  five :crit, active, 2026-02-11, 10d",

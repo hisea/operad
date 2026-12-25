@@ -253,12 +253,38 @@ const rgbText = (color: Rgba): string => `rgb(${byte(color.r)}, ${byte(color.g)}
 function pieRules(colors: DiagramColors, fills: DiagramFills): string {
   // The package leaves out a slice under one hundredth of the whole but not its color or its legend, so a slice is
   // told by the color it was drawn with, not by its place.
-  const slices = packageBlocks(colors).flatMap((drawn, at) => {
-    const own = hex(inTurn(fills.blocks, at));
-    const swatch = `fill:${rgbText(drawn)};stroke:${rgbText(drawn)}`;
-    return [rule([`path.pieCircle[fill="${hex(drawn)}"]`], `fill:${own}`), rule([`rect[style="${swatch}"]`], `fill:${own}!important;stroke:${own}!important`)];
+  const drawnAs = packageBlocks(colors);
+  // Merman writes a legend swatch's `style` as `fill: …; stroke: …;`, but its resvg-safe pipeline, which every picture
+  // goes through, writes it again without those spaces (`sanitize_style_attribute` in merman-render-core).
+  const swatch = (drawn: Rgba): string => `rect[style="fill:${rgbText(drawn)};stroke:${rgbText(drawn)}"]`;
+  const painted = (own: Rgba): string => `fill:${hex(own)}!important;stroke:${hex(own)}!important`;
+  const slices = drawnAs.flatMap((drawn, at) => {
+    const own = inTurn(fills.blocks, at);
+    return [rule([`path.pieCircle[fill="${hex(drawn)}"]`], `fill:${hex(own)}`), rule([swatch(drawn)], painted(own))];
   });
-  return [...slices, fill(["text.slice"], fills.blockText)].join("");
+  return [...slices, ...wrapRules(drawnAs, fills, swatch, painted), fill(["text.slice"], fills.blockText)].join("");
+}
+
+/**
+ * The package draws slice 13, 25 and so on in the color of the first, beside the
+ * 12th before it and, when it is the last, the first after it. Those get a color
+ * of their own: each is drawn in the package's first color and is not the first.
+ *
+ * Two equal colors can still meet where left-out slices bring them together,
+ * which no selector sees: the package's edge of 2px in the ground's color keeps
+ * them two. And should all of the first twelve be left out, the 13th is the
+ * first path, so it keeps the first color while its legend has the other one.
+ */
+function wrapRules(drawnAs: readonly Rgba[], fills: DiagramFills, swatch: (drawn: Rgba) => string, painted: (own: Rgba) => string): readonly string[] {
+  const [first] = drawnAs;
+  const beside = [CATEGORIES - 1, 0, 1].map((at) => hex(inTurn(fills.blocks, at)));
+  const other = fills.blocks.find((block) => !beside.includes(hex(block)));
+  if (first === undefined || other === undefined) return [];
+  return [
+    rule([`path.pieCircle+path.pieCircle[fill="${hex(first)}"]`], `fill:${hex(other)}`),
+    // Less specific than the legend's rule above, with no `#merman`: of the two `!important` ones it comes first, so it stays.
+    `g.legend+g.legend ${swatch(first)}{${painted(other)}}`,
+  ];
 }
 
 /** A journey's boxes, the text on them and the dots of its people. */
