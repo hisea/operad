@@ -129,6 +129,12 @@ function Sign(props: { readonly name: () => string; readonly scale: number }) {
   );
 }
 
+/** The room as a project's page takes it: whether the switch is on, and the view. */
+export interface ProjectRoom {
+  readonly on: () => boolean;
+  readonly view: (props: PixelRoomProps) => JSX.Element;
+}
+
 /** One project's room and the line under it. */
 export function PixelRoom(props: PixelRoomProps): JSX.Element {
   const width = signal(0);

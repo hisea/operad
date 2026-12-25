@@ -61,6 +61,7 @@ import { appIconListed, loadAppIcon } from "./appicon";
 import { botPicture } from "./botavatar";
 import { loadBotAvatar } from "./botavatarchoice";
 import { loadPixelRooms } from "./pixelroomchoice";
+import { PixelRoom, pixelRooms, type ProjectRoom } from "./pixelroom";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark, UpdateRow } from "./ui";
@@ -70,6 +71,8 @@ const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
 const client = signal<OperadClient | undefined>(undefined);
 const route = signal<Route>({ page: "inbox" });
+// What a project's page is given of its pixel room.
+const ROOM: ProjectRoom = { on: () => pixelRooms(), view: PixelRoom };
 /** Incremented when the user clicks the current sidebar item to return to that page's start. */
 const pageReset = signal(0);
 /** The list of commands, open over whatever page is shown. */
@@ -938,11 +941,11 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
-        if (now.page === "project") return <TasksPage {...common} {...linkBack} {...(now.from === undefined ? {} : { backTo: now.from })} project={now.project} bots={askedBots} onNewBot={openNewBot} />;
+        if (now.page === "project") return <TasksPage {...common} {...linkBack} room={ROOM} {...(now.from === undefined ? {} : { backTo: now.from })} project={now.project} bots={askedBots} onNewBot={openNewBot} />;
         if (now.page === "tasks" || now.page === "projects" || now.page === "bots") {
           const scope: { readonly project?: string; readonly bot?: string } = now.page === "tasks" ? now : {};
           return (
-            <TasksPage {...common} {...(scope.project === undefined ? {} : { project: scope.project })} {...(scope.bot === undefined ? {} : { bot: scope.bot })} />
+            <TasksPage {...common} room={ROOM} {...(scope.project === undefined ? {} : { project: scope.project })} {...(scope.bot === undefined ? {} : { bot: scope.bot })} />
           );
         }
         if (now.page === "scheduled") {

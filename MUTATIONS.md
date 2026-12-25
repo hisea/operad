@@ -6546,3 +6546,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261224-794u-M20 | desktop/app/pixelroom.tsx | always 2 times, also on a narrow page | desktop/app/App.test.tsx: a project with no task says so once |
 | 261224-794u-M21 | desktop/app/pages.tsx | No task yet said twice | desktop/app/App.test.tsx: a project with no task says so once |
 | 261224-794u-M22 | desktop/app/settings.tsx | Settings has no Pixel rooms row | desktop/app/App.test.tsx: Pixel rooms is off until the person turns it on |
+| 261224-794u-M23 | desktop/app/pages.tsx | the project page imports the room itself, so another app built from these pages brings its pictures (the bug) | desktop/chat-check/Chat.test.tsx: every test, the app does not build |
