@@ -203,18 +203,28 @@ function fillsOf(theme: ResolvedTheme, solid: (text: string) => Rgba, bg: Rgba, 
   const hues = [color.now, color.ok, color.warn, color.err, color.step].map(solid);
   const greys = (weights: readonly number[]): readonly Rgba[] => weights.map((weight) => mix(ink, bg, weight));
   const tints = [...[0.6, 0.3, 0.85, 0.15, 0.45, 0.22, 0.38, 0.52, 0.08].flatMap((weight) => hues.map((hue) => mix(hue, bg, weight))), ...greys([0.4, 0.2, 0.55, 0.1, 0.3])];
-  const blocksFor = (text: Rgba): readonly Rgba[] =>
+  const apartOnes = (candidates: readonly Rgba[], text: Rgba): readonly Rgba[] =>
     distinct(
-      tints.map((one) => under(one, bg, text)),
+      candidates.map((one) => under(one, bg, text)),
       bg,
       BLOCK_OFF_GROUND,
       BLOCKS_APART,
     );
   // Where `ink` reads on so few tints that neighbours would share one (a dim theme), the text on a block is black or
-  // white, which leaves the tints room.
-  const inked = blocksFor(ink);
-  const text = inked.length >= FEWEST_BLOCKS ? ink : isDark(bg) ? WHITE : BLACK;
-  const blocks = text === ink ? inked : blocksFor(text);
+  // white, whichever leaves more of them, which on a middle tone is not told by the ground being dark or light.
+  let text = ink;
+  let blocks = apartOnes(tints, ink);
+  if (blocks.length < FEWEST_BLOCKS) {
+    const [white, black] = [apartOnes(tints, WHITE), apartOnes(tints, BLACK)];
+    const whiter = white.length === black.length ? isDark(bg) : white.length > black.length;
+    [text, blocks] = whiter ? [WHITE, white] : [BLACK, black];
+    // Where neither does (every color of the theme is near the ground's), lighter and darker steps of the ground join
+    // in, so that no slice or box is left in the ground's own color.
+    if (blocks.length < FEWEST_BLOCKS) {
+      const steps = [0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1].flatMap((weight) => [mix(WHITE, bg, weight), mix(BLACK, bg, weight)]);
+      blocks = apartOnes([...tints, ...steps], text);
+    }
+  }
   const marks = distinct(
     [...hues, ...hues.map((hue) => mix(hue, bg, 0.6)), ...hues.map((hue) => mix(hue, ink, 0.55)), ...greys([0.7, 0.4, 0.55, 0.85, 1])],
     bg,

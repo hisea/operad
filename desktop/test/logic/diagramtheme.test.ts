@@ -96,7 +96,21 @@ const CODE = (() => {
   return themeOf(loadThemes(builtIns, new Map([["code.tokens", converted.value.text]])).themes, "code");
 })();
 
-const THEMES: readonly ResolvedTheme[] = [...BUILT_IN_IDS.map((id) => themeOf(bases, id)), OWN, CODE, ALIKE, DIM];
+// A theme of a middle tone: every ground `ground`, every text in `ink`, and `color` besides.
+const midTone = (id: string, ground: string, ink: string, color: Readonly<Record<string, string>>): ResolvedTheme =>
+  imported(id, {
+    ...Object.fromEntries(["sheet", "fill", "ground", "hov", "tint", "lift", "menu", "well", "errbg", "addbg", "delbg"].map((name) => [name, ground])),
+    ...Object.fromEntries(["ink", "mid", "weak", "past"].map((name) => [name, ink])),
+    ...color,
+  });
+
+// Grey grounds on which the white of the ink and of every status color leaves no tint that white reads on.
+const WHITED = midTone("whited", GREY, "#FFFFFF", Object.fromEntries([...["now", "step", "ok", "warn", "err"].map((name) => [name, "#FFFFFF"]), ["onerr", "#000000"]]));
+
+// Slate grounds, as far into the middle as colored statuses can still read at 4.5:1, with status colors of the usual hues.
+const SLATE = midTone("slate", "#4B5160", "#FFFFFF", { now: "#BFD6FF", step: "#BFD6FF", ok: "#9CF0BA", warn: "#FCD34D", err: "#FFC2C2", onpri: "#000000", onerr: "#000000", pri: "#FFFFFF" });
+
+const THEMES: readonly ResolvedTheme[] = [...BUILT_IN_IDS.map((id) => themeOf(bases, id)), OWN, CODE, ALIKE, DIM, WHITED, SLATE];
 
 // --- What the CSS gives an element, as usvg reads it ------------------------
 
@@ -323,11 +337,12 @@ describe("the colors of a picture", () => {
   test.each(THEMES.flatMap((theme) => grounds.map((ground) => [theme.id, ground, theme] as const)))("%s on %s: neighbours are told apart", (_id, ground, theme) => {
     const { fills, colors } = diagramStyle(theme, ground);
     const bg = rgb(colors.bg);
-    for (const [kept, between] of [
-      [fills.blocks, BLOCKS_APART],
-      [fills.marks, MARKS_APART],
-    ] as const) {
-      expect(kept.length).toBeGreaterThanOrEqual(6);
+    // Between a middle tone and white there is room for fewer blocks. A theme with no color but white has two marks
+    // to tell its series with, so the third and later ones share one.
+    const fewestBlocks = theme === WHITED || theme === SLATE ? 5 : 6;
+    const marked = theme === WHITED ? [] : [[fills.marks, MARKS_APART, 6] as const];
+    for (const [kept, between, fewest] of [[fills.blocks, BLOCKS_APART, fewestBlocks] as const, ...marked]) {
+      expect(kept.length).toBeGreaterThanOrEqual(fewest);
       kept.forEach((one, at) => {
         expect(apart(one, bg)).toBeGreaterThan(0.03);
         for (const other of kept.slice(at + 1)) expect(apart(one, other)).toBeGreaterThanOrEqual(between);
@@ -442,8 +457,23 @@ describe("the colors of a picture", () => {
   test("the text on a block is the theme's `ink`, save in a theme too dim for that", () => {
     for (const theme of THEMES) {
       const style = diagramStyle(theme);
-      const text = theme === DIM ? "#000000" : style.colors.fg;
+      const text = theme === DIM || theme === WHITED ? "#000000" : style.colors.fg;
       expect([theme.id, style.fills.blockText]).toEqual([theme.id, text]);
+    }
+  });
+
+  // No theme file gets past the loader with status colors that cannot be read on its grounds, so this one is made by hand.
+  test.each(["#FFFFFF", GREY, "#000000"])("all colors the ground's %s: no slice or journey box is in that color", (ground) => {
+    const light = themeOf(bases, "light");
+    const color = { ...light.color };
+    for (const name of ["sheet", "fill", "ink", "now", "step", "ok", "warn", "err", "past"] as const) color[name] = ground;
+    const style = diagramStyle({ ...light, color });
+    const bg = rgb(ground);
+    expect(style.fills.blocks.length).toBeGreaterThanOrEqual(1);
+    for (const box of [sliceOf(style, 0), rgb(shown(style, element("rect", "task task-type-0")))]) expect(apart(box, bg)).toBeGreaterThan(0.03);
+    for (const block of style.fills.blocks) {
+      expect(apart(block, bg)).toBeGreaterThan(0.03);
+      expect(contrastRatio(rgb(style.fills.blockText), block)).toBeGreaterThanOrEqual(4.5);
     }
   });
 
