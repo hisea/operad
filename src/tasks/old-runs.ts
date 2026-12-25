@@ -126,7 +126,8 @@ export class OldRuns {
           const task = this.tasks.view().get(id);
           if (task === undefined) return undefined;
           const ended = task.state === "done" || task.state === "closed";
-          return ended && this.nowMs() - task.updatedAt >= ARCHIVE_AFTER_MS ? "ended" : "other";
+          // `stepAt` is when it ended: a rename or a report moves only `updatedAt`, all an older record may have.
+          return ended && this.nowMs() - (task.stepAt ?? task.updatedAt) >= ARCHIVE_AFTER_MS ? "ended" : "other";
         },
         isClosed: () => this.isClosed(),
         log: this.log,

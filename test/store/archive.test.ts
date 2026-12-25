@@ -115,6 +115,7 @@ describe("archiving what is kept only for looking back", () => {
       });
       await expect(broken).rejects.toThrow("does not read back");
       expect(emptied(f.path)).toEqual([]);
+      expect(readdirSync(f.folder)).toEqual([]);
     } finally {
       f.store.close();
     }

@@ -218,6 +218,29 @@ describe("the logs, by the hour", () => {
     }
   });
 
+  test("the three days count from the end, not from a later rename or report; a record with no such time counts from its last change", async () => {
+    const f = await fixture();
+    try {
+      const renamed = f.closed();
+      const reported = f.closed();
+      const older = f.closed();
+      f.now.value = START + 2 * DAY;
+      f.runner.tasks.rename(renamed, "another name");
+      f.runner.tasks.report(reported, "one more word");
+      // As a task stored before the time of its end was kept.
+      const { stepAt: _stepAt, ...data } = f.store.get("task", older)?.data ?? {};
+      f.store.put("task", older, data, "test");
+      const paths = [renamed, reported, older].map((id) => f.logFile(`task-${id}-r1-check.log`));
+
+      f.now.value = START + ARCHIVE_AFTER_MS;
+      await f.runner.expireRuns();
+      expect(f.logged).toEqual([]);
+      expect(paths.map((path) => existsSync(`${path}.zst`))).toEqual([true, true, true]);
+    } finally {
+      await f.close();
+    }
+  });
+
   test("an expired run's compressed logs go with it, a shared merge's too", async () => {
     const f = await fixture();
     try {

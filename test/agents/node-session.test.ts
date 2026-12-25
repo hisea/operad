@@ -4,9 +4,12 @@ import { join } from "node:path";
 import {
   ClaudeAdapter,
   PiAdapter,
+  defaultAccess,
+  match,
   nodeSessionId,
   readNodeSessionId,
   sessionIsOn,
+  withHomeFilesProtected,
   type AgentEvent,
   type AgentNode,
   type AgentNodeEnd,
@@ -108,6 +111,20 @@ describe.each(AGENTS)("a session of %s on a worker node", (agent) => {
     const home = homedir();
     const access = accessForNode({ denyPaths: [join(home, "secret"), "/etc/x", `${home}er/x`], readPaths: [home], levelFile: "/server/level" });
     expect(access).toEqual({ denyPaths: ["~/secret", "/etc/x", `${home}er/x`], readPaths: ["~"] });
+  });
+
+  // The server's home may be under its user's home folder, where a rule's path is translated, or anywhere else.
+  test.each([
+    ["under the home folder", join(homedir(), ".operad"), "/node/home/.operad"],
+    ["outside it", "/srv/operad", "/srv/operad"],
+  ])("the server's archive stays denied in the node's translated access, its home %s", (_where, serverHome, there) => {
+    const access = accessForNode(withHomeFilesProtected(defaultAccess(), serverHome));
+    const file = `${there}/archive/store/one.jsonl.zst`;
+    for (const tool of ["read", "write"]) {
+      const verdict = match(access, { tool, input: { path: file }, cwd: "/node/tree" }, { home: "/node/home" });
+      expect(verdict).toMatchObject({ allow: false });
+      expect(verdict).not.toHaveProperty("ask", true);
+    }
   });
 
   test("its result waits until the node says every process ended, and its session's id names the node", async () => {
